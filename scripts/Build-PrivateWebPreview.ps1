@@ -1,0 +1,276 @@
+[CmdletBinding()]
+param(
+ [string]$OutputRoot = (Join-Path $env:USERPROFILE 'Downloads\JStudios'),
+ [switch]$RevisionCompileCheck,
+ [string]$ApprovedRevisionScope,
+ [switch]$ConfirmRevisionPreview,
+ [switch]$RevisionPreflightOnly,
+ [switch]$PilotCompileCheck,
+ [switch]$HostedCompileCheck,
+ [switch]$DeviceStaging,
+ [switch]$EnableOwnerRevisionOptIn,
+ [switch]$EnableSignatureCloudPreview,
+ [switch]$EnableVerifiedSignatureV3Preview,
+ [string]$AdmissionApiId,
+ [switch]$EnableDirectoryAdmission,
+ [string]$ApprovedLegalBundleSha256,
+ [string]$PilotOrigin,
+ [string]$ReleaseApprovalFile
+)
+$ErrorActionPreference='Stop'
+& (Join-Path $PSScriptRoot 'Assert-SkolarySdk.ps1')
+# Compile-only uses an invented scope and cannot authorize a school account.
+# An account-bound preview requires an explicit separately approved build.
+$revisionArgs=@()
+$pilot=$PilotCompileCheck -or ![string]::IsNullOrWhiteSpace($PilotOrigin)
+$releaseBuild=![string]::IsNullOrWhiteSpace($ReleaseApprovalFile)
+if($releaseBuild -and ($PilotOrigin -cne 'https://skolary-jstudios.pages.dev' -or $HostedCompileCheck -or $PilotCompileCheck -or $DeviceStaging -or $EnableOwnerRevisionOptIn -or !$EnableDirectoryAdmission -or !$EnableVerifiedSignatureV3Preview -or !$EnableSignatureCloudPreview -or !$ApprovedLegalBundleSha256 -or !$AdmissionApiId)){throw 'Release build needs the canonical ordinary-account directory and legal configuration; no preview or owner override'}
+if($DeviceStaging){throw 'Public Beta is local compile-only; no new device staging origin or deployment authorized'}
+$origin='http://localhost:8765'
+if($HostedCompileCheck -and ($PilotOrigin -cne 'https://skolary-jstudios.pages.dev' -or $PilotCompileCheck)){
+ throw 'Hosted staging requires exact dedicated origin and separate compile-only mode'
+}
+if($EnableOwnerRevisionOptIn -and $PilotOrigin -cne 'https://skolary-jstudios.pages.dev'){throw 'Owner opt-in requires the dedicated hosted pilot origin'}
+if($pilot){
+ if($RevisionCompileCheck -or $ApprovedRevisionScope -or $ConfirmRevisionPreview -or $RevisionPreflightOnly){
+  throw 'Pilot must not enable the unvalidated revision cutover'
+ }
+ if($PilotCompileCheck -and $PilotOrigin){throw 'Choose loopback test or hosted pilot'}
+ if($PilotOrigin){
+  $uri=$null
+  if(![Uri]::TryCreate($PilotOrigin,[UriKind]::Absolute,[ref]$uri) -or
+     $uri.Scheme -ne 'https' -or $uri.Port -ne 443 -or $uri.AbsolutePath -ne '/' -or
+     $uri.Query -or $uri.Fragment -or $uri.UserInfo -or
+     $uri.HostNameType -ne [UriHostNameType]::Dns -or !$uri.Host.Contains('.') -or
+     $uri.Host -match '(^localhost$|\.localhost$|\.local$)' -or
+     $uri.Host -eq 'jstudios.pages.dev' -or
+     $PilotOrigin -cne $uri.GetLeftPart([UriPartial]::Authority)){
+    throw 'Dedicated canonical HTTPS origin required; do not share the website origin'
+  }
+  $origin=$PilotOrigin
+ }
+ $revisionArgs+= '--dart-define=SKOLARY_PILOT_WEB=true'
+}
+if($RevisionPreflightOnly -and !$ConfirmRevisionPreview){throw 'Preflight requires explicit account scope'}
+if($RevisionCompileCheck -and ($ApprovedRevisionScope -or $ConfirmRevisionPreview)){throw 'Choose compile check or explicit account preview'}
+if($ApprovedRevisionScope -or $ConfirmRevisionPreview){
+ if(!$ConfirmRevisionPreview -or $ApprovedRevisionScope -notmatch '^school_[a-f0-9]{64}\.sqlite$'){throw 'Explicit approved account scope required'}
+}
+if($RevisionCompileCheck){
+ $sha=[Security.Cryptography.SHA256]::Create()
+ try{$digest=([BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes('synthetic-compile-check|never-real')))).Replace('-','').ToLowerInvariant()}finally{$sha.Dispose()}
+ $ApprovedRevisionScope="school_$digest.sqlite"
+}
+if($RevisionCompileCheck -or $ConfirmRevisionPreview){
+ $revisionArgs=@('--dart-define=SKOLARY_REVISION_ACCOUNT_PREVIEW=true','--dart-define=SKOLARY_REVISION_STORAGE_PREVIEW=true','--dart-define=SKOLARY_REVISION_WRITE_PREVIEW=true',("--dart-define=SKOLARY_REVISION_APPROVED_SCOPE="+$ApprovedRevisionScope))
+}
+if($RevisionCompileCheck){$revisionArgs+= @('--dart-define=SKOLARY_REVISION_GENESIS_PREVIEW=true','--dart-define=SKOLARY_REVISION_EPOCH_PREVIEW=true')}
+if($RevisionPreflightOnly){$revisionArgs+= '--dart-define=SKOLARY_REVISION_PREFLIGHT_ONLY=true'}
+$route=if($RevisionPreflightOnly){'/alpha10-preflight/'}else{'/private-preview/'}
+$repo=Split-Path $PSScriptRoot -Parent
+$head=(git -C $repo rev-parse HEAD).Trim()
+if($LASTEXITCODE -ne 0 -or @(git -C $repo status --porcelain).Count){throw 'Clean source required'}
+Import-Module (Join-Path $PSScriptRoot 'SkolaryCandidateConfig.psm1') -Force
+$config=Get-SkolaryCandidateConfig -Root $repo -ApprovedLegalBundleSha256 $ApprovedLegalBundleSha256 -WebCandidate -RequireCentralAuthority -EnableSignatureCloudPreview:$EnableSignatureCloudPreview -EnableVerifiedSignatureV3Preview:$EnableVerifiedSignatureV3Preview -AdmissionApiId $AdmissionApiId -EnableDirectoryAdmission:$EnableDirectoryAdmission
+$releaseApproval=$null
+if($releaseBuild){
+ if(Test-Path (Join-Path $repo 'assets/legal_review')){throw 'Private legal review assets cannot enter a hosted release'}
+ Import-Module (Join-Path $PSScriptRoot 'SkolaryWebReleaseApproval.psm1') -Force
+ $releaseApproval=Read-SkolaryWebReleaseApproval -Path $ReleaseApprovalFile -Commit $head -Release $config.packageVersion -LegalPin $config.legalPin
+}
+if(($PilotOrigin -and !$HostedCompileCheck -and !$DeviceStaging -and !$releaseBuild) -or $EnableOwnerRevisionOptIn){throw 'Public Beta staging is local-only; hosted and owner revision opt-in blocked pending release approval'}
+if($PilotCompileCheck -or $HostedCompileCheck -or $DeviceStaging -or $releaseBuild){$revisionArgs+=@($config.dartDefines);if($config.adminEnabled -or $config.dartDefines -notcontains "--dart-define=SKOLARY_TESTER_BUILD=true"){throw "Hosted beta requires regular-account admission"}}
+elseif($ApprovedLegalBundleSha256 -or $EnableVerifiedSignatureV3Preview){throw 'Legal candidate pin or V3 preview requires PilotCompileCheck'}
+$out=Join-Path $OutputRoot ('PrivateWebPreview_'+(Get-Date -Format 'yyyyMMdd_HHmmss')+'_'+[guid]::NewGuid().ToString('N').Substring(0,8))
+$fixture=Join-Path $out 'fixture'
+$js=Join-Path $out 'bridge'
+$logs=Join-Path $out 'Logs'
+$utf8=New-Object System.Text.UTF8Encoding($false)
+New-Item -ItemType Directory -Path $js,$logs -Force | Out-Null
+Write-Host "PRIVATE_PREVIEW_OUTPUT=$out"
+function Run-Native {
+ param([string]$Name,[string]$Exe,[string[]]$Arguments)
+ $saved=$ErrorActionPreference
+ try{$ErrorActionPreference='Continue'; & $Exe @Arguments 2>&1 | Out-File (Join-Path $logs "$Name.txt") -Encoding utf8; $exit=$LASTEXITCODE}
+ finally{$ErrorActionPreference=$saved}
+ Write-Host "$Name : exit $exit"
+ if($exit -ne 0){throw "$Name failed; inspect local log"}
+}
+function Lock-Versions([string]$Path) {
+ $versions=@{};$name=$null
+ foreach($line in [IO.File]::ReadAllLines($Path)){
+   if($line -match '^  ([a-zA-Z0-9_]+):$'){$name=$Matches[1]}
+   if($name -and $line -match '^    version:\s*"?([^"\s]+)"?\s*$'){$versions[$name]=$Matches[1];$name=$null}
+ }
+ return $versions
+}
+# Read only the non-secret verification key and existing configured admin ID.
+# Never read or package a private signing key, license registry or native data.
+$key=(Get-Content (Join-Path $repo 'scripts/skolary-invitation-public-key.txt') -Raw).Trim()
+# Normal pilot Web builds must not contain the private owner identity.
+# Legacy non-pilot diagnostic fixtures retain their existing behavior.
+$admin=if($pilot){''}else{(Get-Content (Join-Path $repo 'config/jstudios_admin_oid.txt') -Raw).Trim()}
+if($key -notmatch '^[A-Za-z0-9_-]{43}$' -or (!$pilot -and $admin -notmatch '^[0-9a-fA-F-]{36}$')){throw 'Invalid public verification configuration'}
+$flutter=(Get-Command flutter -ErrorAction Stop).Source
+$dart=(Get-Command dart -ErrorAction Stop).Source
+$npm=(Get-Command npm.cmd -ErrorAction Stop).Source
+$node=(Get-Command node -ErrorAction Stop).Source
+$assets=Join-Path $PSScriptRoot 'web-private-preview'
+$authAssets=Join-Path $PSScriptRoot 'web-auth-preview'
+Run-Native '00_IconAssets' (Get-Command powershell.exe).Source @('-NoProfile','-ExecutionPolicy','Bypass','-File',(Join-Path $PSScriptRoot 'Verify-IconAssets.ps1'))
+Run-Native '00_Create' $flutter @('create','--platforms=web','--project-name=skolary_private_web_preview','--no-pub',$fixture)
+$repoYaml=$repo.Replace('\','/').Replace("'","''")
+$yaml=@"
+name: skolary_private_web_preview
+publish_to: none
+version: $($config.packageVersion)
+environment:
+  sdk: ^3.14.0
+dependencies:
+  flutter:
+    sdk: flutter
+  material_ui: 1.11.1
+  schul_manager_2:
+    path: '$repoYaml'
+  sqflite_common_ffi_web: 1.2.0
+  web: 1.1.2
+flutter:
+  uses-material-design: true
+"@
+[IO.File]::WriteAllText((Join-Path $fixture 'pubspec.yaml'),$yaml,$utf8)
+Copy-Item (Join-Path $assets 'fixture.dart.txt') (Join-Path $fixture 'lib/main.dart')
+Copy-Item (Join-Path $assets 'index.html'),(Join-Path $assets 'manifest.json'),(Join-Path $assets 'entry.js'),(Join-Path $assets 'storage-status.js'),(Join-Path $assets 'legal-receipts.js'),(Join-Path $assets 'school-storage-evidence.js'),(Join-Path $assets 'update-manager.js'),(Join-Path $assets 'update-strings.js') (Join-Path $fixture 'web') -Force
+# Override Flutter template artwork deterministically; no network or new fonts.
+Copy-Item (Join-Path $assets 'favicon.png'),(Join-Path $assets 'favicon.ico'),(Join-Path $assets 'favicon.svg'),(Join-Path $assets 'apple-touch-icon.png') (Join-Path $fixture 'web') -Force
+Copy-Item (Join-Path $assets 'icons/*') (Join-Path $fixture 'web/icons') -Force
+if($pilot){
+ $p=Join-Path $fixture 'web/entry.js'
+ $s=[IO.File]::ReadAllText($p)
+ if(!$s.Contains('http://localhost:8765')){throw 'Unexpected entry origin'}
+ [IO.File]::WriteAllText($p,$s.Replace('http://localhost:8765',$origin),$utf8)
+ $p=Join-Path $fixture 'web/manifest.json'
+ $manifest=[IO.File]::ReadAllText($p)|ConvertFrom-Json
+ $manifest.name='Skolary (Beta)';$manifest.short_name='Skolary (Beta)'
+ $manifest.description='Persönliche Schulorganisation. Anmeldung mit freigegebenem Schulkonto.'
+ [IO.File]::WriteAllText($p,($manifest|ConvertTo-Json -Depth 10 -Compress),$utf8)
+ $p=Join-Path $fixture 'web/index.html'
+ $s=[IO.File]::ReadAllText($p)
+ $s=[regex]::Replace($s,'<title>[^<]+</title>','<title>Skolary (Beta)</title>')
+ [IO.File]::WriteAllText($p,$s,$utf8)
+}
+if($RevisionPreflightOnly){
+ foreach($name in @('entry.js','manifest.json')){
+  $p=Join-Path $fixture "web/$name"
+  $s=[IO.File]::ReadAllText($p).Replace('/private-preview/',$route).Replace('skolary-private-preview-v1','skolary-alpha10-preflight-v1')
+  [IO.File]::WriteAllText($p,$s,$utf8)
+ }
+}
+Copy-Item (Join-Path $repo 'pubspec.lock') (Join-Path $fixture 'pubspec.lock')
+Copy-Item (Join-Path $authAssets 'package.json'),(Join-Path $authAssets 'package-lock.json'),(Join-Path $authAssets 'auth.mjs'),(Join-Path $authAssets 'appfolder-auth.mjs'),(Join-Path $authAssets 'redirect.mjs') $js
+Import-Module (Join-Path $PSScriptRoot 'SkolaryDeploymentConfig.psm1') -Force
+$deployment=Get-SkolaryDeploymentConfig -Root $repo -RequireConfigured
+$client=$deployment.clientId
+$tenant=$deployment.tenantId
+if($AdmissionApiId -and $AdmissionApiId -cne $deployment.admissionApiId){throw 'Admission API differs from configured deployment'}
+if(!$PilotCompileCheck -and !$HostedCompileCheck -and !$DeviceStaging -and !$releaseBuild){$revisionArgs+=@($deployment.dartDefines)}
+foreach($id in @($client,$tenant)){if($id -notmatch '^[0-9a-fA-F-]{36}$'){throw 'Invalid registration identifier'}}
+if($EnableOwnerRevisionOptIn){
+ if($admin -notmatch '^[a-f0-9-]{36}$'){throw 'Owner ID must be canonical lowercase'}
+ $sha=[Security.Cryptography.SHA256]::Create()
+ try{$digest=([BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes("$tenant|$admin")))).Replace('-','').ToLowerInvariant()}finally{$sha.Dispose()}
+ $revisionArgs+=@('--dart-define=SKOLARY_REVISION_ACCOUNT_PREVIEW=true','--dart-define=SKOLARY_REVISION_STORAGE_PREVIEW=true','--dart-define=SKOLARY_REVISION_WRITE_PREVIEW=true','--dart-define=SKOLARY_REVISION_OPT_IN=true',("--dart-define=SKOLARY_REVISION_APPROVED_SCOPE=school_$digest.sqlite"))
+}
+$admissionScope=if($config.admissionApiId){"api://$($config.admissionApiId)/Pilot.Access"}else{''}
+[IO.File]::WriteAllText((Join-Path $js 'config.mjs'),("export const clientId = '$client'; export const tenantId = '$tenant'; export const admissionScope = '$admissionScope';"),$utf8)
+$p=Join-Path $js 'auth.mjs'
+$s=[IO.File]::ReadAllText($p)
+if($pilot){
+ if(!$s.Contains('http://localhost:8765')){throw 'Unexpected OAuth origin'}
+ $s=$s.Replace('http://localhost:8765',$origin)
+}
+if(!$s.Contains('bootstrap.src = "/flutter_bootstrap.js";')){throw 'Unexpected auth bridge'}
+[IO.File]::WriteAllText($p,$s.Replace('bootstrap.src = "/flutter_bootstrap.js";',('bootstrap.src = "'+$route+'flutter_bootstrap.js";')),$utf8)
+Push-Location $js
+try{
+ Run-Native '01_Npm_CI' $npm @('ci','--ignore-scripts','--no-audit','--no-fund')
+ Run-Native '02_Bridge' $npm @('run','build')
+}finally{Pop-Location}
+Push-Location $fixture
+try{
+ Run-Native '03_Pub_Get' $flutter @('pub','get')
+ $old=Lock-Versions (Join-Path $repo 'pubspec.lock');$new=Lock-Versions (Join-Path $fixture 'pubspec.lock')
+ foreach($name in $old.Keys){if($new.ContainsKey($name) -and $new[$name] -ne $old[$name]){throw "Existing dependency changed: $name"}}
+ Run-Native '04_SQLite_Worker' $dart @('run','sqflite_common_ffi_web:setup')
+ Run-Native '05_Web_Build' $flutter (@('build','web','--release','--no-pub','--no-web-resources-cdn',('--base-href='+$route),'--dart-define=SKOLARY_BROWSER_AUTH_PROBE=true','--dart-define=SKOLARY_PRIVATE_WEB_PREVIEW=true','--dart-define=SKOLARY_WEB_SYNC_INSPECTION=true','--dart-define=SKOLARY_WEB_CLOUD_BACKUP=true','--dart-define=SKOLARY_WEB_MANUAL_SYNC_REVIEW=true','--dart-define=SKOLARY_WEB_AUTO_RECEIVE=true','--dart-define=SKOLARY_WEB_SILENT_RECEIVE=true',("--dart-define=JSTUDIOS_PUBLIC_KEY="+$key),("--dart-define=JSTUDIOS_ADMIN_OBJECT_ID="+$admin)) + $revisionArgs)
+}finally{Pop-Location}
+$web=Join-Path $out 'web'
+New-Item -ItemType Directory -Path $web | Out-Null
+$dist=Join-Path $web ($route.Trim('/'))
+Copy-Item -LiteralPath (Join-Path $fixture 'build/web') -Destination $dist -Recurse
+Run-Native '05b_IconAssets' (Get-Command powershell.exe).Source @('-NoProfile','-ExecutionPolicy','Bypass','-File',(Join-Path $PSScriptRoot 'Verify-IconAssets.ps1'),'-WebDirectory',$dist)
+Copy-Item (Join-Path $js 'assets/auth.js') $dist
+Copy-Item (Join-Path $js 'assets/redirect.js') $web
+New-Item -ItemType Directory -Path (Join-Path $web 'skolary-auth') | Out-Null
+Copy-Item (Join-Path $authAssets 'redirect.html') (Join-Path $web 'skolary-auth/redirect.html')
+New-Item -ItemType Directory -Path (Join-Path $web 'skolary-update') | Out-Null
+Copy-Item (Join-Path $assets 'update-handoff.html') (Join-Path $web 'skolary-update/index.html')
+Copy-Item (Join-Path $assets 'update-handoff.js') (Join-Path $web 'skolary-update/handoff.js')
+Copy-Item (Join-Path $assets 'worker-version.js') (Join-Path $web 'skolary-update/worker-version.js')
+Copy-Item (Join-Path $assets 'update-strings.js') (Join-Path $web 'skolary-update/update-strings.js')
+# Do not install the generated Flutter service worker for real-account
+# preview. Offline reauthentication is not validated. No cache of auth data.
+$p=Join-Path $dist 'flutter_bootstrap.js'
+$s=[IO.File]::ReadAllText($p)
+$pattern='_flutter\.loader\.load\(\{\s*serviceWorkerSettings:\s*\{[^}]*\}\s*\}\);\s*$'
+if($s -notmatch $pattern){throw 'Unexpected bootstrap footer'}
+[IO.File]::WriteAllText($p,[regex]::Replace($s,$pattern,'_flutter.loader.load();'),$utf8)
+$p=Join-Path $dist 'flutter_service_worker.js'
+if(Test-Path $p){Remove-Item -LiteralPath $p}
+Copy-Item (Join-Path $assets 'server.mjs') $out
+if($pilot){
+ Run-Native '06_Static_Cache' $node @((Join-Path $assets 'prepare_private_cache.cjs'),$web)
+ # Build evidence is not part of the deployable static asset directory.
+ Move-Item -LiteralPath (Join-Path $web 'private-static-cache-evidence.json') -Destination (Join-Path $out 'private-static-cache-evidence.json')
+ if($PilotOrigin){
+  [IO.File]::WriteAllText((Join-Path $web '_headers'),@"
+ /*
+  Cache-Control: no-store
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: no-referrer
+  X-Robots-Tag: noindex, nofollow
+  X-Frame-Options: SAMEORIGIN
+"@.TrimStart(),$utf8)
+  [IO.File]::WriteAllText((Join-Path $web '_redirects'),"/ /private-preview/ 302`n/signatures /private-preview/?view=signatures 302`n/signatures/ /private-preview/?view=signatures 302`n",$utf8)
+ }
+ [IO.File]::WriteAllText((Join-Path $out 'PilotTarget.json'),(@{
+  origin=$origin;redirectUri="$origin/skolary-auth/redirect.html";
+  testOnly=[bool]($PilotCompileCheck -or $HostedCompileCheck -or $DeviceStaging);deviceStaging=[bool]$DeviceStaging;release=$config.packageVersion;candidate=$config.candidate;
+  localOnly=($config.localOnly -and !$DeviceStaging -and !$releaseBuild);releaseBuild=$releaseBuild;releaseApprovalSha256=if($releaseApproval){$releaseApproval.sha256}else{$null};centralAuthority=$config.centralAuthority;adminEnabled=$config.adminEnabled;oobe=$config.oobe;legalGate=$config.legalGate;legalPin=$config.legalPin;signatureCloudPreview=$config.signatureCloudPreview;signatureV3Preview=$config.signatureV3Preview;admissionApiId=$config.admissionApiId;directoryAdmission=$config.directoryAdmission;
+  cloudUploads=[bool]$EnableOwnerRevisionOptIn;ownerRevisionOptIn=[bool]$EnableOwnerRevisionOptIn;
+  revisionCutover=$false;webUntis=$false;deployed=$false
+ }|ConvertTo-Json),$utf8)
+ if($releaseBuild){
+  Import-Module (Join-Path $PSScriptRoot 'SkolaryInstallerLegal.psm1') -Force
+  $docs=Read-SkolaryInstallerLegalBundle -Path (Join-Path $repo 'assets/legal/release_bundle.json') -ExpectedSha256 $config.legalPin
+  foreach($kind in @('terms','privacy')){
+   $doc=$docs.$kind
+   $title=if($kind -eq 'terms'){'Skolary - Nutzungsbedingungen'}else{'Skolary - Datenschutz'}
+   $page=Join-Path $web "legal/$kind"
+   New-Item -ItemType Directory -Force $page|Out-Null
+   $body=[Net.WebUtility]::HtmlEncode($doc.text)
+   $html='<!doctype html><html lang="de"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>'+$title+'</title><style>body{background:#000;color:#eee;font:16px/1.6 system-ui,sans-serif;max-width:76ch;margin:2rem auto;padding:0 1.2rem}pre{white-space:pre-wrap;font:inherit;overflow-wrap:anywhere}a{color:#aab8ff}</style><a href="/private-preview/">Skolary</a><pre>'+$body+'</pre></html>'
+   [IO.File]::WriteAllText((Join-Path $page 'index.html'),$html,$utf8)
+  }
+  $legalDir=Join-Path $web 'legal'
+  Copy-Item (Join-Path $repo 'COPYING'),(Join-Path $repo 'NOTICE.md'),(Join-Path $repo 'TRADEMARKS.md') $legalDir
+ }
+ # Hash the exact deployable tree separately from build evidence.
+ $hashes=@(Get-ChildItem $web -Recurse -File | Sort-Object FullName | ForEach-Object {
+  '{0}  {1}' -f (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant(),$_.FullName.Substring($web.Length+1).Replace('\','/')
+ })
+ [IO.File]::WriteAllLines((Join-Path $out 'WebSHA256SUMS.txt'),[string[]]$hashes,$utf8)
+}
+if((git -C $repo rev-parse HEAD).Trim() -ne $head -or @(git -C $repo status --porcelain).Count){throw 'Source changed during build'}
+$mode=if($releaseBuild){'hosted public beta candidate, reviewed source and legal pin, receive-only, not deployed'}elseif($DeviceStaging){'Public Beta device staging disabled'}elseif($HostedCompileCheck){'Public Beta hosted-origin compile fixture, local-only and not deployable'}elseif($PilotCompileCheck){'Public Beta local-only pilot compile check, no deployment'}elseif($EnableOwnerRevisionOptIn){'hosted pilot candidate, owner opt-in only, not deployed'}elseif($PilotOrigin){'hosted pilot candidate, receive-only, not deployed'}elseif($RevisionCompileCheck){'synthetic revision compile check, no real account allowed'}elseif($RevisionPreflightOnly){'explicit account-bound GET-only preflight, not deployed'}elseif($ConfirmRevisionPreview){'explicit account-bound revision preview, not deployed'}else{'legacy private preview'}
+[IO.File]::WriteAllText((Join-Path $out 'Source.txt'),"Commit: $head | $mode | build only; no app or cloud activation",$utf8)
+Write-Host "PRIVATE_WEB_BUILD_OK | $out"

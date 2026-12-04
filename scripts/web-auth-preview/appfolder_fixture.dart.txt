@@ -1,0 +1,218 @@
+import 'package:material_ui/material_ui.dart';
+import 'package:schul_manager_2/core/microsoft_auth.dart';
+import 'package:schul_manager_2/core/platform/browser_appfolder_file_probe.dart';
+import 'package:schul_manager_2/data/sync/tenant_safe_sync_probe.dart';
+import 'package:schul_manager_2/data/sync/revision_probe_scenario.dart';
+import 'package:schul_manager_2/data/sync/graph_client.dart';
+import 'package:sqflite_common_ffi_web/sqflite_ffi_web.dart';
+
+void main() {
+  WidgetsFlutterBinding.ensureInitialized();
+  runApp(const MaterialApp(debugShowCheckedModeBanner: false, home: _Preview()));
+}
+
+class _Preview extends StatefulWidget {
+  const _Preview();
+  @override
+  State<_Preview> createState() => _PreviewState();
+}
+
+class _PreviewState extends State<_Preview> {
+  final _auth = MicrosoftAuthService();
+  MicrosoftUser? _user;
+  bool _busy = false;
+  bool _authorized = false;
+  bool _folderVerified = false;
+  String? _testFile;
+  final _existing = TextEditingController();
+  bool _downloadVerified = false;
+  String? _raceFile;
+  final _existingRace = TextEditingController();
+  String? _syncProbeFile;
+  String? _recoveryFile;
+  String? _revisionNonce;
+  String _status = 'Bereit - noch keine Anmeldung.';
+
+  Future<void> _run(Future<void> Function() action) async {
+    if (_busy) return;
+    setState(() { _busy = true; _status = 'Pruefung laeuft ...'; });
+    try { await action(); }
+    catch (_) { if (mounted) setState(() => _status = 'Pruefung fehlgeschlagen oder abgebrochen. Keine weiteren Rechte angefordert.'); }
+    finally { if (mounted) setState(() => _busy = false); }
+  }
+  Future<void> _login() => _run(() async {
+    final user = await _auth.signIn();
+    if (mounted) setState(() { _user = user; _authorized = false; _folderVerified = false; _downloadVerified = false; _testFile = null; _status = 'Microsoft-Anmeldung und Graph-Identitaet bestaetigt.'; });
+  });
+  Future<void> _authorize() => _run(() async {
+    final user = _user;
+    if (user == null) return;
+    setState(() { _authorized = false; _folderVerified = false; _downloadVerified = false; });
+    await _auth.authorizeBrowserAppFolderProbe(user);
+    if (mounted) setState(() { _authorized = true; _status = 'AppFolder-Berechtigung und Konto bestaetigt. Noch kein Ordnerzugriff.'; });
+  });
+  Future<void> _folder() => _run(() async {
+    final user = _user;
+    if (user == null || !_authorized) return;
+    setState(() { _folderVerified = false; _downloadVerified = false; });
+    final status = await _auth.checkBrowserAppFolderProbe(user);
+    if (mounted) setState(() {
+      _folderVerified = status == 200;
+      _status = status == 200
+        ? 'Erfolg: AppFolder-Metadaten erreichbar (HTTP 200). Keine Dateien gelesen oder geschrieben.'
+        : 'AppFolder nicht bestaetigt (HTTP $status). Keine weiteren Berechtigungen angefordert.';
+    });
+  });
+  Future<void> _file() => _run(() async {
+    final user = _user;
+    if (user == null || !_folderVerified || _testFile != null) return;
+    final nonce = BrowserAppFolderFileProbe.newNonce();
+    setState(() => _testFile = 'skolary-web-probe-$nonce.json');
+    try {
+      await _auth.runBrowserAppFolderFileProbe(user, nonce);
+      if (mounted) setState(() { _downloadVerified = true; _status = 'Erfolg: Neue Testdatei hochgeladen, bytegenau heruntergeladen und ETag bestaetigt.'; });
+    } on AppFolderFileProbeException catch (error) {
+      if (mounted) setState(() => _status = 'Dateitest nicht bestaetigt: ${error.phase}${error.status == null ? "" : " (HTTP ${error.status})"}. Eine Testdatei kann bereits vorhanden sein.');
+    }
+  });
+  Future<void> _readExisting() => _run(() async {
+    final user = _user;
+    if (user == null || !_folderVerified) return;
+    final match = RegExp(r'^skolary-web-probe-([a-f0-9]{32})\.json$').firstMatch(_existing.text.trim());
+    if (match == null) {
+      if (mounted) setState(() => _status = 'Bitte den exakten Namen einer synthetischen Testdatei eingeben.');
+      return;
+    }
+    try {
+      await _auth.verifyBrowserAppFolderFileProbe(user, match.group(1)!);
+      if (mounted) setState(() { _downloadVerified = true; _status = 'Erfolg: Vorhandene Testdatei bytegenau heruntergeladen, ETag bestaetigt. Keine Datei geaendert.'; });
+    } on AppFolderFileProbeException catch (error) {
+      if (mounted) setState(() => _status = 'Lesetest nicht bestaetigt: ${error.phase}${error.status == null ? "" : " (HTTP ${error.status})"}.');
+    }
+  });
+  Future<void> _race() => _run(() async {
+    final user = _user;
+    if (user == null || !_folderVerified || !_downloadVerified || _raceFile != null) return;
+    final nonce = BrowserAppFolderFileProbe.newNonce();
+    setState(() => _raceFile = 'skolary-web-race-probe-$nonce.json');
+    try {
+      final result = await _auth.runBrowserAppFolderRaceProbe(user, nonce);
+      if (mounted) setState(() => _status = 'Erfolg: Zweiter Commit HTTP ${result.staleStatus}. Erste Version bytegenau und unveraenderter ETag nachgewiesen. Keine allgemeine CAS-Garantie.');
+    } on AppFolderFileProbeException catch(error) {
+      if (mounted) setState(() => _status = 'Race-Test nicht bestaetigt: ${error.phase}${error.status == null ? "" : " (HTTP ${error.status})"}. Nur die neue synthetische Race-Datei kann veraendert sein.');
+    }
+  });
+  Future<void> _readRace() => _run(() async {
+    final user = _user;
+    if (user == null || !_folderVerified) return;
+    final match = RegExp(r'^skolary-web-race-probe-([a-f0-9]{32})\.json$').firstMatch(_existingRace.text.trim());
+    if (match == null) {
+      if (mounted) setState(() => _status = 'Bitte den exakten Namen einer synthetischen Race-Datei eingeben.');
+      return;
+    }
+    try {
+      await _auth.verifyBrowserAppFolderRaceProbe(user, match.group(1)!);
+      if (mounted) setState(() => _status = 'Erfolg: Gewinner-Inhalt (first) bytegenau erhalten, aktueller ETag stabil. Kein neuer Schreibvorgang; frueherer ETag nicht vergleichbar.');
+    } on AppFolderFileProbeException catch(error) {
+      if (mounted) setState(() => _status = 'Race-Lesetest nicht bestaetigt: ${error.phase}${error.status == null ? "" : " (HTTP ${error.status})"}.');
+    }
+  });
+  Future<void> _safeSync() => _run(() async {
+    final user = _user;
+    if (user == null || !_folderVerified || !_downloadVerified || _syncProbeFile != null) return;
+    final nonce = BrowserAppFolderFileProbe.newNonce();
+    setState(() => _syncProbeFile = JStudiosV080GraphAppRoot.probeFileName(nonce));
+    try {
+      await _auth.runBrowserTenantSafeSyncProbe(user, nonce, databaseFactoryFfiWeb);
+      if (mounted) setState(() => _status = 'Erfolg: Synthetischer Safe Sync im echten Tenant. Upload, Download, Merge, lokale Rueckfallsicherung und Konflikt ohne Ueberschreiben bestaetigt.');
+    } on TenantSafeSyncProbeException catch(error) {
+      if (mounted) setState(() => _status = 'Safe Sync nicht bestaetigt: ${error.phase}${error.detail == null ? "" : " - ${error.detail}"}. Nur synthetische Testdatei und Testdatenbank koennen vorhanden sein.');
+    }
+  });
+  Future<void> _recovery() => _run(() async {
+    final user = _user;
+    if (user == null || !_folderVerified || _recoveryFile != null) return;
+    final nonce = BrowserAppFolderFileProbe.newNonce();
+    setState(() => _recoveryFile = JStudiosV080GraphAppRoot.probeFileName(nonce));
+    try {
+      await _auth.runBrowserTenantRecoveryProbe(user, nonce, databaseFactoryFfiWeb);
+      if (mounted) setState(() => _status = 'Erfolg: Genau ein echter synthetischer Upload. Erfolgsantwort absichtlich verworfen; Journal nach erneutem Öffnen erhalten. Schreibsperre, Wiederherstellung und unveränderter Cloud-ETag bestätigt. Kein zweiter Upload.');
+    } on TenantSafeSyncProbeException catch(error) {
+      if (mounted) setState(() => _status = 'Wiederherstellung nicht bestätigt: ${error.phase}${error.detail == null ? "" : " - ${error.detail}"}. Nur die neue synthetische Testdatei kann vorhanden sein.');
+    }
+  });
+  Future<void> _revision() => _run(() async {
+    final user=_user;
+    if(user==null||!_folderVerified||_revisionNonce!=null)return;
+    final nonce=BrowserAppFolderFileProbe.newNonce();
+    setState(()=>_revisionNonce=nonce);
+    try{
+      await _auth.runBrowserRevisionProbe(user,nonce,databaseFactoryFfiWeb);
+      if(mounted)setState(()=>_status='Erfolg: 6 unveraenderliche synthetische Revisionen. Parallele Aenderungen, verlorene Upload-Antwort mit Journal-Recovery ohne Replay, automatischer Merge, lokale Uebernahme und Konflikt ohne Ueberschreiben bestaetigt.');
+    }on RevisionScenarioException catch(error){
+      if(mounted)setState(()=>_status='Revisionstest nicht bestaetigt: ${error.phase}. Bis zu sechs neue synthetische Dateien koennen vorhanden sein.');
+    }
+  });
+  Future<void> _logout() => _run(() async {
+    try { await _auth.signOut(); }
+    finally { if (mounted) setState(() { _user = null; _authorized = false; _folderVerified = false; _downloadVerified = false; _status = 'Lokale Sitzung beendet. Bei einem Fehler bitte den Tab schliessen.'; }); }
+  });
+  @override
+  void dispose() { _existing.dispose(); _existingRace.dispose(); _auth.dispose(); super.dispose(); }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    body: Center(child: SingleChildScrollView(child: ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 620),
+      child: Padding(padding: const EdgeInsets.all(24), child: Column(
+        mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('Skolary - OneDrive AppFolder Probe 8', style: Theme.of(context).textTheme.headlineSmall),
+          const SizedBox(height: 12),
+          const Text('Privater lokaler Integrationstest. Kein Zugriff auf echte Schuldaten oder Lizenzdateien, keine produktive Synchronisation.'),
+          const SizedBox(height: 16),
+          FilledButton(onPressed: _busy || _user != null ? null : _login, child: const Text('1. Mit Microsoft 365 anmelden')),
+          const SizedBox(height: 8),
+          const Text('Nur Files.ReadWrite.AppFolder wird angefordert. Eine Zustimmung kann notwendig sein.'),
+          FilledButton(onPressed: _busy || _user == null ? null : _authorize, child: const Text('2. AppFolder-Berechtigung pruefen')),
+          const SizedBox(height: 8),
+          const Text('Optionaler Ordner-Metadatentest: Microsoft kann dabei den App-Ordner automatisch anlegen, falls er noch nicht existiert. Keine Dateiliste, kein Upload oder Download.'),
+          FilledButton(onPressed: _busy || !_authorized ? null : _folder, child: const Text('3. AppFolder-Metadaten pruefen')),
+          const SizedBox(height: 12),
+          const Text('Optionaler Dateitest: Legt genau eine neue synthetische JSON-Testdatei im AppFolder an, laedt sie herunter und prueft ihre Version. Keine Schuldaten, kein Ueberschreiben, kein automatisches Loeschen.'),
+          FilledButton(onPressed: _busy || !_folderVerified || _testFile != null ? null : _file, child: const Text('4. Synthetische Testdatei erstellen und pruefen')),
+          if (_testFile != null) SelectableText(_testFile!),
+          const SizedBox(height: 12),
+          const Text('Alternativ: vorhandene synthetische Testdatei erneut nur lesen. Kein neuer Upload.'),
+          TextField(controller: _existing, enabled: !_busy, decoration: const InputDecoration(labelText: 'Dateiname der vorherigen Testdatei')),
+          OutlinedButton(onPressed: _busy || !_folderVerified ? null : _readExisting, child: const Text('4b. Vorhandene Testdatei nur lesen')),
+          const SizedBox(height: 12),
+          const Text('Optionaler Konflikttest: Legt eine neue separate synthetische Race-Datei an und prueft zwei konkurrierende Upload-Sitzungen. Keine vorhandene Schuldaten-Datei wird beruehrt. Nur nach erfolgreichem Lesetest verfuegbar.'),
+          FilledButton(onPressed: _busy || !_folderVerified || !_downloadVerified || _raceFile != null ? null : _race, child: const Text('5. Konkurrierende Schreibsitzungen pruefen')),
+          if (_raceFile != null) SelectableText(_raceFile!),
+          const SizedBox(height: 12),
+          const Text('Alternativ: Gewinner einer frueheren Race-Datei ohne Schreibzugriff pruefen.'),
+          TextField(controller: _existingRace, enabled: !_busy, decoration: const InputDecoration(labelText: 'Dateiname der vorherigen Race-Datei')),
+          OutlinedButton(onPressed: _busy || !_folderVerified ? null : _readRace, child: const Text('5b. Vorhandene Race-Datei nur lesen')),
+          const SizedBox(height: 12),
+          const Text('Separater Safe-Sync-Test: Erstellt eine neue synthetische Cloud-Datei und lokale SQLite-Testdatenbank mit zwei erfundenen Faechern. Prueft echten Sync, Merge und Konflikt. Keine vorhandene Schuldaten-Datei wird beruehrt; die Testdatei bleibt im Appordner.'),
+          FilledButton(onPressed: _busy || !_folderVerified || !_downloadVerified || _syncProbeFile != null ? null : _safeSync, child: const Text('6. Synthetischen Safe Sync testen')),
+          if (_syncProbeFile != null) SelectableText(_syncProbeFile!),
+          const SizedBox(height: 12),
+          const Text('Neuer Recovery-Test: Erstellt genau eine neue synthetische Datei. Die erfolgreiche Antwort wird absichtlich lokal verworfen, um einen Verbindungsabbruch zu simulieren. Danach wird der Vorgang ohne zweiten Upload wiederhergestellt. Keine echten Schuldaten, kein Löschen.'),
+          FilledButton(onPressed: _busy || !_folderVerified || _recoveryFile != null ? null : _recovery, child: const Text('7. Unterbrochenen Upload wiederherstellen')),
+          if (_recoveryFile != null) SelectableText(_recoveryFile!),
+          const SizedBox(height: 12),
+          const Text('Neuer Revisionstest: Listet AppFolder-Dateinamen und IDs, liest ausschliesslich den neuen synthetischen Namensraum. Erstellt bis zu sechs neue Testrevisionen und eine lokale Testdatenbank; keine echten Schuldaten- oder Lizenzinhalte, kein Ueberschreiben, kein Loeschen.'),
+          FilledButton(onPressed: _busy || !_folderVerified || _revisionNonce != null ? null : _revision, child: const Text('8. Parallele Revisionen und Auto-Sync testen')),
+          if (_revisionNonce != null) SelectableText('Test-Namensraum: $_revisionNonce'),
+          const SizedBox(height: 12),
+          if (_busy) const LinearProgressIndicator(),
+          SelectableText(_status),
+          const SizedBox(height: 12),
+          OutlinedButton(onPressed: _busy || _user == null ? null : _logout, child: const Text('Lokale Sitzung beenden')),
+        ],
+      )),
+    ))),
+  );
+}

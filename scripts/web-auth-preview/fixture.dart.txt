@@ -1,0 +1,93 @@
+import 'package:material_ui/material_ui.dart';
+import 'package:schul_manager_2/core/microsoft_auth.dart';
+
+void main() {
+  WidgetsFlutterBinding.ensureInitialized();
+  runApp(const MaterialApp(
+    debugShowCheckedModeBanner: false,
+    home: _Preview(),
+  ));
+}
+
+class _Preview extends StatefulWidget {
+  const _Preview();
+  @override
+  State<_Preview> createState() => _PreviewState();
+}
+
+class _PreviewState extends State<_Preview> {
+  final _auth = MicrosoftAuthService();
+  bool _busy = false;
+  bool _verified = false;
+  String _status = 'Bereit – noch keine Anmeldung.';
+
+  Future<void> _run() async {
+    if (_busy) return;
+    setState(() {
+      _busy = true;
+      _status = _verified ? 'Sitzung wird gelöscht …' : 'Microsoft-Anmeldung läuft …';
+    });
+    try {
+      if (_verified) {
+        await _auth.signOut();
+        if (!mounted) return;
+        setState(() {
+          _verified = false;
+          _status = 'Sitzung gelöscht. Erneute Anmeldung möglich.';
+        });
+      } else {
+        await _auth.signIn();
+        if (!mounted) return;
+        setState(() {
+          _verified = true;
+          _status = 'Erfolg: Skolary-Sitzungsdienst und Graph-Identitätsprüfung bestanden.';
+        });
+      }
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _verified = false;
+        _status = error is MicrosoftSessionException
+            ? error.message
+            : 'Browser-Anmeldung fehlgeschlagen.';
+      });
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  void dispose() {
+    _auth.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    body: Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 560),
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text('Skolary – Flutter Auth Preview', style: Theme.of(context).textTheme.headlineSmall),
+              const SizedBox(height: 16),
+              const Text('Privater lokaler Integrationstest. Kein Zugriff auf Schuldaten, OneDrive oder den Lizenzbereich.'),
+              const SizedBox(height: 20),
+              FilledButton(
+                onPressed: _busy ? null : _run,
+                child: Text(_verified ? 'Lokale Sitzung beenden' : 'Mit Microsoft 365 anmelden'),
+              ),
+              const SizedBox(height: 16),
+              Text(_status, textAlign: TextAlign.center),
+              const SizedBox(height: 12),
+              const Text('Sitzung ausschließlich im Arbeitsspeicher.'),
+            ],
+          ),
+        ),
+      ),
+    ),
+  );
+}

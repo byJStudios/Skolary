@@ -1,0 +1,1 @@
+Public Beta terms and privacy notice, version 2026-12-04. Owner authorized adoption. No independent legal opinion. Exact UTF-8 bytes pinned by scripts/skolary-legal-bundle.sha256.

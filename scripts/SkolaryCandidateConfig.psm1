@@ -1,0 +1,161 @@
+Set-StrictMode -Version Latest
+$ErrorActionPreference='Stop'
+Import-Module (Join-Path $PSScriptRoot 'SkolaryDeploymentConfig.psm1') -Force
+function Get-SkolaryCandidateConfig {
+ [CmdletBinding()]
+ param([Parameter(Mandatory)][string]$Root,[string]$ApprovedLegalBundleSha256,[switch]$TesterCandidate,[switch]$WebCandidate,[switch]$RequireCentralAuthority,[switch]$EnableSignatureCloudPreview,[switch]$EnableVerifiedSignatureV3Preview,[string]$AdmissionApiId,[switch]$EnableDirectoryAdmission,[switch]$EnableOta,[string]$OtaChannel,[switch]$EnableAndroidInstallHandoff,[switch]$EnableWindowsInstallHandoff)
+ $deployment=Get-SkolaryDeploymentConfig -Root $Root
+ $source=[IO.File]::ReadAllText((Join-Path $Root 'lib/core/app_version.dart'))
+ $yaml=[IO.File]::ReadAllText((Join-Path $Root 'pubspec.yaml'))
+ function Read-Constant([string]$Name,[string]$Pattern) {
+  $m=[regex]::Matches($source,("(?m)^  static const "+$Name+" = '("+$Pattern+")';\s*$"))
+  if($m.Count -ne 1){throw "Missing or ambiguous release constant: $Name"}
+  return $m[0].Groups[1].Value
+ }
+ $name=Read-Constant 'name' '[0-9]+\.[0-9]+\.[0-9]+'
+ $build=Read-Constant 'build' '[1-9][0-9]*'
+ $candidate=Read-Constant 'candidate' 'Public Beta'
+ $short=Read-Constant 'compactCandidate' 'Beta'
+ $package="$name+$build"
+ $m=[regex]::Matches($yaml,'(?m)^version:\s*([0-9]+\.[0-9]+\.[0-9]+\+[0-9]+)\s*$')
+ if($m.Count -ne 1 -or $m[0].Groups[1].Value -cne $package -or $candidate -cne "Public $short"){
+  throw 'Inconsistent release metadata'
+ }
+ # Current engineering candidate is local-only. Historical releases
+ # remain frozen in their source commits. No hosted approval by inference.
+ if($package -cne '0.9.0+63' -or $short -cne 'Beta'){throw 'Unknown local candidate policy'}
+ $bundle=Join-Path $Root 'assets/legal/release_bundle.json'
+ $pinFile=Join-Path $Root 'scripts/skolary-legal-bundle.sha256'
+ if(Test-Path -LiteralPath $pinFile){
+  $recordedPin=(Get-Content $pinFile -Raw).Trim()
+  if(!$ApprovedLegalBundleSha256){$ApprovedLegalBundleSha256=$recordedPin}
+  if($ApprovedLegalBundleSha256 -cne $recordedPin){throw 'Candidate legal pin differs from tracked pin'}
+ }
+ $legal=$false
+ $badge=if($TesterCandidate -or $WebCandidate){'false'}else{'true'}
+ $testerFlag=if($TesterCandidate -or $WebCandidate){'true'}else{'false'}
+ $defines=@('--dart-define=SKOLARY_OOBE_ENABLED=true',"--dart-define=SKOLARY_DEVELOPER_BADGE=$badge","--dart-define=SKOLARY_TESTER_BUILD=$testerFlag")
+ $defines+=@($deployment.dartDefines)
+ # Public Beta staging builds use a tracked, non-secret authority pin. Fail closed
+ # if a caller requires it and the reviewed configuration is missing.
+ $central=$false
+ $centralFile=Join-Path $Root 'scripts/skolary-central-authority.json'
+ if(Test-Path -LiteralPath $centralFile){
+  $authority=Get-Content -LiteralPath $centralFile -Raw|ConvertFrom-Json
+  $ownerPin=(Get-Content -LiteralPath (Join-Path $Root 'scripts/skolary-invitation-public-key.txt') -Raw).Trim()
+  if($authority.schema -ne 1 -or $authority.publicKey -notmatch '^[A-Za-z0-9_-]{43}$' -or
+     $authority.publicKey -ceq $ownerPin -or $authority.jurisdiction -cne 'eu' -or
+     $authority.endpoint -cne 'https://skolary-pilot-authority.julianschmitz19.workers.dev/v1/admin/execute'){
+   throw 'Invalid or unexpected central authority configuration'
+  }
+  $pinPattern='^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$'
+  $additional=@()
+  if($authority.PSObject.Properties['additionalPublicKeys']){
+   if($authority.additionalPublicKeys -isnot [array]){throw 'Authority keyring must be an array'}
+   $additional=@($authority.additionalPublicKeys)
+  }
+  $unique=[Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+  $null=$unique.Add($ownerPin)
+  if($authority.publicKey -cnotmatch $pinPattern -or !$unique.Add($authority.publicKey) -or $additional.Count -gt 3){throw 'Invalid authority keyring'}
+  foreach($entry in $additional){
+   if($entry -isnot [string] -or $entry -cnotmatch $pinPattern -or !$unique.Add($entry)){throw 'Invalid authority keyring'}
+  }
+  $central=$true
+  $defines+=@('--dart-define=SKOLARY_CENTRAL_AUTHORITY_ENABLED=true',("--dart-define=SKOLARY_CENTRAL_AUTHORITY_PUBLIC_KEY="+$authority.publicKey),("--dart-define=SKOLARY_CENTRAL_AUTHORITY_ADDITIONAL_PUBLIC_KEYS="+($additional -join ',')),("--dart-define=SKOLARY_CENTRAL_AUTHORITY_ENDPOINT="+$authority.endpoint))
+ }elseif($RequireCentralAuthority){throw 'Public Beta staging requires the central authority configuration'}
+ if($ApprovedLegalBundleSha256){
+  Import-Module (Join-Path $PSScriptRoot 'SkolaryInstallerLegal.psm1') -Force
+  $documents=Read-SkolaryInstallerLegalBundle -Path $bundle -ExpectedSha256 $ApprovedLegalBundleSha256
+  if($documents.terms.version -match 'fixture|draft|unapproved|synthetic' -or
+     $documents.privacy.version -match 'fixture|draft|unapproved|synthetic'){
+   throw 'Unapproved or fixture legal version is not a candidate release bundle'
+  }
+  $legal=$true
+  $defines+=@('--dart-define=SKOLARY_LEGAL_GATE_REQUIRED=true',"--dart-define=SKOLARY_LEGAL_BUNDLE_SHA256=$ApprovedLegalBundleSha256")
+ }else{
+  if(Test-Path -LiteralPath $bundle){throw 'Legal bundle exists but no explicitly reviewed pin supplied'}
+  $defines+='--dart-define=SKOLARY_LEGAL_GATE_REQUIRED=false'
+ }
+ if($EnableSignatureCloudPreview -and (!$central -or !$legal)){throw 'Signature cloud preview requires pinned authority and legal bundle'}
+ if($EnableVerifiedSignatureV3Preview -and (!$EnableSignatureCloudPreview -or !$central -or !$legal)){throw 'Verified V3 preview requires signature cloud, pinned authority and legal bundle'}
+ if($AdmissionApiId -and (!$central -or !$legal -or $AdmissionApiId -cnotmatch '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' -or $AdmissionApiId -eq $deployment.clientId)){throw 'Admission requires separately registered API and pinned legal/authority configuration'}
+ if($AdmissionApiId){$defines+="--dart-define=SKOLARY_ADMISSION_API_ID=$AdmissionApiId"}
+ if($EnableDirectoryAdmission -and !$AdmissionApiId){throw 'Directory admission requires the dedicated API configuration'}
+ $directoryFlag=if($EnableDirectoryAdmission){'true'}else{'false'}
+ $defines+="--dart-define=SKOLARY_ADMISSION_DIRECTORY_ENABLED=$directoryFlag"
+ $signatureFlag=if($EnableSignatureCloudPreview){'true'}else{'false'}
+ $defines+="--dart-define=SKOLARY_SIGNATURE_CLOUD_ENABLED=$signatureFlag"
+ $v3Flag=if($EnableVerifiedSignatureV3Preview){'true'}else{'false'}
+ $defines+=@("--dart-define=SKOLARY_SIGNATURE_V3_ENABLED=$v3Flag","--dart-define=SKOLARY_SIGNATURE_V3_GRAPH_CAS_VERIFIED=$v3Flag")
+ if($EnableAndroidInstallHandoff -and (!$EnableOta -or !$TesterCandidate -or $WebCandidate)){
+  throw 'Android install handoff requires explicit native tester OTA'
+ }
+ $handoffFlag=if($EnableAndroidInstallHandoff){'true'}else{'false'}
+ $defines+="--dart-define=SKOLARY_OTA_INSTALL_HANDOFF=$handoffFlag"
+ if($EnableWindowsInstallHandoff -and (!$EnableOta -or !$TesterCandidate -or $WebCandidate -or $EnableAndroidInstallHandoff)){
+  throw 'Windows handoff requires explicit native tester OTA'
+ }
+ $windowsHandoffFlag=if($EnableWindowsInstallHandoff){'true'}else{'false'}
+ $defines+="--dart-define=SKOLARY_OTA_WINDOWS_INSTALL_HANDOFF=$windowsHandoffFlag"
+ $ota=$null
+ if($EnableOta){
+  if(!$TesterCandidate -or $WebCandidate -or !$central -or !$legal -or !$EnableDirectoryAdmission){
+   throw 'Native OTA requires an explicitly configured regular-user directory-admission candidate'
+  }
+  if($OtaChannel -cnotin @('pilot','stable')){throw 'Explicit OTA channel required'}
+  $otaFile=Join-Path $Root 'scripts/skolary-ota-trust.json'
+  if(!(Test-Path -LiteralPath $otaFile -PathType Leaf)){throw 'Release trust configuration missing'}
+  if((Get-Item -LiteralPath $otaFile).Length -gt 8192){throw 'Oversized OTA trust configuration'}
+  $trust=Get-Content -LiteralPath $otaFile -Raw|ConvertFrom-Json
+  if(@($trust.PSObject.Properties.Name).Count -ne 2 -or $trust.schema -ne 1 -or !$trust.channels){throw 'Invalid release trust schema'}
+  $channelNames=@($trust.channels.PSObject.Properties.Name)
+  if($channelNames.Count -lt 1 -or $channelNames.Count -gt 2 -or @($channelNames|Where-Object {$_ -cnotin @('pilot','stable')}).Count -or $OtaChannel -cnotin $channelNames){throw 'Invalid release channel configuration'}
+  $releaseKeys=[Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+  $null=$releaseKeys.Add($ownerPin)
+  $null=$releaseKeys.Add($authority.publicKey)
+  foreach($entry in $additional){$null=$releaseKeys.Add($entry)}
+  foreach($channelName in $channelNames){
+   $record=$trust.channels.PSObject.Properties[$channelName].Value
+   $fieldNames=@($record.PSObject.Properties.Name)
+   if($fieldNames.Count -lt 2 -or $fieldNames.Count -gt 3 -or
+      @($fieldNames|Where-Object {$_ -cnotin @('keyId','publicKey','windowsPublisherSha256')}).Count -or
+      $record.keyId -isnot [string] -or $record.keyId -cnotmatch '^[a-z0-9][a-z0-9-]{0,31}$' -or
+      $record.publicKey -isnot [string] -or $record.publicKey -cnotmatch $pinPattern -or
+      $record.publicKey -ceq ('A'*43) -or !$releaseKeys.Add($record.publicKey)){
+    throw 'Invalid or reused release signing pin'
+   }
+   if($record.PSObject.Properties['windowsPublisherSha256'] -and
+      ($record.windowsPublisherSha256 -isnot [string] -or
+       $record.windowsPublisherSha256 -cnotmatch '^[a-f0-9]{64}$' -or
+       $record.windowsPublisherSha256 -ceq ('0'*64))){
+    throw 'Invalid Windows Authenticode publisher pin'
+   }
+  }
+  $selected=$trust.channels.PSObject.Properties[$OtaChannel].Value
+  $publisher=if($selected.PSObject.Properties['windowsPublisherSha256']){$selected.windowsPublisherSha256}else{$null}
+  $ota=[ordered]@{channel=$OtaChannel;keyId=$selected.keyId;publicKey=$selected.publicKey;repository='byJStudios/Skolary';windowsPublisherSha256=$publisher}
+  if($EnableWindowsInstallHandoff -and !$publisher){throw 'Windows handoff requires a pinned publisher'}
+  if($publisher){$defines+="--dart-define=SKOLARY_OTA_WINDOWS_SIGNER_SHA256=$publisher"}
+  $defines+=@('--dart-define=SKOLARY_OTA_ENABLED=true','--dart-define=SKOLARY_OTA_GITHUB_RELEASES=true',
+     '--dart-define=SKOLARY_OTA_ARTIFACT_ORIGIN=https://github.com','--dart-define=SKOLARY_OTA_WEB_ORIGIN=https://skolary-jstudios.pages.dev',
+     "--dart-define=SKOLARY_OTA_CHANNEL=$OtaChannel","--dart-define=SKOLARY_OTA_KEY_ID=$($selected.keyId)",
+     "--dart-define=SKOLARY_OTA_PUBLIC_KEY=$($selected.publicKey)")
+ }else{
+  if($OtaChannel){throw 'OTA channel without explicit enablement'}
+  $defines+=@('--dart-define=SKOLARY_OTA_ENABLED=false','--dart-define=SKOLARY_OTA_GITHUB_RELEASES=false')
+ }
+ [pscustomobject]@{
+  name=$name;build=$build;candidate=$candidate;compactCandidate=$short;packageVersion=$package
+  localOnly=$true;testerCandidate=[bool]$TesterCandidate;webCandidate=[bool]$WebCandidate;developerBadge=(!$TesterCandidate -and !$WebCandidate);adminEnabled=(!$TesterCandidate -and !$WebCandidate);centralAuthority=$central;oobe=$true;legalGate=$legal;legalPin=if($legal){$ApprovedLegalBundleSha256}else{$null}
+  signatureCloudPreview=[bool]$EnableSignatureCloudPreview
+  signatureV3Preview=[bool]$EnableVerifiedSignatureV3Preview
+  admissionApiId=$AdmissionApiId
+  directoryAdmission=[bool]$EnableDirectoryAdmission
+  otaEnabled=[bool]$EnableOta
+  androidInstallHandoff=[bool]$EnableAndroidInstallHandoff
+  windowsInstallHandoff=[bool]$EnableWindowsInstallHandoff
+  otaTrust=$ota
+  dartDefines=$defines
+ }
+}
+Export-ModuleMember -Function Get-SkolaryCandidateConfig

@@ -1,0 +1,135 @@
+[CmdletBinding()]
+param()
+$ErrorActionPreference='Stop'
+Set-StrictMode -Version Latest
+Import-Module (Join-Path $PSScriptRoot 'SkolaryCandidateConfig.psm1') -Force
+$repo=Split-Path $PSScriptRoot -Parent
+$root=Join-Path ([IO.Path]::GetTempPath()) ('SkolaryCandidateFixture_'+[guid]::NewGuid().ToString('N'))
+$utf8=[Text.UTF8Encoding]::new($false)
+$script:count=0
+function Assert([bool]$value,[string]$label){if(!$value){throw "FAIL $label"};$script:count++;Write-Host "PASS $label"}
+function Reject([scriptblock]$action,[string]$label){$rejected=$false;try{& $action|Out-Null}catch{$rejected=$true};Assert $rejected $label}
+function Hash([string]$s){$sha=[Security.Cryptography.SHA256]::Create();try{return ([BitConverter]::ToString($sha.ComputeHash($utf8.GetBytes($s)))).Replace('-','').ToLowerInvariant()}finally{$sha.Dispose()}}
+try{
+ New-Item -ItemType Directory -Path "$root/lib/core","$root/assets/legal" -Force|Out-Null
+ Copy-Item "$repo/lib/core/app_version.dart" "$root/lib/core/app_version.dart"
+ Copy-Item "$repo/pubspec.yaml" "$root/pubspec.yaml"
+ $c=Get-SkolaryCandidateConfig -Root $root
+ Assert ($c.packageVersion -ceq '0.9.0+63' -and $c.compactCandidate -ceq 'Beta') 'metadata matches Public Beta'
+ Assert ($c.localOnly -and $c.oobe -and !$c.legalGate -and $null -eq $c.legalPin) 'local UI only without approved bundle'
+ Assert ($c.dartDefines -contains '--dart-define=SKOLARY_OOBE_ENABLED=true' -and $c.dartDefines -contains '--dart-define=SKOLARY_DEVELOPER_BADGE=true' -and $c.dartDefines -contains '--dart-define=SKOLARY_LEGAL_GATE_REQUIRED=false') 'explicit flags'
+ $tester=Get-SkolaryCandidateConfig -Root $root -TesterCandidate
+ Assert ($tester.localOnly -and $tester.testerCandidate -and !$tester.adminEnabled -and !$tester.developerBadge -and !$tester.legalGate -and $tester.oobe) 'tester staging remains local only'
+ Assert ($tester.dartDefines -contains '--dart-define=SKOLARY_DEVELOPER_BADGE=false' -and $tester.dartDefines -notcontains '--dart-define=SKOLARY_DEVELOPER_BADGE=true') 'tester badge disabled'
+ Assert ($tester.dartDefines -contains '--dart-define=SKOLARY_TESTER_BUILD=true' -and $c.dartDefines -contains '--dart-define=SKOLARY_TESTER_BUILD=false') 'admin build isolation'
+ Reject {Get-SkolaryCandidateConfig -Root $root -ApprovedLegalBundleSha256 ('0'*64)} 'missing bundle rejected'
+ $bundle="$root/assets/legal/release_bundle.json"
+ $terms='Synthetic local test only. Not a real agreement.'
+ $privacy='Synthetic local test only. Not a real privacy notice.'
+ $fixture=@{schema=1;terms=@{version='fixture-1';language='de';text=$terms;sha256=(Hash $terms)};privacy=@{version='fixture-1';language='de';text=$privacy;sha256=(Hash $privacy)}}
+ function Save-Bundle {
+  [IO.File]::WriteAllText($bundle,($fixture|ConvertTo-Json -Depth 6 -Compress),$utf8)
+  return (Get-FileHash $bundle -Algorithm SHA256).Hash.ToLowerInvariant()
+ }
+ $pin=Save-Bundle
+ Reject {Get-SkolaryCandidateConfig -Root $root} 'present document without explicit pin rejected'
+ Reject {Get-SkolaryCandidateConfig -Root $root -ApprovedLegalBundleSha256 ('0'*64)} 'wrong pin rejected'
+ Reject {Get-SkolaryCandidateConfig -Root $root -ApprovedLegalBundleSha256 $pin} 'fixture version rejected'
+ # Test the mechanically valid pin only in this temporary synthetic root.
+ $fixture.terms.version='2026-11-29';$fixture.privacy.version='2026-11-29';$pin=Save-Bundle
+ $c=Get-SkolaryCandidateConfig -Root $root -ApprovedLegalBundleSha256 $pin
+ Assert ($c.localOnly -and $c.legalGate -and $c.legalPin -ceq $pin) 'matching explicit pin enables only local legal candidate'
+ Assert ($c.dartDefines -contains '--dart-define=SKOLARY_LEGAL_GATE_REQUIRED=true' -and $c.dartDefines -contains "--dart-define=SKOLARY_LEGAL_BUNDLE_SHA256=$pin") 'exact legal flags'
+ $yaml=[IO.File]::ReadAllText("$root/pubspec.yaml").Replace('version: 0.9.0+63','version: 0.9.0+64')
+ [IO.File]::WriteAllText("$root/pubspec.yaml",$yaml,$utf8)
+ Reject {Get-SkolaryCandidateConfig -Root $root -ApprovedLegalBundleSha256 $pin} 'inconsistent pubspec rejected'
+ # The real release policy is now pinned; both Android variants must use it.
+ Copy-Item "$repo/pubspec.yaml" "$root/pubspec.yaml" -Force
+ Reject {Get-SkolaryCandidateConfig -Root $root -ApprovedLegalBundleSha256 $pin -RequireCentralAuthority} 'missing central config rejected'
+ New-Item -ItemType Directory -Path "$root/scripts" -Force|Out-Null
+ [IO.File]::WriteAllText("$root/scripts/skolary-invitation-public-key.txt",'ebVWLo_mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmQ',$utf8)
+ $authority=@{schema=1;publicKey='11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo';additionalPublicKeys=@('PUAXw-hDiVqStwqnTRt-vJyYLM8uxJaMwM1V8Sr0Zgw');jurisdiction='eu';endpoint='https://skolary-pilot-authority.julianschmitz19.workers.dev/v1/admin/execute'}
+ function Save-Authority { [IO.File]::WriteAllText("$root/scripts/skolary-central-authority.json",($authority|ConvertTo-Json -Compress),$utf8) }
+ Save-Authority
+ $ring=Get-SkolaryCandidateConfig -Root $root -ApprovedLegalBundleSha256 $pin -RequireCentralAuthority
+ Assert ($ring.dartDefines -contains '--dart-define=SKOLARY_CENTRAL_AUTHORITY_ADDITIONAL_PUBLIC_KEYS=PUAXw-hDiVqStwqnTRt-vJyYLM8uxJaMwM1V8Sr0Zgw') 'explicit extra public trust pin'
+ $authority.additionalPublicKeys=@($authority.publicKey);Save-Authority
+ Reject {Get-SkolaryCandidateConfig -Root $root -ApprovedLegalBundleSha256 $pin -RequireCentralAuthority} 'duplicate authority pin rejected'
+ $authority.additionalPublicKeys=@('ebVWLo_mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmQ');Save-Authority
+ Reject {Get-SkolaryCandidateConfig -Root $root -ApprovedLegalBundleSha256 $pin -RequireCentralAuthority} 'owner pin rejected as authority'
+ $authority.additionalPublicKeys='PUAXw-hDiVqStwqnTRt-vJyYLM8uxJaMwM1V8Sr0Zgw';Save-Authority
+ Reject {Get-SkolaryCandidateConfig -Root $root -ApprovedLegalBundleSha256 $pin -RequireCentralAuthority} 'non-array keyring rejected'
+ $ownerActual=Get-SkolaryCandidateConfig -Root $repo -RequireCentralAuthority
+ $testerActual=Get-SkolaryCandidateConfig -Root $repo -TesterCandidate -RequireCentralAuthority
+ $webActual=Get-SkolaryCandidateConfig -Root $repo -WebCandidate -RequireCentralAuthority
+ Assert ($ownerActual.centralAuthority -and $testerActual.centralAuthority -and $webActual.centralAuthority -and !$webActual.adminEnabled -and !$webActual.developerBadge) 'central verification pinned on all three platforms'
+ Assert ($webActual.dartDefines -contains '--dart-define=SKOLARY_TESTER_BUILD=true' -and !$webActual.adminEnabled -and !$webActual.otaEnabled) 'web uses regular account authorization without native OTA'
+ Assert ($ownerActual.legalGate -and $testerActual.legalGate -and $ownerActual.legalPin -ceq $testerActual.legalPin) 'actual owner and tester legal pin identical'
+ Assert ($ownerActual.adminEnabled -and !$testerActual.adminEnabled -and !$testerActual.developerBadge) 'actual variant admin policy'
+ Assert (!$ownerActual.signatureCloudPreview -and $ownerActual.dartDefines -contains '--dart-define=SKOLARY_SIGNATURE_CLOUD_ENABLED=false') 'cloud default disabled'
+ $cloud=Get-SkolaryCandidateConfig -Root $repo -RequireCentralAuthority -EnableSignatureCloudPreview
+ Assert ($cloud.localOnly -and $cloud.signatureCloudPreview -and $cloud.dartDefines -contains '--dart-define=SKOLARY_SIGNATURE_CLOUD_ENABLED=true') 'explicit local signature cloud preview'
+ Reject {Get-SkolaryCandidateConfig -Root $root -ApprovedLegalBundleSha256 $pin -EnableSignatureCloudPreview} 'invalid authority cannot enable cloud'
+ Assert (!$ownerActual.signatureV3Preview -and $ownerActual.dartDefines -contains '--dart-define=SKOLARY_SIGNATURE_V3_ENABLED=false' -and $ownerActual.dartDefines -contains '--dart-define=SKOLARY_SIGNATURE_V3_GRAPH_CAS_VERIFIED=false') 'V3 default disabled'
+ Reject {Get-SkolaryCandidateConfig -Root $repo -RequireCentralAuthority -EnableVerifiedSignatureV3Preview} 'V3 without signature cloud rejected'
+ $v3=Get-SkolaryCandidateConfig -Root $repo -RequireCentralAuthority -EnableSignatureCloudPreview -EnableVerifiedSignatureV3Preview
+ Assert ($v3.localOnly -and $v3.signatureV3Preview -and $v3.dartDefines -contains '--dart-define=SKOLARY_SIGNATURE_V3_ENABLED=true' -and $v3.dartDefines -contains '--dart-define=SKOLARY_SIGNATURE_V3_GRAPH_CAS_VERIFIED=true') 'explicit local V3 preview configuration (synthetic config check only)'
+ Assert (!$cloud.signatureV3Preview) 'legacy signature cloud does not enable V3'
+ Assert (!$ownerActual.admissionApiId) 'code-free admission default disabled'
+ $admission=Get-SkolaryCandidateConfig -Root $repo -RequireCentralAuthority -AdmissionApiId '11111111-1111-4111-8111-111111111111'
+ Assert ($admission.localOnly -and $admission.dartDefines -contains '--dart-define=SKOLARY_ADMISSION_API_ID=11111111-1111-4111-8111-111111111111') 'dedicated API explicitly configured'
+ Import-Module (Join-Path $PSScriptRoot 'SkolaryDeploymentConfig.psm1') -Force
+ $deployment=Get-SkolaryDeploymentConfig -Root $repo
+ Assert ($ownerActual.dartDefines -contains "--dart-define=SKOLARY_MS_CLIENT_ID=$($deployment.clientId)" -and $webActual.dartDefines -contains "--dart-define=SKOLARY_MS_TENANT_ID=$($deployment.tenantId)") 'deployment identity injected consistently'
+ Reject {Get-SkolaryCandidateConfig -Root $repo -RequireCentralAuthority -AdmissionApiId $deployment.clientId} 'public client cannot be admission API'
+ Assert (!$ownerActual.directoryAdmission -and $ownerActual.dartDefines -contains '--dart-define=SKOLARY_ADMISSION_DIRECTORY_ENABLED=false') 'directory approval default disabled'
+ Reject {Get-SkolaryCandidateConfig -Root $repo -RequireCentralAuthority -EnableDirectoryAdmission} 'directory approval needs dedicated API'
+ foreach($variant in @('owner','tester','web')){
+  $directory=Get-SkolaryCandidateConfig -Root $repo -RequireCentralAuthority -AdmissionApiId '11111111-1111-4111-8111-111111111111' -EnableDirectoryAdmission -TesterCandidate:($variant -eq 'tester') -WebCandidate:($variant -eq 'web')
+  Assert ($directory.localOnly -and $directory.directoryAdmission -and $directory.dartDefines -contains '--dart-define=SKOLARY_ADMISSION_DIRECTORY_ENABLED=true') "explicit directory mode for $variant"
+ }
+ Assert (!$testerActual.otaEnabled -and $testerActual.dartDefines -contains '--dart-define=SKOLARY_OTA_ENABLED=false') 'OTA default disabled'
+ Assert (!$testerActual.androidInstallHandoff -and $testerActual.dartDefines -contains '--dart-define=SKOLARY_OTA_INSTALL_HANDOFF=false') 'Android handoff default disabled'
+ Assert (!$testerActual.windowsInstallHandoff -and $testerActual.dartDefines -contains '--dart-define=SKOLARY_OTA_WINDOWS_INSTALL_HANDOFF=false') 'Windows handoff default disabled'
+ Reject {Get-SkolaryCandidateConfig -Root $repo -TesterCandidate -EnableWindowsInstallHandoff} 'Windows handoff without OTA rejected'
+ Reject {Get-SkolaryCandidateConfig -Root $repo -TesterCandidate -EnableAndroidInstallHandoff} 'handoff without OTA rejected'
+ Reject {Get-SkolaryCandidateConfig -Root $repo -OtaChannel pilot} 'channel without OTA enablement'
+ $authority.additionalPublicKeys=@('PUAXw-hDiVqStwqnTRt-vJyYLM8uxJaMwM1V8Sr0Zgw');Save-Authority
+ $parameters=@{Root=$root;ApprovedLegalBundleSha256=$pin;RequireCentralAuthority=$true;AdmissionApiId='11111111-1111-4111-8111-111111111111';EnableDirectoryAdmission=$true;EnableOta=$true;OtaChannel='pilot'}
+ Reject {Get-SkolaryCandidateConfig @parameters -TesterCandidate} 'OTA requires configured trust'
+ # Public synthetic fixture pins only, never production keys.
+ $fixtureTrust=@{schema=1;channels=@{pilot=@{keyId='fixture-pilot';publicKey='AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE'};stable=@{keyId='fixture-stable';publicKey='AgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgI'}}}
+ function Save-OtaTrust{[IO.File]::WriteAllText("$root/scripts/skolary-ota-trust.json",($fixtureTrust|ConvertTo-Json -Depth 5 -Compress),$utf8)}
+ Save-OtaTrust
+ $ota=Get-SkolaryCandidateConfig @parameters -TesterCandidate
+ Assert ($ota.localOnly -and $ota.otaEnabled -and !$ota.adminEnabled -and $ota.otaTrust.channel -ceq 'pilot' -and $ota.dartDefines -contains '--dart-define=SKOLARY_OTA_GITHUB_RELEASES=true' -and $ota.dartDefines -contains '--dart-define=SKOLARY_OTA_KEY_ID=fixture-pilot') 'explicit pinned native tester OTA'
+ Assert ($ota.otaTrust.repository -ceq 'byJStudios/Skolary') 'canonical public OTA repository'
+ Reject {Get-SkolaryCandidateConfig @parameters -TesterCandidate -EnableWindowsInstallHandoff} 'Windows handoff without publisher rejected'
+ $androidHandoff=Get-SkolaryCandidateConfig @parameters -TesterCandidate -EnableAndroidInstallHandoff
+ Assert ($androidHandoff.androidInstallHandoff -and $androidHandoff.otaEnabled -and $androidHandoff.dartDefines -contains '--dart-define=SKOLARY_OTA_INSTALL_HANDOFF=true') 'explicit pinned Android tester handoff'
+ Reject {Get-SkolaryCandidateConfig @parameters -TesterCandidate -WebCandidate -EnableAndroidInstallHandoff} 'web handoff rejected'
+ Reject {Get-SkolaryCandidateConfig @parameters -EnableAndroidInstallHandoff} 'owner handoff rejected'
+ Reject {Get-SkolaryCandidateConfig @parameters} 'owner OTA rejected'
+ Reject {Get-SkolaryCandidateConfig @parameters -TesterCandidate -WebCandidate} 'web native OTA rejected'
+ $parameters.OtaChannel='stable'
+ $stable=Get-SkolaryCandidateConfig @parameters -TesterCandidate
+ Assert ($stable.otaTrust.keyId -ceq 'fixture-stable' -and $stable.otaTrust.publicKey -cne $ota.otaTrust.publicKey) 'distinct stable trust'
+ $fixtureTrust.channels.stable.publicKey=$fixtureTrust.channels.pilot.publicKey;Save-OtaTrust
+ Reject {Get-SkolaryCandidateConfig @parameters -TesterCandidate} 'duplicate channel trust rejected'
+ $fixtureTrust.channels.stable.publicKey=$authority.publicKey;Save-OtaTrust
+ Reject {Get-SkolaryCandidateConfig @parameters -TesterCandidate} 'authority key reuse rejected'
+ $fixtureTrust.channels.stable.publicKey='AgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgI'
+ $fixtureTrust.channels.stable.windowsPublisherSha256='bad';Save-OtaTrust
+ Reject {Get-SkolaryCandidateConfig @parameters -TesterCandidate} 'invalid Windows publisher pin'
+ $fixtureTrust.channels.stable.windowsPublisherSha256=('0'*64);Save-OtaTrust
+ Reject {Get-SkolaryCandidateConfig @parameters -TesterCandidate} 'zero Windows publisher pin'
+ $fixtureTrust.channels.stable.windowsPublisherSha256=('c'*64);Save-OtaTrust
+ $withPublisher=Get-SkolaryCandidateConfig @parameters -TesterCandidate
+ Assert ($withPublisher.otaTrust.windowsPublisherSha256 -ceq ('c'*64) -and $withPublisher.dartDefines -contains ('--dart-define=SKOLARY_OTA_WINDOWS_SIGNER_SHA256='+('c'*64))) 'explicit Windows publisher pin in native metadata'
+ $win=Get-SkolaryCandidateConfig @parameters -TesterCandidate -EnableWindowsInstallHandoff
+ Assert ($win.windowsInstallHandoff -and !$win.androidInstallHandoff -and $win.dartDefines -contains '--dart-define=SKOLARY_OTA_WINDOWS_INSTALL_HANDOFF=true') 'explicit pinned Windows handoff'
+ Reject {Get-SkolaryCandidateConfig @parameters -EnableWindowsInstallHandoff} 'Windows owner handoff rejected'
+ Reject {Get-SkolaryCandidateConfig @parameters -TesterCandidate -WebCandidate -EnableWindowsInstallHandoff} 'Windows web handoff rejected'
+ Reject {Get-SkolaryCandidateConfig @parameters -TesterCandidate -EnableAndroidInstallHandoff -EnableWindowsInstallHandoff} 'mixed native handoff rejected'
+ Write-Host "CANDIDATE_CONFIG_FIXTURE_OK | Checks=$script:count | no production legal approval"
+}finally{Remove-Item -LiteralPath $root -Recurse -Force}

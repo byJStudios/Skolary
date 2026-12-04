@@ -1,0 +1,76 @@
+import 'dart:typed_data';
+import 'package:web/web.dart' as web;
+import 'dart:ui' as ui;
+import 'package:flutter/material.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'features/excuses/signature_v3_store.dart';
+
+const account='synthetic-android-storage-fixture';
+const scope='synthetic-android-storage-fixture';
+const storageKey='jstudios.signature.v3.record.$scope';
+const platformStorage=FlutterSecureStorage();
+
+Future<Uint8List> fixture(int index) async {
+ final recorder=ui.PictureRecorder();
+ final canvas=ui.Canvas(recorder);
+ final paint=ui.Paint()..color=const ui.Color(0xff245fa8)..strokeWidth=3;
+ for(var j=0;j<20;j++){
+   final y=(index*7+j*9)%180+5.0;
+   canvas.drawLine(ui.Offset(30,y),ui.Offset(640,y+5),paint);
+ }
+ final picture=recorder.endRecording();
+ try{
+  final image=await picture.toImage(680,200);
+  try{return (await image.toByteData(format:ui.ImageByteFormat.png))!.buffer.asUint8List();}
+  finally{image.dispose();}
+ }finally{picture.dispose();}
+}
+void check(bool value){if(!value)throw StateError('Storage invariant failed');}
+Future<void> run() async {
+ const store=JStudiosSignatureV3Store.fixture(account,scope);
+ final images=await Future.wait(List.generate(15,fixture));
+ check(await platformStorage.read(key:storageKey)==null);
+ try{
+  final names=await Future.wait(images.map(store.register));
+  check(names.toSet().length==15);
+  const reopened=JStudiosSignatureV3Store.fixture(account,scope);
+  check((await reopened.labels()).length==15);
+  for(var i=0;i<15;i++){
+   final bytes=await reopened.readSignature(names[i]);
+   check(bytes!=null&&bytes.length==images[i].length);
+   for(var j=0;j<images[i].length;j++){check(bytes![j]==images[i][j]);}
+  }
+  var limit=false;
+  try{await reopened.register(images.first);}on StateError{limit=true;}
+  check(limit&&(await reopened.labels()).length==15);
+  await reopened.delete(names.first);
+  check((await store.labels()).length==14&&await store.readSignature(names.first)==null);
+ }finally{
+  await platformStorage.delete(key:storageKey);
+ }
+ check(await platformStorage.read(key:storageKey)==null);
+}
+void main() {
+ WidgetsFlutterBinding.ensureInitialized();
+ runApp(const Probe());
+}
+class Probe extends StatefulWidget {
+ const Probe({super.key});
+ @override State<Probe> createState()=>_ProbeState();
+}
+class _ProbeState extends State<Probe> {
+ String status='Prüfe 15 synthetische Vorlagen …';
+ @override void initState(){
+  super.initState();
+  WidgetsBinding.instance.addPostFrameCallback((_) async {
+   try{await run(); status='SKOLARY_SIGNATURE_WEB_STORAGE_OK | 15 slots | readback | limit | deletion | cleanup';}
+   catch(_){status='SKOLARY_SIGNATURE_WEB_STORAGE_FAILED';}
+   web.document.documentElement?.setAttribute('data-probe-status',status.contains('STORAGE_OK')?'passed':'failed');
+   web.document.documentElement?.setAttribute('data-probe-phase',Uri.base.queryParameters['phase']??'');
+   debugPrint(status);
+   if(mounted)setState((){});
+  });
+ }
+ @override Widget build(BuildContext context)=>MaterialApp(theme:ThemeData.dark(),home:Scaffold(
+  body:Center(child:Padding(padding:const EdgeInsets.all(24),child:Text(status)))));
+}

@@ -1,0 +1,59 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
+const strings = await readFile(new URL('./update-strings.js', import.meta.url), 'utf8');
+const manager = (await readFile(new URL('./update-manager.js', import.meta.url), 'utf8')).replace('"./update-strings.js"', JSON.stringify('data:text/javascript;base64,'+Buffer.from(strings).toString('base64')));
+const {startUpdateManager} = await import('data:text/javascript;base64,'+Buffer.from(manager).toString('base64'));
+
+test('setup signal hides waiting update without relaxing restart safety', async () => {
+  let mutation, opened=0, openedHref=null;
+  const nodes=[];
+  function element(tag) {
+    return {tag,style:{},hidden:false,disabled:false,children:[],handlers:{},
+      setAttribute(){},addEventListener(name,fn){this.handlers[name]=fn},
+      append(...children){this.children.push(...children)},
+      click(){if(tag==='a'){opened++;openedHref=this.href}else this.handlers.click?.()},remove(){}};
+  }
+  const root={dataset:{updateSafe:'true'},lang:'de'};
+  const saved = new Map();
+  function installGlobal(key,value) {
+    saved.set(key,Object.getOwnPropertyDescriptor(globalThis,key));
+    Object.defineProperty(globalThis,key,{value,configurable:true,writable:true});
+  }
+  try {
+    installGlobal('document',{documentElement:root,createElement:element,body:{append(...els){nodes.push(...els)}},addEventListener(){},hidden:false});
+    installGlobal('navigator',{onLine:true,serviceWorker:{addEventListener(){}}});
+    installGlobal('location',{search:'?view=signatures'});
+    installGlobal('MutationObserver',class {constructor(fn){mutation=fn}observe(){}});
+    installGlobal('addEventListener',()=>{});
+    installGlobal('setInterval',()=>{});
+    const worker={state:'installed',postMessage(_,ports){ports[0].postMessage({version:'a'.repeat(64)});ports[0].close()}};
+    const registration={waiting:worker,active:{},addEventListener(){},async update(){}};
+    startUpdateManager(registration,root);
+    const panel=nodes[0],button=panel.children[1];
+    assert.equal(root.dataset.updateState,'waiting');
+    assert.equal(panel.hidden,true);
+    assert.equal(button.hidden,true);
+    button.click();assert.equal(opened,0);
+    root.dataset.setupVisible='false';mutation();
+    for(let i=0;i<100&&button.disabled;i++)await new Promise(r=>setTimeout(r,5));
+    assert.equal(panel.hidden,false);
+    assert.equal(button.hidden,false);
+    assert.equal(button.disabled,false);
+    root.dataset.setupVisible='true';mutation();
+    assert.equal(panel.hidden,true);assert.equal(button.hidden,true);
+    button.click();assert.equal(opened,0);
+    root.dataset.setupVisible='false';root.dataset.updateSafe='false';mutation();
+    assert.equal(panel.hidden,false);assert.equal(button.hidden,true);
+    button.click();assert.equal(opened,0);
+    root.dataset.updateSafe='true';mutation();
+    assert.equal(panel.hidden,false);assert.equal(button.hidden,false);
+    button.click();assert.equal(opened,1);
+    assert.equal(openedHref,'/skolary-update/?target='+'a'.repeat(64)+'&lang=de&view=signatures');
+  } finally {
+    for(const [key,descriptor] of saved) {
+      if(descriptor)Object.defineProperty(globalThis,key,descriptor);
+      else delete globalThis[key];
+    }
+  }
+});

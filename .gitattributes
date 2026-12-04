@@ -1,0 +1,22 @@
+android/gradlew text eol=lf
+android/gradlew.bat text eol=crlf
+
+# Reproducible Skolary icon source and generated text resources.
+brand/*.json text eol=lf
+brand/*.svg text eol=lf
+brand/ios/**/Contents.json text eol=lf
+android/app/src/main/res/drawable/skolary_mark_foreground.xml text eol=lf
+android/app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml text eol=lf
+android/app/src/main/res/mipmap-anydpi-v26/skolary_adaptive.xml text eol=lf
+android/app/src/main/res/mipmap-anydpi-v33/skolary_adaptive.xml text eol=lf
+android/app/src/main/res/values/skolary_launcher.xml text eol=lf
+scripts/web-private-preview/favicon.svg text eol=lf
+
+# Exact pinned legal document bytes.
+assets/legal/release_bundle.json text eol=lf
+scripts/skolary-legal-bundle.sha256 text eol=lf
+COPYING text eol=lf
+assets/legal/COPYING text eol=lf
+assets/legal/NOTICE.md text eol=lf
+# Preserve upstream license bytes and whitespace exactly.
+third_party_notices/** -text -diff

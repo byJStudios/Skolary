@@ -1,0 +1,8 @@
+{
+  "schema": 1,
+  "endpoint": "https://skolary-pilot-authority.julianschmitz19.workers.dev/v1/admin/execute",
+  "publicKey": "qiSL2vLlKGq4_uhR5jSpE6MNyUDcu79_yLEAMZy96pc",
+  "worker": "skolary-pilot-authority",
+  "jurisdiction": "eu",
+  "deploymentSource": "ecd6ed239fea6933ee1da79c43b69652224e0448"
+}

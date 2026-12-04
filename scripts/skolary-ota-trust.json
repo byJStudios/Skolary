@@ -1,0 +1,9 @@
+{
+    "schema":  1,
+    "channels":  {
+                     "pilot":  {
+                                   "keyId":  "pilot-2026-v1",
+                                   "publicKey":  "W2X1RHi5Ax2HTFVPvZxJUaHe_Fo6n_m4cRpj5mUHRDs"
+                               }
+                 }
+}

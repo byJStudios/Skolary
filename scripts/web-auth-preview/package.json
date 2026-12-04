@@ -1,0 +1,1 @@
+{"name":"skolary-auth-preview","private":true,"type":"module","dependencies":{"@azure/msal-browser":"5.30.0"},"devDependencies":{"esbuild":"0.28.2"},"scripts":{"build":"esbuild auth.mjs redirect.mjs --bundle --format=esm --minify --outdir=assets --out-extension:.js=.js"}}

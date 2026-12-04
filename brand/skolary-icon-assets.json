@@ -1,0 +1,27 @@
+{
+  "source_sha256": "d111962444b19b986db7487a7598ee6e8720869a76d1f20c7f44b9bd5572a0f1",
+  "pillow": "12.3.0",
+  "files": {
+    "android/app/src/main/res/drawable/skolary_mark_foreground.xml": "af0db7a8867cd505a2f4d68175eb4fc86bf47f547584b0c406c855157deb8155",
+    "android/app/src/main/res/mipmap-anydpi-v26/skolary_adaptive.xml": "3666355ba05f7752a40f62053d704c6c32edf0c30d3a7d28cf083b7248b9adaa",
+    "android/app/src/main/res/mipmap-anydpi-v33/skolary_adaptive.xml": "a6b8bd8589a824ce402ed82e7a74f0c86046a581a310255b21dc1ba44ea1a910",
+    "android/app/src/main/res/mipmap-hdpi/skolary_installer.png": "35c51d91aca60f41a357696eeec1d55abe62070fc635cad5d5583d7ba73580fe",
+    "android/app/src/main/res/mipmap-mdpi/skolary_installer.png": "a3d16d56f82834e80830dd4f52e874b63bb419de2d1f13dee1c0aad4c2c20631",
+    "android/app/src/main/res/mipmap-xhdpi/skolary_installer.png": "b668dcdb4ba9310ea7eb243355bd39f1eedc79c44ef0b2d499f79231238b012f",
+    "android/app/src/main/res/mipmap-xxhdpi/skolary_installer.png": "4eac7dabfef047f2eca89005969b8e98c4107a8de9b4abb0a0b43541d18ed7d8",
+    "android/app/src/main/res/mipmap-xxxhdpi/skolary_installer.png": "2c26e89a89df11821aa37d11b4a07934f80a6d3caf3a72dd465c662f75bac5cb",
+    "android/app/src/main/res/values/skolary_launcher.xml": "7465b0f3e3197b9fac80f5e660ca6bde1b6a958c1a25fcafcbfd6fceb1d99879",
+    "brand/ios/AppIcon.appiconset/AppIcon-1024.png": "20bd86dac2d7f007a92862af7f6f11083e73cd3a5ea7d0c88de0936d563266be",
+    "brand/ios/AppIcon.appiconset/Contents.json": "3c6addf3f20972a12a0c33e6f6fe9e0857a0bdb512dce5d59f4bd007b236c157",
+    "brand/skolary-icon.svg": "a959f55333221497b60fec28e8fcdf5a810cd1a0c0d94bcc3cf5e3d7ad527422",
+    "scripts/web-private-preview/apple-touch-icon.png": "3c5b6c28bce49efa856b63864e8b0f37d3c3898ee03c8157408407b6270719db",
+    "scripts/web-private-preview/favicon.ico": "16edba108e70a2455282f74299076c6995325e9a9b0f2fe35bcd489dfdf4a24b",
+    "scripts/web-private-preview/favicon.png": "7eca0fc38de7658ad397f0f60c086044935c2a4b3d7195833ed4c081809454a0",
+    "scripts/web-private-preview/favicon.svg": "de41e7d3741505515ce0b6dcf4af31fb25b2749b759881af933b415b0056bfcd",
+    "scripts/web-private-preview/icons/Icon-192.png": "2c26e89a89df11821aa37d11b4a07934f80a6d3caf3a72dd465c662f75bac5cb",
+    "scripts/web-private-preview/icons/Icon-512.png": "929d6965fb1c5ed5598bb1a942a64845d4d1639519d9c619cb5fcdad5634db80",
+    "scripts/web-private-preview/icons/Icon-maskable-192.png": "c5fbf647daf5bb3dea16c81a170c1bfaf2041db2d39ea5f3f43ffd538453a4af",
+    "scripts/web-private-preview/icons/Icon-maskable-512.png": "31437232109001ab15f7b3b65b522eff01773548336a5d0d9107c91a06dbb08c",
+    "windows/runner/resources/app_icon.ico": "7e93025c1cf330ad0b3a5e7484e2a8231b5a817a3f9a69cb051cce2e46cf4c90"
+  }
+}

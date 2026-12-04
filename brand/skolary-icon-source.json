@@ -1,0 +1,35 @@
+{
+  "repository": "byJStudios/jstudios-site",
+  "glyph_blob": "694cce3f1ebcb2d020adafe20766891eeb52a586",
+  "readme_blob": "be4cc6d7d9368a762dda5d9b7a0b00e9c57e2c0e",
+  "glyph_source_sha256": "fcfac15694cdf9552fa502916cb2d813f83ada1630e4d64f364a0a9b6597a90f",
+  "readme_sha256": "c1ec9f24ac040299448a4d0ad1b256f6c326407cfb60a98d8279504bd712693b",
+  "master_sha256": "ea11b09f0e8603b3667b18176850919bbbc74c1b596d1163528c9370d358acf0",
+  "mark": ">Sk_",
+  "positions": [
+    [
+      ">",
+      0
+    ],
+    [
+      "S",
+      73
+    ],
+    [
+      "k",
+      159
+    ],
+    [
+      "_",
+      235
+    ]
+  ],
+  "cursor_advance": 76,
+  "glyphs": {
+    ">": "M29 14 L10 14 L37 49 L0 85 L20 85 L60 49 Z",
+    "S": "M97 2 L43 2 L24 16 L17 38 L28 52 L61 52 L63 56 L60 65 L55 71 L5 71 L0 86 L57 86 L77 70 L83 52 L72 36 L40 36 L37 32 L41 22 L45 17 L92 17 Z",
+    "k": "M28 3 L0 86 L19 86 L29 57 L48 86 L70 86 L51 54 L88 24 L65 24 L32 50 L46 3 Z",
+    "_": "M0 86 L66 86 L71 70 L5 70 Z"
+  },
+  "note": "Original owner-approved paths only. First three positions follow approved Skolary wordmark. Cursor uses approved k_ kerning. Icon-specific placement; no other branding changes."
+}

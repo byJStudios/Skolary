@@ -1,0 +1,91 @@
+import 'package:material_ui/material_ui.dart';
+import 'package:schul_manager_2/app/app_shell.dart';
+import 'package:schul_manager_2/core/app_settings.dart';
+import 'package:schul_manager_2/core/microsoft_user.dart';
+import 'package:schul_manager_2/core/user_profile.dart';
+import 'package:schul_manager_2/data/school_repository.dart';
+import 'package:schul_manager_2/data/storage/school_database_location.dart';
+import 'package:sqflite_common_ffi_web/sqflite_ffi_web.dart';
+import 'package:web/web.dart' as web;
+
+const user = MicrosoftUser(
+  id: 'synthetic-workspace-user',
+  tenantId: 'synthetic-workspace-tenant',
+  email: 'demo@example.invalid',
+  displayName: 'Demo-Profil',
+);
+
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  final root = web.document.documentElement!;
+  if (root.getAttribute('data-storage-lock') != 'held') {
+    throw StateError('Exclusive browser storage lock required');
+  }
+  try {
+    configureSyntheticBrowserDatabase(
+      factory: databaseFactoryFfiWeb,
+      allowedFileName: JStudiosSchoolRepository.scopedFileName(user.tenantId, user.id),
+    );
+    var foreignRejected = false;
+    try {
+      await resolveSchoolDatabaseLocation(
+        fileName: JStudiosSchoolRepository.scopedFileName('unrelated-synthetic-tenant', 'unrelated-synthetic-user'),
+      );
+    } on UnsupportedError {
+      foreignRejected = true;
+    }
+    if (!foreignRejected) throw StateError('Unregistered database was accepted');
+    final repo = await JStudiosSchoolRepository.open(
+      tenantId: user.tenantId,
+      userId: user.id,
+    );
+    try {
+      final existing = await repo.subjects();
+      if (existing.isEmpty) {
+        final ids = <int>[];
+        for (final name in ['Mathematik', 'Englisch', 'Wirtschaftsinformatik', 'Deutsch', 'Betriebswirtschaft']) {
+          ids.add(await repo.addSubject(name));
+        }
+        for (var i = 0; i < ids.length; i++) {
+          await repo.addGrade(subjectId: ids[i], gradeTenths: 13 + i * 4, weight: 1, kind: 'written', semester: '12.1');
+          await repo.addGrade(subjectId: ids[i], gradeTenths: 20 + i * 3, weight: 1, kind: 'oral', semester: '12.1');
+        }
+        final store = JStudiosV070Store(repo);
+        await store.ensureDefaultTemplate(defaultName: 'Synthetische Schulwoche');
+        final now = DateTime.now();
+        final monday = DateTime(now.year, now.month, now.day).subtract(Duration(days: now.weekday - 1));
+        for (var day = 0; day < 5; day++) {
+          final date = monday.add(Duration(days: day));
+          final slots = await store.slotsOn(date);
+          final filled = [
+            for (var i = 0; i < slots.length; i++)
+              slots[i].copyWith(subjectId: ids[(day + i) % ids.length], room: 'D${101 + ((day + i) % 5)}'),
+          ];
+          await store.saveDay(date, filled, onlyThisDate: false);
+        }
+        root.setAttribute('data-fixture-seed', 'created');
+      } else {
+        root.setAttribute('data-fixture-seed', 'existing');
+      }
+      root.setAttribute('data-fixture-subjects', '${(await repo.subjects()).length}');
+      root.setAttribute('data-fixture-grades', '${(await repo.grades()).length}');
+    } finally {
+      await repo.close();
+    }
+    final settings = AppSettingsController(storageScope: 'synthetic-browser-workspace');
+    await settings.load();
+    settings.language = 'de';
+    runApp(SchulManagerApp(
+      settings: settings,
+      user: user,
+      profile: const LocalUserProfile(displayName: 'Demo-Profil'),
+    ));
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      root.setAttribute('data-fixture-status', 'ready');
+    });
+  } catch (error) {
+    root.setAttribute('data-fixture-status', 'failed');
+    root.setAttribute('data-fixture-error', error.toString());
+    runApp(const MaterialApp(home: Scaffold(body: Center(child: Text('Synthetische Vorschau konnte nicht gestartet werden.')))));
+  }
+}

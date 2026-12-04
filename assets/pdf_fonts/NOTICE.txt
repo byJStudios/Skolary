@@ -1,0 +1,12 @@
+Noto Sans Regular and Bold, version 2.008 (unmodified static TTF files)
+
+Copyright 2015-2021 Google LLC. All Rights Reserved. (font metadata)
+Copyright 2018 The Noto Project Authors (github.com/googlei18n/noto-fonts)
+
+Licensed under SIL Open Font License 1.1; see LICENSE-Noto.txt.
+This license applies to the font software. The Skolary application has its own separate software license.
+
+Source: https://github.com/notofonts/noto-fonts/tree/ffebf8c1ee449e544955a7e813c54f9b73848eac/hinted/ttf/NotoSans
+SHA256 NotoSans-Regular.ttf: B85C38ECEA8A7CFB39C24E395A4007474FA5A4FC864F6EE33309EB4948D232D5
+SHA256 NotoSans-Bold.ttf: C976E4B1B99EDC88775377FCC21692CA4BFA46B6D6CA6522BFDA505B28FF9D6A
+SHA256 LICENSE-Noto.txt: 0DAB92D0544F7B233403F14B84A663BDBFA746982EDA629E7F4F9FFE1B036FEB

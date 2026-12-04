@@ -1,0 +1,662 @@
+import 'dart:convert';
+import 'dart:typed_data';
+import 'package:archive/archive.dart';
+import 'revision_probe_cloud.dart';
+import 'package:schul_manager_2/data/timetable/untis_day_mapper.dart';
+import 'package:schul_manager_2/data/timetable/sqlite_untis_day_cache.dart';
+import 'package:schul_manager_2/domain/timetable_source.dart';
+import 'package:schul_manager_2/data/sync/revision_probe_scenario.dart';
+import 'package:schul_manager_2/data/sync/revision_epoch_probe_scenario.dart';
+import 'package:schul_manager_2/data/sync/revision_genesis_probe_scenario.dart';
+import 'package:schul_manager_2/data/sync/revision_probe_transport.dart';
+
+import 'package:file_selector/file_selector.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:schul_manager_2/data/sync/sync_service.dart';
+import 'package:schul_manager_2/data/sync/graph_client.dart';
+import 'package:schul_manager_2/data/sync/private_web_sync_inspector.dart';
+import 'package:schul_manager_2/data/sync/private_web_sync_baseline.dart';
+import 'package:schul_manager_2/data/sync/private_web_receive_service.dart';
+import 'package:schul_manager_2/domain/sync/manual_sync_review.dart';
+import 'package:schul_manager_2/data/storage/school_database_location.dart';
+import 'package:schul_manager_2/data/sync/tenant_safe_sync_probe.dart';
+import 'package:schul_manager_2/data/backup/school_backup_service.dart';
+import 'package:schul_manager_2/data/school_repository.dart';
+import 'package:schul_manager_2/core/microsoft_user.dart';
+import 'package:schul_manager_2/data/storage/sqlite_sync_storage.dart';
+import 'package:schul_manager_2/domain/backup/school_backup_codec.dart';
+import 'package:schul_manager_2/domain/sync/snapshot_protocol.dart';
+import 'package:sqflite_common_ffi_web/sqflite_ffi_web.dart';
+import 'package:web/web.dart' as web;
+
+const password = 'Synthetic backup phrase only';
+const tenant = 'synthetic-backup-tenant';
+const user = 'synthetic-backup-user';
+
+void check(bool value, String message) {
+  if (!value) throw StateError(message);
+}
+
+Future<void> rejects(Future<void> Function() action, String label) async {
+  try {
+    await action();
+  } catch (_) {
+    return;
+  }
+  throw StateError('Expected rejection: $label');
+}
+
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  final root = web.document.documentElement!;
+  final phase = Uri.base.queryParameters['phase'] ?? 'seed';
+  root.setAttribute('data-probe-status', 'running');
+  runApp(const MaterialApp(home: Scaffold(body: Center(child: Text('Skolary – synthetic encrypted backup probe')))));
+  JStudiosSchoolRepository? repository;
+  SqliteSyncStorage? sync;
+  try {
+    repository = await JStudiosSchoolRepository.open(
+      tenantId: tenant, userId: user, factory: databaseFactoryFfiWeb,
+    );
+    final repo = repository;
+    final service = SchoolBackupService(repo);
+    final account = RegExp(r'^school_([a-f0-9]{64})\.sqlite$').firstMatch(repo.accountScope);
+    if (account == null) throw StateError('Unexpected school database scope');
+    final scope = account.group(1)!;
+    sync = await SqliteSyncStorage.open(
+      factory: databaseFactoryFfiWeb, scope: scope,
+      databasePath: '/skolary_sync_probe_v1_$scope.sqlite',
+    );
+    final store = sync;
+    const original = 'synthetic original merge ancestor';
+    const newer = 'synthetic replacement merge ancestor';
+    if (phase == 'seed') {
+      check(await store.readBase(scope) == null, 'fresh sync store');
+      await store.preparePendingWrite(scope, utf8.encode('synthetic pending intent'));
+      await store.writeBase(scope, utf8.encode(original));
+      final ref = await store.writeBackup(scope, 'merge_local', utf8.encode(original));
+      await store.writeBase(scope, utf8.encode(newer));
+      await store.writeBase(scope, utf8.encode(jsonEncode({'value':newer,'ref':ref})));
+      check(await store.readBackup(scope, ref) == original, 'immutable sync backup');
+      await rejects(() async { await store.readBase('foreign-account'); }, 'foreign scope');
+    } else if (phase == 'verify') {
+      final baseline = jsonDecode((await store.readBase(scope))!) as Map<String,dynamic>;
+      check(baseline['value'] == newer, 'sync base survives reload');
+      check(await store.readPendingWrite(scope) == 'synthetic pending intent', 'pending write survives reload');
+      await rejects(() => store.preparePendingWrite(scope, utf8.encode('other intent')), 'duplicate pending intent');
+      await store.clearPendingWrite(scope, 'synthetic pending intent');
+      check(await store.readPendingWrite(scope) == null, 'verified pending clear');
+      check(await store.readBackup(scope, baseline['ref'] as String) == original, 'sync backup survives reload');
+      await rejects(() => store.writeBase(scope, []), 'invalid replacement');
+      check(await store.readBase(scope) == jsonEncode(baseline), 'rejected replacement preserved base');
+    } else if (phase == 'recover' || phase == 'verify-recovered') {
+      check(await store.readBase(scope) == null, 'sync base absent after storage loss; no stale ancestor');
+      check(await store.readPendingWrite(scope) == null, 'pending absent after storage loss');
+    }
+    if (phase == 'seed') {
+      check((await repo.subjects()).isEmpty, 'fresh origin');
+      final id = await repo.addSubject('Synthetic maths');
+      await repo.addGrade(subjectId: id, gradeTenths: 17, weight: 2, kind: 'written');
+      await JStudiosV070Store(repo).ensureDefaultTemplate(defaultName: 'Synthetic week');
+      final expected = JStudiosV080Snapshot(tables: await repo.exportSyncTables()).fingerprint;
+      final portable=ZipDecoder().decodeBytes(await service.exportPortable());
+      final exported=jsonDecode(utf8.decode(portable.findFile('records.json')!.content)) as Map<String,dynamic>;
+      check(exported['format']=='skolary-portable-school-records-v1','portable format');
+      check(JStudiosV080Snapshot(tables: (exported['tables'] as Map<String,dynamic>).map((name,rows)=>MapEntry(name,(rows as List).map((r)=>Map<String,Object?>.from(r as Map)).toList()))).fingerprint==expected,'portable exact snapshot');
+      check(portable.findFile('index.html')!=null && portable.findFile('csv/grades.csv')!=null,'portable offline views');
+      final backup = await service.export(password);
+      final raw = utf8.decode(backup);
+      check(!raw.contains('Synthetic maths') && !raw.contains(repo.accountScope), 'no plaintext data or scope');
+      await rejects(() async { await service.prepare(backup, 'Wrong synthetic phrase'); }, 'password');
+      await rejects(() async {
+        await SchoolBackupCodec().decode(bytes: backup, accountScope: 'unrelated', password: password, expectedTables: JStudiosSchoolRepository.syncTables.toSet());
+      }, 'account');
+      final bad = jsonDecode(raw) as Map<String, dynamic>;
+      final tag = base64Decode(bad['tag'] as String);
+      tag[0] ^= 1;
+      bad['tag'] = base64Encode(tag);
+      await rejects(() async { await service.prepare(Uint8List.fromList(utf8.encode(jsonEncode(bad))), password); }, 'tamper');
+      await repo.addSubject('Current edit');
+      final plan = await service.prepare(backup, password);
+      check(plan.requiresRescue && (await repo.subjects()).length == 2, 'dry run rolled back');
+      await rejects(() => service.restore(plan), 'missing rescue');
+      await rejects(() => service.restore(plan, rescue: backup, rescuePassword: password), 'wrong rescue');
+      final rescue = await service.export(password);
+      await service.restore(plan, rescue: rescue, rescuePassword: password);
+      check(JStudiosV080Snapshot(tables: await repo.exportSyncTables()).fingerprint == expected, 'restored fingerprint');
+      check((await repo.subjects()).single.name == 'Synthetic maths', 'restored subject');
+      await cloudBackupScenario(repo);
+      // Exercise the same cross_file download adapter used by the preview UI.
+      const name = 'Synthetic.skolarybackup';
+      await XFile.fromData(backup, name: name, mimeType: 'application/octet-stream').saveTo(name);
+    } else if (phase == 'recover') {
+      check((await repo.subjects()).isEmpty, 'database empty after origin storage clearing');
+      check((await repo.grades()).isEmpty, 'grades empty after origin storage clearing');
+      final response = await http.get(Uri.base.resolve('/synthetic-recovery.skolarybackup'));
+      check(response.statusCode == 200, 'synthetic external backup available');
+      final document = await SchoolBackupCodec().decode(
+        bytes: response.bodyBytes, accountScope: repo.accountScope,
+        password: password, expectedTables: JStudiosSchoolRepository.syncTables.toSet(),
+      );
+      final plan = await service.prepare(response.bodyBytes, password);
+      check(!plan.requiresRescue, 'fresh database does not require rescue');
+      await service.restore(plan);
+      check(JStudiosV080Snapshot(tables: await repo.exportSyncTables()).fingerprint ==
+          document.snapshot.fingerprint, 'exact restored fingerprint after full storage clearing');
+      check((await repo.subjects()).single.name == 'Synthetic maths', 'restored subject after storage clearing');
+      check((await repo.grades()).single.gradeTenths == 17, 'restored grade after storage clearing');
+    } else if (phase == 'verify' || phase == 'verify-recovered') {
+      check((await repo.subjects()).single.name == 'Synthetic maths', 'persistent restored subject');
+      check((await repo.grades()).single.gradeTenths == 17, 'persistent restored grade');
+      check((await repo.exportSyncTables())['school_schedule_days']!.isNotEmpty, 'persistent timetable');
+    } else {
+      throw StateError('Unknown phase');
+    }
+    await browserSafeSyncScenario(phase);
+    await tenantProbeScenario(phase);
+    await tenantRecoveryScenario(phase);
+    await interruptedMergeScenario(phase);
+    await sync.close();
+    sync = null;
+    await repository.close();
+    repository = null;
+    await revisionScenario(phase);
+    await epochScenario(phase);
+    await genesisScenario(phase);
+    await untisCacheScenario(phase);
+    await privateBaselineScenario(phase);
+    root.setAttribute('data-probe-status', 'passed');
+    root.setAttribute('data-probe-phase', phase);
+  } catch (error) {
+    root.setAttribute('data-probe-status', 'failed');
+    root.setAttribute('data-probe-detail', error.toString());
+  } finally {
+    await sync?.close();
+    await repository?.close();
+  }
+}
+
+// Fixed synthetic identity and a MockClient: no requests reach Microsoft.
+class BrowserSyncCloud {
+  BrowserSyncCloud({this.tenantNonce});
+  final String? tenantNonce;
+  String get filename => tenantNonce==null ? JStudiosV080GraphAppRoot.fileName : JStudiosV080GraphAppRoot.probeFileName(tenantNonce!);
+  String? content;
+  int version = 0;
+  int writes = 0;
+  bool loseResponse=false;
+  String get etag => '"fixture-$version"';
+  MicrosoftUser get user => tenantNonce==null ? JStudiosV080SyncService.syntheticUser : JStudiosV080SyncService.tenantProbeIdentity(tenantNonce!);
+  JStudiosV080CloudDocument get document => JStudiosV080CloudDocument.parse(
+      content!, user.tenantId, user.id, JStudiosSchoolRepository.syncTables.toSet());
+  void change(JStudiosV080Snapshot snapshot) {
+    content = JStudiosV080CloudDocument(
+      tenantId: user.tenantId, userId: user.id, writer: 'browser-synthetic',
+      writtenAt: DateTime.utc(2026,1,1), snapshot: snapshot,
+    ).toJson();
+    version++;
+  }
+  http.Response response(Object data,[int status=200]) =>
+      http.Response(jsonEncode(data),status,headers:{'content-type':'application/json; charset=utf-8'});
+  late final client = MockClient((req) async {
+    check(!req.followRedirects, 'no redirect');
+    if(req.url.host=='graph.microsoft.com') {
+      check(req.headers['authorization']=='Bearer synthetic-probe-token','synthetic token only');
+      check(!req.url.path.endsWith('/content'),'no Graph content redirect');
+      if(req.url.path.endsWith('/approot')) return response({'id':'root'});
+      if(req.method=='POST') {
+        check(req.url.path.endsWith('/createUploadSession'),'upload endpoint');
+        check(content==null ? req.url.path.contains(filename) : req.url.path.endsWith('/items/item/createUploadSession'),'exact synthetic target');
+        check(content==null || req.headers['if-match']==etag,'conditional upload');
+        check(jsonDecode(req.body)['item']['@microsoft.graph.conflictBehavior']==(content==null?'fail':'replace'),'conflict mode');
+        return response({'uploadUrl':'https://fixture.up.1drv.com/synthetic'});
+      }
+      if(req.url.path.endsWith('/items/item')) {
+        check(req.url.queryParameters[r'$select']=='id,@microsoft.graph.downloadUrl','documented direct item lookup');
+        return response({'id':'item','@microsoft.graph.downloadUrl':'https://fixture.files.1drv.com/synthetic'});
+      }
+      check(req.url.path.contains(filename),'synthetic model of sync path');
+      if(content==null) return response({},404);
+      if(req.headers['if-none-match']==etag) return http.Response('',304);
+      return response({'id':'item','name':filename,'eTag':etag,'size':utf8.encode(content!).length});
+    }
+    check(!req.headers.containsKey('authorization'),'no bearer to signed host');
+    if(req.url.host=='fixture.up.1drv.com'){
+      check(req.method=='PUT','signed upload');
+      final next=utf8.decode(req.bodyBytes);
+      check(req.headers['content-range']=='bytes 0-${req.bodyBytes.length-1}/${req.bodyBytes.length}','content range');
+      JStudiosV080CloudDocument.parse(next,user.tenantId,user.id,JStudiosSchoolRepository.syncTables.toSet());
+      content=next;version++;writes++;
+      if(loseResponse)return response({},404);
+      return response({'id':'item'},201);
+    }
+    check(req.url.host=='fixture.files.1drv.com' && req.method=='GET','signed download');
+    return http.Response(content!,200,headers:{'content-type':'application/json; charset=utf-8'});
+  });
+}
+
+Future<JStudiosV080Snapshot> syncSnapshot(JStudiosSchoolRepository repo) async =>
+    JStudiosV080Snapshot(tables:await repo.exportSyncTables());
+
+JStudiosV080Snapshot renameRemote(JStudiosV080Snapshot base,int id,String name) {
+  final tables=<String,List<Map<String,Object?>>>{
+    for(final entry in base.tables.entries)
+      entry.key:[for(final row in entry.value) Map<String,Object?>.from(row)]
+  };
+  tables['subjects']!.singleWhere((r)=>r['id']==id)['name']=name;
+  return JStudiosV080Snapshot(tables:tables);
+}
+
+Future<void> browserSafeSyncScenario(String phase) async {
+  final identity=JStudiosV080SyncService.syntheticUser;
+  final repo=await JStudiosSchoolRepository.open(
+    tenantId:identity.tenantId,userId:identity.id,factory:databaseFactoryFfiWeb);
+  SqliteSyncStorage? store;
+  JStudiosV080SyncService? service;
+  final cloud=BrowserSyncCloud();
+  try {
+    final scope=RegExp(r'^school_([a-f0-9]{64})\.sqlite$').firstMatch(repo.accountScope)!.group(1)!;
+    store=await SqliteSyncStorage.open(factory:databaseFactoryFfiWeb,
+      scope:scope,databasePath:'/skolary_sync_probe_v1_$scope.sqlite');
+    final storage=store;
+    service=JStudiosV080SyncService.syntheticProbe(
+      repositoryProvider:repo.share,storage:storage,client:cloud.client);
+    if(phase=='seed') {
+      check((await repo.subjects()).isEmpty,'fresh synthetic sync database');
+      final a=await repo.addSubject('Sync A');
+      final b=await repo.addSubject('Sync B');
+      var result=await service.run(perform:true);
+      check(result.status==JStudiosV080SyncStatus.current,'initial sync: ${result.message}');
+      check(cloud.writes==1,'one simulated upload');
+      final base=cloud.document.snapshot;
+      await repo.updateSubject(a,name:'Local A',category:'regular');
+      final localBefore=await syncSnapshot(repo);
+      cloud.change(renameRemote(base,b,'Cloud B'));
+      result=await service.run(perform:true);
+      check(result.status==JStudiosV080SyncStatus.current,'merged sync: ${result.message}');
+      check((await syncSnapshot(repo)).fingerprint==cloud.document.snapshot.fingerprint,'merged fingerprints');
+      final names=(await repo.subjects()).map((s)=>s.name).toSet();
+      check(names.containsAll(['Local A','Cloud B'])&&names.length==2,'merged names');
+      final backup=jsonDecode((await storage.readBackup(scope,result.backupPath!))!);
+      check(backup['fingerprint']==localBefore.fingerprint,'verified merge recovery');
+      check(cloud.writes==2,'only one additional simulated upload');
+      final merged=cloud.document.snapshot;
+      await repo.updateSubject(a,name:'Local conflict A',category:'regular');
+      cloud.change(renameRemote(merged,a,'Remote conflict A'));
+      final pending=await syncSnapshot(repo);
+      result=await service.run(perform:true);
+      check(result.status==JStudiosV080SyncStatus.conflict,'same-record conflict');
+      check((await syncSnapshot(repo)).fingerprint==pending.fingerprint&&cloud.writes==2,'conflict preserved both sides');
+    } else if(phase=='verify') {
+      final names=(await repo.subjects()).map((s)=>s.name).toSet();
+      check(names.containsAll(['Local conflict A','Cloud B'])&&names.length==2,'sync workspace reload');
+      final base=jsonDecode((await storage.readBase(scope))!);
+      check(await service.lastConfirmedFingerprint()==base['fingerprint'],'sync marker and verified ancestor survive reload');
+      check(base['fingerprint']!=(await syncSnapshot(repo)).fingerprint,'conflict not silently marked current');
+    } else if(phase=='recover'||phase=='verify-recovered') {
+      check((await repo.subjects()).isEmpty,'sync workspace cleared');
+      check(await storage.readBase(scope)==null,'sync ancestor cleared');
+      check(await service.lastConfirmedFingerprint()==null,'sync marker cleared');
+    }
+  } finally {
+    service?.dispose();
+    cloud.client.close();
+    await store?.close();
+    await repo.close();
+  }
+}
+
+Future<void> tenantProbeScenario(String phase) async {
+  const nonce = 'a1234567890abcdef1234567890abcde';
+  final identity = JStudiosV080SyncService.tenantProbeIdentity(nonce);
+  final cloud = BrowserSyncCloud(tenantNonce: nonce);
+  try {
+    if (phase == 'seed') {
+      final result = await TenantSafeSyncProbe(
+        client: cloud.client, factory: databaseFactoryFfiWeb,
+      ).run(nonce: nonce, tokenProvider: () async => 'synthetic-probe-token');
+      check(result == cloud.filename && cloud.writes == 5, 'tenant fixture complete five writes');
+      check(cloud.document.snapshot.tables['subjects']!.any((r)=>r['name']=='Cloud conflict A'),'tenant fixture preserved remote conflict');
+    } else {
+      final repo = await JStudiosSchoolRepository.open(
+        tenantId: identity.tenantId, userId: identity.id, factory: databaseFactoryFfiWeb,
+      );
+      try {
+        final names = (await repo.subjects()).map((s)=>s.name).toSet();
+        if (phase == 'verify') {
+          check(names.length == 2 && names.containsAll(['Local conflict A','Cloud B second']), 'tenant fixture preserves local conflict on reload');
+        } else {
+          check(names.isEmpty, 'tenant fixture cleared after origin loss');
+        }
+      } finally {
+        await repo.close();
+      }
+    }
+  } finally {
+    cloud.client.close();
+  }
+}
+
+Future<void> tenantRecoveryScenario(String phase) async {
+  const nonce = 'b1234567890abcdef1234567890abcde';
+  final identity = JStudiosV080SyncService.tenantProbeIdentity(nonce);
+  final cloud = BrowserSyncCloud(tenantNonce: nonce);
+  try {
+    if (phase == 'seed') {
+      final result = await TenantSafeSyncProbe(client: cloud.client,
+        factory: databaseFactoryFfiWeb).runRecovery(nonce: nonce,
+          tokenProvider: () async => 'synthetic-probe-token');
+      check(result == cloud.filename && cloud.writes == 1, 'recovery wrote exactly once');
+    } else {
+      final repo = await JStudiosSchoolRepository.open(
+        tenantId: identity.tenantId, userId: identity.id, factory: databaseFactoryFfiWeb);
+      try {
+        final rows = await repo.subjects();
+        if (phase == 'verify') {
+          check(rows.length == 1 && rows.single.name == 'Synthetic recovery', 'recovered state survives reload');
+        } else {
+          check(rows.isEmpty, 'recovery namespace cleared after origin loss');
+        }
+      } finally {
+        await repo.close();
+      }
+    }
+  } finally {
+    cloud.client.close();
+  }
+}
+
+Future<void> cloudBackupScenario(JStudiosSchoolRepository repo) async {
+  final identity = MicrosoftUser(tenantId: tenant,id: user,email:'synthetic@example.invalid',displayName:'Synthetic backup');
+  final remote = JStudiosV080Snapshot(tables: await repo.exportSyncTables());
+  final remoteJson = JStudiosV080CloudDocument(tenantId: tenant,userId: user,
+    snapshot: remote,writer:'synthetic-cloud',writtenAt:DateTime.utc(2026,1,1)).toJson();
+  await repo.addSubject('Local only cloud comparison');
+  final before = JStudiosV080Snapshot(tables:await repo.exportSyncTables());
+  final client=MockClient((request) async {
+    check(request.method=='GET','cloud backup only reads');
+    if(request.url.host=='graph.microsoft.com'){
+      check(request.headers['authorization']=='Bearer synthetic-cloud-backup','synthetic scoped bearer');
+      if(request.url.path.endsWith('/approot')) return http.Response('{"id":"root"}',200);
+      check(request.url.path.endsWith(JStudiosV080GraphAppRoot.fileName),'exact sync path');
+      if(request.headers['if-none-match']=='"cloud-v1"') return http.Response('',304);
+      return http.Response(jsonEncode({'id':'file','eTag':'"cloud-v1"','size':utf8.encode(remoteJson).length,
+        '@microsoft.graph.downloadUrl':'https://fixture.files.1drv.com/synthetic'}),200);
+    }
+    check(request.url.host=='fixture.files.1drv.com' && !request.headers.containsKey('authorization'),'signed URL no bearer');
+    return http.Response(remoteJson,200);
+  });
+  final inspector=PrivateWebSyncInspector(client:client);
+  try {
+    final reviewed=await inspector.inspect(user:identity,token:'synthetic-cloud-backup',
+      readLocal:()async=>JStudiosV080Snapshot(tables:await repo.exportSyncTables()),sessionActive:()=>true);
+    check(reviewed.comparison==PrivateWebSyncComparison.different,'different cloud/local');
+    final result=reviewed.withCloudBackupExporter((ticket,secret)=>inspector.exportEncryptedCloudBackup(
+      user:identity,token:'synthetic-cloud-backup',ticket:ticket,password:secret,sessionActive:()=>true,
+      validateSnapshot:(value)=>repo.validateBackupTables(value.tables,expectedLocalFingerprint:before.fingerprint)));
+    final bytes=await result.createEncryptedCloudBackup(password);
+    check(!utf8.decode(bytes).contains('Synthetic maths'),'encrypted cloud backup');
+    check(JStudiosV080Snapshot(tables:await repo.exportSyncTables()).fingerprint==before.fingerprint,'no local change after cloud export');
+    final service=SchoolBackupService(repo);
+    final plan=await service.prepare(bytes,password);
+    check(plan.requiresRescue,'existing restore workflow requires exact local rescue');
+    final rescue=await service.export(password);
+    await service.restore(plan,rescue:rescue,rescuePassword:password);
+    check(JStudiosV080Snapshot(tables:await repo.exportSyncTables()).fingerprint==remote.fingerprint,'cloud backup restores exact reviewed snapshot');
+  } finally {inspector.dispose();client.close();}
+}
+
+Future<void> interruptedMergeScenario(String phase) async {
+  const nonce = 'c1234567890abcdef1234567890abcde';
+  final cloud = BrowserSyncCloud(tenantNonce:nonce);
+  final identity = cloud.user;
+  final repo = await JStudiosSchoolRepository.open(
+    tenantId:identity.tenantId,userId:identity.id,factory:databaseFactoryFfiWeb);
+  SqliteSyncStorage? storage;
+  JStudiosV080SyncService? service;
+  try {
+    final scope = RegExp(r'^school_([a-f0-9]{64})\.sqlite$').firstMatch(repo.accountScope)!.group(1)!;
+    final store = await SqliteSyncStorage.open(factory:databaseFactoryFfiWeb,
+      scope:scope,databasePath:'/skolary_sync_probe_v1_$scope.sqlite');
+    storage=store;
+    if(phase=='seed'){
+      service=JStudiosV080SyncService.tenantProbe(nonce:nonce,repositoryProvider:repo.share,
+        storage:store,client:cloud.client,tokenProvider:()async=>'synthetic-probe-token');
+      final a=await repo.addSubject('Merge A');
+      final b=await repo.addSubject('Merge B');
+      check((await service.run(perform:true)).status==JStudiosV080SyncStatus.current,'initial merge baseline');
+      final base=cloud.document.snapshot;
+      await repo.updateSubject(a,name:'Local merge A',category:'regular');
+      cloud.change(renameRemote(base,b,'Cloud merge B'));
+      final rescue=await SchoolBackupService(repo).export(password);
+      cloud.loseResponse=true;
+      check((await service.run(perform:true)).status!=JStudiosV080SyncStatus.current,'simulated lost merge response');
+      cloud.loseResponse=false;
+      final review=(await service.reviewPendingWrite())!;
+      check(review.canRecoverMerge&&!review.canAcknowledge,'merge recovery eligibility');
+      final version=cloud.etag;
+      final result=await service.recoverPendingMerge(review,rescue:rescue,password:password);
+      check(result.status==JStudiosV080SyncStatus.current,'merge recovery: ${result.message}');
+      check(cloud.writes==2&&cloud.etag==version,'no repeated upload');
+      check(await store.readPendingWrite(scope)==null,'merge journal cleared');
+      check((await syncSnapshot(repo)).fingerprint==cloud.document.snapshot.fingerprint,'merge recovery exact result');
+    } else if(phase=='verify'){
+      check((await repo.subjects()).map((s)=>s.name).toSet().containsAll(['Local merge A','Cloud merge B']),'merge recovery persists');
+      check(await store.readPendingWrite(scope)==null,'merge journal stays cleared');
+    }else{
+      check((await repo.subjects()).isEmpty&&await store.readBase(scope)==null,'merge storage cleared');
+    }
+  }finally{service?.dispose();cloud.client.close();await storage?.close();await repo.close();}
+}
+
+Future<void> privateBaselineScenario(String phase) async {
+  const identity=MicrosoftUser(tenantId:'synthetic-registered-baseline',id:'synthetic-student',
+    email:'synthetic@example.invalid',displayName:'Synthetic registered student');
+  final file=JStudiosSchoolRepository.scopedFileName(identity.tenantId,identity.id);
+  configurePrivateBrowserDatabase(factory:databaseFactoryFfiWeb,allowedFileName:file);
+  final repo=await JStudiosSchoolRepository.open(tenantId:identity.tenantId,userId:identity.id);
+  SqliteSyncStorage? storage;
+  try{
+    final store=await SqliteSyncStorage.openPrivate(file);
+    storage=store;
+    Future<PrivateWebBaselineState> readBase()async=>PrivateWebBaselineState(
+      raw:await store.readBase(store.scope),pending:await store.readPendingWrite(store.scope)!=null);
+    if(phase=='seed'){
+      check((await readBase()).raw==null,'fresh registered baseline');
+      await repo.addSubject('Private synthetic shared base');
+    }
+    if(phase=='seed'||phase=='verify'){
+      final current=await syncSnapshot(repo);
+      var raw=phase=='seed' ? JStudiosV080CloudDocument(tenantId:identity.tenantId,userId:identity.id,
+        snapshot:current,writer:'synthetic',writtenAt:DateTime.utc(2026,1,1)).toJson()
+        : PrivateWebSyncBaseline.decode((await readBase()).raw!,identity).rawDocument;
+      var tag='"base-v1"';
+      final client=MockClient((request)async{
+        check(request.method=='GET','baseline confirmation never writes cloud');
+        if(request.url.host=='graph.microsoft.com'){
+          if(request.url.path.endsWith('/approot'))return http.Response('{"id":"root"}',200);
+          check(request.url.path.endsWith(JStudiosV080GraphAppRoot.fileName),'exact fixture sync filename');
+          if(request.headers['if-none-match']==tag)return http.Response('',304);
+          return http.Response(jsonEncode({'id':'file','eTag':tag,'size':utf8.encode(raw).length,
+            '@microsoft.graph.downloadUrl':'https://fixture.files.1drv.com/synthetic'}),200);
+        }
+        check(request.url.host=='fixture.files.1drv.com'&&!request.headers.containsKey('authorization'),'signed URL no bearer');
+        return http.Response(raw,200);
+      });
+      final inspector=PrivateWebSyncInspector(client:client);
+      try{
+        final reviewed=await inspector.inspect(user:identity,token:'synthetic-baseline-token',
+          readLocal:()=>syncSnapshot(repo),sessionActive:()=>true,readBaseline:readBase);
+        final result=reviewed.withInitialBaselineConfirmer((ticket)=>inspector.confirmInitialBaseline(
+          user:identity,token:'synthetic-baseline-token',ticket:ticket,sessionActive:()=>true,
+          readLocal:()=>syncSnapshot(repo),validateSnapshot:(value)=>repo.validateBackupTables(
+            value.tables,expectedLocalFingerprint:current.fingerprint),
+          persistInitial:(bytes)=>store.prepareInitialBase(store.scope,bytes)));
+        if(phase=='seed'){
+          check(result.canConfirmInitialBaseline,'initial baseline eligible');
+          check((await readBase()).raw==null,'comparison alone did not set base');
+          await result.confirmInitialBaseline();
+          check(PrivateWebSyncBaseline.decode((await readBase()).raw!,identity).document.snapshot.fingerprint==current.fingerprint,'registered baseline verified');
+          await rejects(()=>result.confirmInitialBaseline(),'duplicate initial confirmation');
+          final receive=PrivateWebReceiveService(client:client);
+          try {
+            final subject=(await repo.subjects()).single;
+            final next=renameRemote(current,subject.id,'Native change received');
+            raw=JStudiosV080CloudDocument(tenantId:identity.tenantId,userId:identity.id,
+              snapshot:next,writer:'synthetic native',writtenAt:DateTime.utc(2026,1,2)).toJson();
+            tag='"base-v2"';
+            final received=await receive.run(user:identity,repository:repo,storage:store,
+              tokenProvider:()async=>'synthetic-baseline-token',sessionActive:()=>true,mayImport:()=>true);
+            check(received.status==PrivateWebReceiveStatus.received&&received.imported,'automatic native snapshot receive');
+            check((await repo.subjects()).single.name=='Native change received','native change stored');
+            check(PrivateWebSyncBaseline.decode((await readBase()).raw!,identity).document.snapshot.fingerprint==next.fingerprint,'new confirmed baseline');
+            await repo.addSubject('Later local edit');
+            final pending=await receive.run(user:identity,repository:repo,storage:store,
+              tokenProvider:()async=>'synthetic-baseline-token',sessionActive:()=>true,mayImport:()=>true);
+            check(pending.status==PrivateWebReceiveStatus.localPending,'local change preserved');
+          }finally{receive.dispose();}
+        }else{
+          check(result.manualReview?.action==ManualSyncAction.localChanges,'registered base persisted on reload');
+          check(!result.canConfirmInitialBaseline,'no silent rebase');
+          check((await repo.subjects()).map((s)=>s.name).toSet().containsAll(['Native change received','Later local edit']),'automatic receive persists after reload');
+        }
+      }finally{inspector.dispose();client.close();}
+    }else{
+      check((await readBase()).raw==null&&(await repo.subjects()).isEmpty,'registered base lost with origin, no stale ancestor');
+    }
+    await rejects(()async{
+      await SqliteSyncStorage.openPrivate(JStudiosSchoolRepository.scopedFileName('foreign','user'));
+    },'foreign registered private sync scope');
+  }finally{await storage?.close();await repo.close();}
+}
+
+Future<void> revisionScenario(String phase) async {
+  const nonce='d1234567890abcdef1234567890abcde';
+  const token='synthetic-revision-token';
+  final cloud=RevisionProbeCloud(nonce);
+  final transport=RevisionProbeTransport(nonce:nonce,client:cloud.client,token:token,active:()=>true);
+  if(phase=='seed'){
+    try{
+      await RevisionProbeScenario(client:cloud.client,factory:databaseFactoryFfiWeb).run(
+        nonce:nonce,token:token,active:()=>true);
+      check(cloud.files.length==6&&cloud.attempts.values.every((n)=>n==1),'six create-only revisions without replay');
+    }finally{cloud.client.close();}
+  }else{
+    final repo=await JStudiosSchoolRepository.open(tenantId:RevisionProbeTransport.tenant,
+      userId:transport.user,factory:databaseFactoryFfiWeb);
+    SqliteSyncStorage? storage;
+    try{
+      final scope=RegExp(r'^school_([a-f0-9]{64})\.sqlite$').firstMatch(repo.accountScope)!.group(1)!;
+      final store=await SqliteSyncStorage.openRevision(factory:databaseFactoryFfiWeb,
+        scope:scope,databasePath:'/skolary_revision_v1_$scope.sqlite');
+      storage=store;
+      if(phase=='verify'){
+        final state=jsonDecode((await store.readBase(scope))!);
+        check((state['seen'] as List).length==6,'revision state persists');
+        check(await store.readPendingWrite(scope)==null,'revision journal remains cleared');
+        check((await repo.subjects()).map((s)=>s.name).toSet().containsAll(['Local A','Native B']),'merged revision persists');
+      }else{
+        check(await store.readBase(scope)==null&&await store.readPendingWrite(scope)==null&&(await repo.subjects()).isEmpty,
+          'revision state cleared with origin');
+      }
+    }finally{await storage?.close();await repo.close();cloud.client.close();}
+  }
+}
+
+Future<void> genesisScenario(String phase) async {
+  const nonce='f1234567890abcdef1234567890abcde';
+  final file=JStudiosSchoolRepository.scopedFileName(RevisionProbeTransport.tenant,'synthetic-$nonce');
+  final scope=file.substring(7,71),dbPath='/skolary_revision_v1_$scope.sqlite';
+  Future<RevisionStartupStorage> inspect()=>SqliteSyncStorage.inspectRevisionLocation(
+    factory:databaseFactoryFfiWeb,scope:scope,databasePath:dbPath);
+  if(phase=='seed'){
+    final cloud=RevisionProbeCloud(nonce,genesisMode:true);
+    try{
+      check(await RevisionGenesisProbeScenario(client:cloud.client,factory:databaseFactoryFfiWeb)
+        .run(nonce:nonce,active:()=>true)==nonce,'genesis runtime');
+      check(cloud.files.length==3&&cloud.attempts.values.every((n)=>n==1),'genesis exact writes');
+      check(await inspect()==RevisionStartupStorage.locked,'genesis startup lock');
+    }finally{cloud.client.close();}
+  }else if(phase=='verify'){
+    check(await inspect()==RevisionStartupStorage.locked,'genesis lock persists');
+    final store=await SqliteSyncStorage.openRevision(factory:databaseFactoryFfiWeb,scope:scope,databasePath:dbPath);
+    try{
+      check(await store.readPendingWrite(scope)==null,'genesis pending clear');
+      check((jsonDecode((await store.readBase(scope))!)['seen'] as List).length==2,'genesis lineage persists');
+      check(jsonDecode((await store.readMigrationJournal(scope))!)['phase']=='complete','genesis journal persists');
+    }finally{await store.close();}
+  }else{
+    check(await inspect()==RevisionStartupStorage.unselected,'genesis lock cleared with isolated origin');
+  }
+}
+
+Future<void> epochScenario(String phase) async {
+  const nonce='e1234567890abcdef1234567890abcde';
+  final file=JStudiosSchoolRepository.scopedFileName(RevisionProbeTransport.tenant,'synthetic-$nonce');
+  final scope=file.substring(7,71);
+  final dbPath='/skolary_revision_v1_$scope.sqlite';
+  Future<RevisionStartupStorage> inspect()=>SqliteSyncStorage.inspectRevisionLocation(
+    factory:databaseFactoryFfiWeb,scope:scope,databasePath:dbPath);
+  if(phase=='seed'){
+    final cloud=RevisionProbeCloud(nonce);
+    try{
+      check(await RevisionEpochProbeScenario(client:cloud.client,factory:databaseFactoryFfiWeb)
+        .run(nonce:nonce,token:'synthetic-revision-token',active:()=>true)==nonce,'epoch rotation scenario');
+      check(cloud.attempts.values.every((n)=>n==1),'epoch create-only no replay');
+      check(await inspect()==RevisionStartupStorage.locked,'epoch startup lock');
+    }finally{cloud.client.close();}
+  }else if(phase=='verify'){
+    check(await inspect()==RevisionStartupStorage.locked,'epoch lock persists after reload');
+    final store=await SqliteSyncStorage.openRevision(factory:databaseFactoryFfiWeb,scope:scope,databasePath:dbPath);
+    try{
+      check(await store.readPendingWrite(scope)==null,'epoch pending clear');
+      check((jsonDecode((await store.readBase(scope))!)['seen'] as List).length==2,'epoch successor lineage persists');
+    }finally{await store.close();}
+  }else{
+    check(await inspect()==RevisionStartupStorage.unselected,'epoch lock cleared only with isolated origin');
+  }
+}
+
+Future<void> untisCacheScenario(String phase) async {
+  final scope=UntisCacheScope(account:'synthetic-browser',school:'fixture-school',
+    student:'7',mappingVersion:'fixture-v1');
+  final other=UntisCacheScope(account:'synthetic-browser',school:'fixture-school',
+    student:'7',mappingVersion:'fixture-v2');
+  final now=DateTime.utc(2026,11,30,12);
+  final day=DateTime(2026,11,30);
+  final cache=await SqliteUntisDayCache.open(factory:databaseFactoryFfiWeb,
+    databasePath:'/${scope.filename}',scope:scope,clock:()=>now);
+  try{
+    if(phase=='seed'){
+      check(await cache.read(day)==null,'fresh Untis cache');
+      final mapper=UntisDayMapper(school:'fixture-school',student:7,
+        subjectIds:{1:42},localSubjects:{42});
+      final raw=jsonEncode({
+        'headerData':{'school':{'tenantId':'fixture-school'}},
+        'masterData':{'subjects':[{'id':1,'displayName':'Synthetic maths'}],
+          'rooms':[],'teachers':[]},
+        'timetableData':{'periods':[{'id':123,'status':'REGULAR',
+          'start':'2026-11-30T08:00:00','end':'2026-11-30T08:45:00',
+          'students':[{'id':7,'status':'REGULAR'}],
+          'subjects':[{'id':1,'status':'REGULAR'}],'rooms':[],'teachers':[]}]}
+      });
+      final provider=UntisTimetableProvider(mapper:mapper,active:()=>true,readDay:(_)async=>raw);
+      await cache.write(TimetableDay(day:day,origin:TimetableOrigin.remote,
+        slots:await provider.slotsOn(day),fetchedAt:now));
+      await cache.write(TimetableDay(day:DateTime(2026,12,1),origin:TimetableOrigin.remote,
+        slots:const[],fetchedAt:now));
+    }else if(phase=='verify'){
+      final cached=(await cache.read(day))!;
+      check(cached.slots.single.subjectId==42&&cached.fetchedAt==now,'Untis mapped cache survives reload');
+      check((await cache.read(DateTime(2026,12,1)))?.slots.isEmpty==true,'Untis explicit empty day survives reload');
+    }else{
+      check(await cache.read(day)==null,'Untis cache absent after isolated origin loss');
+    }
+    final separate=await SqliteUntisDayCache.open(factory:databaseFactoryFfiWeb,
+      databasePath:'/${other.filename}',scope:other,clock:()=>now);
+    try{check(await separate.read(day)==null,'Untis mapping scope isolation');}
+    finally{await separate.close();}
+  }finally{await cache.close();}
+}

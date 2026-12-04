@@ -1,0 +1,70 @@
+import 'package:material_ui/material_ui.dart';
+import 'package:schul_manager_2/data/school_repository.dart';
+import 'package:sqflite_common_ffi_web/sqflite_ffi_web.dart';
+import 'package:web/web.dart' as web;
+
+void check(bool value, String message) {
+  if (!value) throw StateError(message);
+}
+
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  runApp(const MaterialApp(home: Scaffold(body: Center(child: Text('Skolary – isolated synthetic storage probe')))));
+  final root = web.document.documentElement!;
+  root.setAttribute('data-probe-status', 'running');
+  final phase = Uri.base.queryParameters['phase'] ?? 'seed';
+  Future<JStudiosSchoolRepository> open(String user) =>
+      JStudiosSchoolRepository.open(
+        tenantId: 'synthetic-probe-tenant',
+        userId: user,
+        factory: databaseFactoryFfiWeb,
+      );
+  JStudiosSchoolRepository? first;
+  JStudiosSchoolRepository? second;
+  JStudiosSchoolRepository? lease;
+  try {
+    first = await open('synthetic-a');
+    second = await open('synthetic-b');
+    check((await second.subjects()).isEmpty, 'account isolation');
+    if (phase == 'seed') {
+      check((await first.subjects()).isEmpty, 'fresh origin');
+      final id = await first.addSubject('Synthetic mathematics');
+      await first.addGrade(subjectId: id, gradeTenths: 17, weight: 2, kind: 'written');
+      await first.addGrade(subjectId: id, gradeTenths: 23, weight: 1, kind: 'oral');
+      lease = await first.share();
+      await first.close();
+      first = null;
+      final grades = await lease.grades(subjectId: id);
+      check(grades.length == 2, 'shared connection lifecycle');
+      check((JStudiosSchoolRepository.weightedAverage(grades)! - 1.9).abs() < 0.001, 'weighted average');
+      check((await second.subjects()).isEmpty, 'second account unaffected');
+    } else if (phase == 'verify') {
+      final subjects = await first.subjects();
+      check(subjects.length == 1 && subjects.single.name == 'Synthetic mathematics', 'persisted subject after browser reload');
+      final grades = await first.grades(subjectId: subjects.single.id);
+      check(grades.length == 2, 'persisted grades after browser reload');
+      check((JStudiosSchoolRepository.weightedAverage(grades)! - 1.9).abs() < 0.001, 'persisted weighted average');
+      final exported = await first.exportSyncTables();
+      check(exported['grades']!.length == 2, 'transactional snapshot export');
+      await first.deleteSubject(subjects.single.id);
+      check((await first.grades()).isEmpty, 'foreign-key cascade');
+    } else {
+      throw StateError('Unknown synthetic phase');
+    }
+    await lease?.close();
+    lease = null;
+    await first?.close();
+    first = null;
+    await second.close();
+    second = null;
+    root.setAttribute('data-probe-status', 'passed');
+    root.setAttribute('data-probe-phase', phase);
+  } catch (error) {
+    root.setAttribute('data-probe-status', 'failed');
+    root.setAttribute('data-probe-detail', error.toString());
+  } finally {
+    await lease?.close();
+    await first?.close();
+    await second?.close();
+  }
+}

@@ -1,0 +1,68 @@
+import 'dart:io';
+import 'package:material_ui/material_ui.dart';
+import 'package:schul_manager_2/data/storage/school_database_location.dart';
+import 'package:schul_manager_2/data/sync/revision_probe_scenario.dart';
+import 'package:schul_manager_2/data/sync/revision_epoch_probe_scenario.dart';
+import 'package:schul_manager_2/data/sync/revision_genesis_probe_scenario.dart';
+import 'package:schul_manager_2/data/sync/revision_probe_transport.dart';
+import 'package:schul_manager_2/data/school_repository.dart';
+import 'revision_probe_cloud.dart';
+
+const nonce='aabbccddeeff00112233445566778899';
+const report=String.fromEnvironment('SKOLARY_NATIVE_PROBE_REPORT');
+void main(){
+  WidgetsFlutterBinding.ensureInitialized();
+  runApp(const MaterialApp(debugShowCheckedModeBanner:false,home:Probe()));
+}
+class Probe extends StatefulWidget {
+  const Probe({super.key});
+  @override State<Probe> createState()=>_ProbeState();
+}
+class _ProbeState extends State<Probe>{
+  String status='Running isolated synthetic native revision test...';
+  @override void initState(){super.initState();WidgetsBinding.instance.addPostFrameCallback((_)=>run());}
+  Future<void> run()async{
+    Directory? folder;
+    final cloud=RevisionProbeCloud(nonce);
+    const epochNonce='bbccddeeff00112233445566778899aa';
+    final epochCloud=RevisionProbeCloud(epochNonce);
+    const genesisNonce='ccddeeff00112233445566778899aabb';
+    final genesisCloud=RevisionProbeCloud(genesisNonce,genesisMode:true);
+    var result='NATIVE_REVISION_PROBE_FAILED';
+    try{
+      folder=await Directory.systemTemp.createTemp('skolary-native-probe-');
+      final (factory,_,_)=await resolveSchoolDatabaseLocation(
+        fileName:JStudiosSchoolRepository.scopedFileName(RevisionProbeTransport.tenant,'synthetic-$nonce'),
+        rootDirectory:folder.path);
+      final returned=await RevisionProbeScenario(client:cloud.client,factory:factory,testRoot:folder.path)
+        .run(nonce:nonce,token:'synthetic-revision-token',active:()=>mounted);
+      if(returned!=nonce||cloud.files.length!=6||!cloud.attempts.values.every((n)=>n==1)){
+        throw StateError('Unexpected synthetic result.');
+      }
+      final epoch=await RevisionEpochProbeScenario(client:epochCloud.client,factory:factory,testRoot:folder.path)
+        .run(nonce:epochNonce,token:'synthetic-revision-token',active:()=>mounted);
+      if(epoch!=epochNonce||!epochCloud.attempts.values.every((n)=>n==1))throw StateError('Epoch replay');
+      final genesis=await RevisionGenesisProbeScenario(client:genesisCloud.client,factory:factory,testRoot:folder.path).run(nonce:genesisNonce,active:()=>mounted);
+      if(genesis!=genesisNonce||genesisCloud.files.length!=3||!genesisCloud.attempts.values.every((n)=>n==1))throw StateError('Genesis runtime failed');
+      result='NATIVE_REVISION_PROBE_OK | ${Platform.operatingSystem} | six revisions | no repeated PUT | SQLite | archive rotation and durable fence | genesis reopen and append';
+    }on RevisionEpochScenarioException catch(error){
+      result='NATIVE_REVISION_PROBE_FAILED | epoch ${error.phase}';
+    }on RevisionScenarioException catch(error){
+      result='NATIVE_REVISION_PROBE_FAILED | ${error.phase}';
+    }catch(_){
+      result='NATIVE_REVISION_PROBE_FAILED | native setup';
+    }finally{
+      cloud.client.close();
+      epochCloud.client.close();
+      genesisCloud.client.close();
+      try{await folder?.delete(recursive:true);}catch(_){result='NATIVE_REVISION_PROBE_FAILED | temp cleanup';}
+    }
+    if(mounted)setState(()=>status=result);
+    if(report.isNotEmpty&&Platform.isWindows){
+      await File(report).writeAsString(result,flush:true);
+      exit(result.startsWith('NATIVE_REVISION_PROBE_OK')?0:1);
+    }
+  }
+  @override Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:const Text('Skolary native revision probe')),
+    body:Center(child:Padding(padding:const EdgeInsets.all(24),child:SelectableText(status))));
+}

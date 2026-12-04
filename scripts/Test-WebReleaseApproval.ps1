@@ -1,0 +1,35 @@
+[CmdletBinding()]
+param()
+$ErrorActionPreference='Stop'
+Import-Module (Join-Path $PSScriptRoot 'SkolaryWebReleaseApproval.psm1') -Force
+$dir=Join-Path ([IO.Path]::GetTempPath()) ('SkolaryWebReleaseApprovalFixture_'+[guid]::NewGuid().ToString('N'))
+New-Item -ItemType Directory $dir|Out-Null
+$path=Join-Path $dir 'approval.json'
+$c='a'*40;$h='b'*64;$v='0.9.0+999'
+$record=[ordered]@{schema=1;purpose='skolary-public-beta-web';sourceCommit=$c;release=$v;legalSha256=$h;sourceReviewed=$true;legalReviewed=$true}
+$script:checks=0
+function Save { $record|ConvertTo-Json|Set-Content -LiteralPath $path -Encoding UTF8 }
+function Reject([scriptblock]$action){$denied=$false;try{& $action|Out-Null}catch{$denied=$true};if(!$denied){throw 'Expected rejection missing'};$script:checks++}
+try{
+ Save
+ $result=Read-SkolaryWebReleaseApproval -Path $path -Commit $c -Release $v -LegalPin $h
+ if($result.sha256 -cne (Get-FileHash $path).Hash.ToLowerInvariant()){throw 'Approval digest mismatch'}
+ $checks++
+ Reject {Read-SkolaryWebReleaseApproval -Path $path -Commit ('d'*40) -Release $v -LegalPin $h}
+ Reject {Read-SkolaryWebReleaseApproval -Path $path -Commit $c -Release '0.9.0+998' -LegalPin $h}
+ Reject {Read-SkolaryWebReleaseApproval -Path $path -Commit $c -Release $v -LegalPin ('e'*64)}
+ $record.legalReviewed=$false;Save
+ Reject {Read-SkolaryWebReleaseApproval -Path $path -Commit $c -Release $v -LegalPin $h}
+ $record.legalReviewed=$true;$record.sourceReviewed='true';Save
+ Reject {Read-SkolaryWebReleaseApproval -Path $path -Commit $c -Release $v -LegalPin $h}
+ $record.sourceReviewed=$true;$record['extra']='forbidden';Save
+ Reject {Read-SkolaryWebReleaseApproval -Path $path -Commit $c -Release $v -LegalPin $h}
+ $staged=Join-Path $dir 'staging'
+ New-Item -ItemType Directory $staged|Out-Null
+ @{origin='https://skolary-jstudios.pages.dev';testOnly=$true;localOnly=$true;release='0.9.0+999'}|ConvertTo-Json|Set-Content (Join-Path $staged 'PilotTarget.json') -Encoding UTF8
+ $rejected=$false
+ try{& (Join-Path $PSScriptRoot 'Deploy-PublicBetaPages.ps1') -ArtifactDirectory $staged -ValidationDirectory $dir -ReleaseApprovalFile $path -BrowserEvidenceDirectory $dir}catch{if($_.Exception.Message -notmatch 'Not a separately built reviewed'){throw};$rejected=$true}
+ if(!$rejected){throw 'Staging erroneously accepted'}
+ $checks++
+ "WEB_RELEASE_REVIEW_FIXTURES_OK | checks=$checks | no upload"
+}finally{Remove-Item -LiteralPath $dir -Recurse -Force}

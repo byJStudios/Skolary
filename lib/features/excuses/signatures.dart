@@ -1,0 +1,1000 @@
+import 'dart:convert';
+import 'dart:math' as math;
+import 'dart:typed_data' as binary;
+import 'dart:ui' as ui;
+
+import 'package:material_ui/material_ui.dart';
+import 'package:flutter/gestures.dart';
+import 'package:flutter/foundation.dart'
+    show kIsWeb, defaultTargetPlatform, TargetPlatform;
+import 'package:file_selector/file_selector.dart';
+
+import '../../core/microsoft_auth.dart';
+import '../../core/excuse_strings.dart';
+import '../../core/save_document.dart';
+import '../settings/backup_password_dialog.dart';
+import 'signature_drawing.dart';
+import 'signature_vault_codec.dart';
+import 'signature_templates.dart';
+import 'signature_v3_controller.dart';
+import 'signature_v3_panel.dart';
+import 'signature_sync_controller.dart';
+import 'signature_cloud_panel.dart';
+
+import 'package:url_launcher/url_launcher.dart';
+
+export 'signature_vault.dart';
+
+/// Shared, resize-safe editor for direct signatures and template registration.
+class JStudiosSignaturePad extends StatefulWidget {
+  const JStudiosSignaturePad({
+    super.key,
+    this.initialImage,
+    this.onBeginDrawing,
+    this.height = 150,
+    this.language = 'de',
+    this.fullscreen = false,
+    this.seed,
+  });
+
+  final binary.Uint8List? initialImage;
+  final VoidCallback? onBeginDrawing;
+  final double height;
+  final String language;
+  final bool fullscreen;
+  final SignatureDrawing? seed;
+
+  @override
+  State<JStudiosSignaturePad> createState() => JStudiosSignaturePadState();
+}
+
+class JStudiosSignaturePadState extends State<JStudiosSignaturePad> {
+  late SignatureDrawing _drawing = widget.seed?.copy() ?? SignatureDrawing();
+  SignatureTool _tool = SignatureTool.pen;
+  SignatureTool _lastEraser = SignatureTool.radiusEraser;
+  double _radius = 17;
+  int? _pointer;
+  Offset? _previous;
+  SignatureTool? _activeTool;
+  bool _edited = false;
+  bool _expanding = false;
+
+  bool get isBlank => _drawing.isBlank;
+  String _t(ExcuseMessage message) => ExcuseStrings(widget.language)(message);
+
+  void _begin() {
+    _edited = true;
+    widget.onBeginDrawing?.call();
+  }
+
+  void clear() {
+    if (!mounted) return;
+    setState(_drawing.clear);
+  }
+
+  void resetDrawing() {
+    if (!mounted) return;
+    setState(() {
+      _drawing = SignatureDrawing();
+      _edited = false;
+      _pointer = null;
+      _previous = null;
+      _activeTool = null;
+    });
+  }
+
+  Future<binary.Uint8List?> asPng() async {
+    if (_drawing.isBlank) return null;
+    final recorder = ui.PictureRecorder();
+    _draw(Canvas(recorder), _drawing.strokes);
+    final picture = recorder.endRecording();
+    try {
+      final output = await picture.toImage(680, 200);
+      try {
+        final bytes = await output.toByteData(format: ui.ImageByteFormat.png);
+        return bytes?.buffer.asUint8List();
+      } finally {
+        output.dispose();
+      }
+    } finally {
+      picture.dispose();
+    }
+  }
+
+  static void _draw(Canvas canvas, List<List<Offset>> strokes) {
+    final paint = Paint()
+      ..color = const Color(0xFF245FA8)
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round
+      ..strokeWidth = SignatureDrawing.inkWidth
+      ..style = PaintingStyle.stroke;
+    for (final stroke in strokes) {
+      if (stroke.length == 1) {
+        canvas.drawCircle(
+          stroke.single,
+          SignatureDrawing.inkWidth / 2,
+          Paint()..color = paint.color,
+        );
+      } else if (stroke.isNotEmpty) {
+        final path = Path()..moveTo(stroke.first.dx, stroke.first.dy);
+        for (final point in stroke.skip(1)) {
+          path.lineTo(point.dx, point.dy);
+        }
+        canvas.drawPath(path, paint);
+      }
+    }
+  }
+
+  static bool _eraserButton(PointerEvent e) =>
+      e.kind == PointerDeviceKind.invertedStylus ||
+      (e.kind == PointerDeviceKind.stylus &&
+          ((e.buttons & kPrimaryStylusButton) != 0 ||
+              (e.buttons & kSecondaryStylusButton) != 0));
+
+  SignatureTool _effective(PointerEvent e) =>
+      _eraserButton(e) ? _lastEraser : _tool;
+
+  Offset _point(PointerEvent e, Size size) => Offset(
+    (e.localPosition.dx / size.width * 680).clamp(0.0, 680.0),
+    (e.localPosition.dy / size.height * 200).clamp(0.0, 200.0),
+  );
+
+  void _pointerDown(PointerDownEvent event, Size size) {
+    if (_pointer != null || _expanding) return;
+    _pointer = event.pointer;
+    final point = _point(event, size);
+    _previous = point;
+    _activeTool = _effective(event);
+    _begin();
+    setState(() {
+      _drawing.beginEdit();
+      if (_activeTool == SignatureTool.pen) {
+        _drawing.startStroke(point);
+      } else {
+        _drawing.erase(point, point, _radius, _activeTool!);
+      }
+    });
+  }
+
+  void _pointerMove(PointerMoveEvent event, Size size) {
+    if (_pointer != event.pointer) return;
+    final point = _point(event, size);
+    final next = _effective(event);
+    setState(() {
+      if (next == SignatureTool.pen) {
+        if (_activeTool != next) {
+          _drawing.startStroke(point);
+        } else {
+          _drawing.extendStroke(point);
+        }
+      } else {
+        _drawing.erase(
+          _activeTool == next ? _previous ?? point : point,
+          point,
+          _radius,
+          next,
+        );
+      }
+      _activeTool = next;
+      _previous = point;
+    });
+  }
+
+  void _pointerEnd(PointerEvent event) {
+    if (_pointer == event.pointer) {
+      setState(() {
+        _pointer = null;
+        _previous = null;
+        _activeTool = null;
+      });
+    }
+  }
+
+  Future<void> _expand() async {
+    if (_pointer != null || _expanding) return;
+    setState(() => _expanding = true);
+    final key = GlobalKey<JStudiosSignaturePadState>();
+    try {
+      final result = await Navigator.of(context).push<SignatureDrawing>(
+        MaterialPageRoute(
+          fullscreenDialog: true,
+          builder: (ctx) => Scaffold(
+            appBar: AppBar(
+              title: Text(_t(ExcuseMessage.signature)),
+              leading: IconButton(
+                key: const ValueKey('signature-fullscreen-cancel'),
+                tooltip: _t(ExcuseMessage.cancel),
+                onPressed: () => Navigator.of(ctx).pop(),
+                icon: const Icon(Icons.close),
+              ),
+              actions: [
+                TextButton(
+                  key: const ValueKey('signature-fullscreen-apply'),
+                  onPressed: () {
+                    final editor = key.currentState;
+                    Navigator.of(ctx).pop(
+                      editor?._edited == true ? editor!._drawing.copy() : null,
+                    );
+                  },
+                  child: Text(_t(ExcuseMessage.signatureApply)),
+                ),
+              ],
+            ),
+            body: SafeArea(
+              child: Padding(
+                padding: const EdgeInsets.all(12),
+                child: LayoutBuilder(
+                  builder: (context, constraints) => SingleChildScrollView(
+                    child: JStudiosSignaturePad(
+                      key: key,
+                      language: widget.language,
+                      fullscreen: true,
+                      height: (constraints.maxHeight - 110).clamp(80.0, 1000.0),
+                      initialImage: _edited ? null : widget.initialImage,
+                      seed: _drawing,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      if (result != null && mounted) {
+        _begin();
+        setState(() => _drawing = result);
+      }
+    } finally {
+      if (mounted) setState(() => _expanding = false);
+    }
+  }
+
+  Widget _toolButton(SignatureTool tool, IconData icon, ExcuseMessage label) =>
+      IconButton(
+        key: ValueKey('signature-tool-${tool.name}'),
+        tooltip: _t(label),
+        isSelected: _tool == tool,
+        style: _tool == tool
+            ? IconButton.styleFrom(
+                backgroundColor: Theme.of(context)
+                    .colorScheme
+                    .secondaryContainer,
+                foregroundColor: Theme.of(context)
+                    .colorScheme
+                    .onSecondaryContainer,
+              )
+            : null,
+        onPressed: _pointer != null
+            ? null
+            : () => setState(() {
+                _tool = tool;
+                if (tool != SignatureTool.pen) _lastEraser = tool;
+              }),
+        icon: Icon(icon),
+      );
+
+  @override
+  Widget build(BuildContext context) => Column(
+    mainAxisSize: MainAxisSize.min,
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      Container(
+        height: widget.height,
+        decoration: BoxDecoration(
+          color: Colors.white,
+          border: Border.all(color: const Color(0xFF7386A0)),
+          borderRadius: BorderRadius.circular(14),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            // Fit the fixed aspect ratio without stretching the handwriting.
+            final scale = math.min(
+              constraints.maxWidth / 680,
+              constraints.maxHeight / 200,
+            );
+            final size = Size(680 * scale, 200 * scale);
+            return Center(
+              child: SizedBox.fromSize(
+                key: const ValueKey('jstudios-signature-canvas'),
+                size: size,
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    if (widget.initialImage != null &&
+                        !_edited &&
+                        _drawing.isBlank)
+                      IgnorePointer(
+                        child: Image.memory(
+                          widget.initialImage!,
+                          fit: BoxFit.contain,
+                        ),
+                      ),
+                    RawGestureDetector(
+                      gestures: <Type, GestureRecognizerFactory>{
+                        EagerGestureRecognizer:
+                            GestureRecognizerFactoryWithHandlers<
+                              EagerGestureRecognizer
+                            >(() => EagerGestureRecognizer(), (instance) {}),
+                      },
+                      child: Listener(
+                        behavior: HitTestBehavior.opaque,
+                        onPointerDown: (e) => _pointerDown(e, size),
+                        onPointerMove: (e) => _pointerMove(e, size),
+                        onPointerUp: _pointerEnd,
+                        onPointerCancel: _pointerEnd,
+                        child: CustomPaint(
+                          painter: _SignaturePainter(_drawing.strokes),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            );
+          },
+        ),
+      ),
+      Wrap(
+        spacing: 2,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          _toolButton(
+            SignatureTool.pen,
+            Icons.draw_outlined,
+            ExcuseMessage.signaturePen,
+          ),
+          _toolButton(
+            SignatureTool.strokeEraser,
+            Icons.auto_fix_off,
+            ExcuseMessage.signatureStrokeEraser,
+          ),
+          _toolButton(
+            SignatureTool.radiusEraser,
+            Icons.cleaning_services_outlined,
+            ExcuseMessage.signatureRadiusEraser,
+          ),
+          IconButton(
+            key: const ValueKey('signature-undo'),
+            tooltip: _t(ExcuseMessage.signatureUndo),
+            onPressed: _pointer == null && _drawing.canUndo
+                ? () {
+                    _begin();
+                    setState(_drawing.undo);
+                  }
+                : null,
+            icon: const Icon(Icons.undo),
+          ),
+          IconButton(
+            key: const ValueKey('signature-redo'),
+            tooltip: _t(ExcuseMessage.signatureRedo),
+            onPressed: _pointer == null && _drawing.canRedo
+                ? () {
+                    _begin();
+                    setState(_drawing.redo);
+                  }
+                : null,
+            icon: const Icon(Icons.redo),
+          ),
+          if (widget.fullscreen)
+            IconButton(
+              tooltip: _t(ExcuseMessage.clear),
+              onPressed: _pointer != null
+                  ? null
+                  : () {
+                      _begin();
+                      clear();
+                    },
+              icon: const Icon(Icons.delete_outline),
+            )
+          else
+            IconButton(
+              key: const ValueKey('signature-expand'),
+              tooltip: _t(ExcuseMessage.signatureFullscreen),
+              onPressed: _expanding || _pointer != null ? null : _expand,
+              icon: const Icon(Icons.fullscreen),
+            ),
+          if (_tool != SignatureTool.pen)
+            SizedBox(
+              width: 132,
+              child: Slider(
+                key: const ValueKey('signature-eraser-size'),
+                value: _radius,
+                min: 5,
+                max: 40,
+                divisions: 7,
+                label: _t(ExcuseMessage.signatureEraserSize),
+                onChanged: _pointer != null
+                    ? null
+                    : (v) => setState(() => _radius = v),
+              ),
+            ),
+        ],
+      ),
+    ],
+  );
+}
+
+class _SignaturePainter extends CustomPainter {
+  const _SignaturePainter(this.strokes);
+  final List<List<Offset>> strokes;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas.save();
+    canvas.scale(size.width / 680, size.height / 200);
+    JStudiosSignaturePadState._draw(canvas, strokes);
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(covariant _SignaturePainter oldDelegate) => true;
+}
+
+/// Lives in the global Settings page, separate from transient excuse forms.
+class JStudiosSignatureSettings extends StatefulWidget {
+  const JStudiosSignatureSettings({
+    super.key,
+    required this.user,
+    required this.language,
+    this.portal = false,
+  });
+  final MicrosoftUser user;
+  final String language;
+  final bool portal;
+
+  @override
+  State<JStudiosSignatureSettings> createState() =>
+      _JStudiosSignatureSettingsState();
+}
+
+class _JStudiosSignatureSettingsState extends State<JStudiosSignatureSettings> {
+  late final SignatureTemplates _vault = SignatureTemplates.forUser(
+    widget.user,
+  );
+  ExcuseStrings get _strings => ExcuseStrings(widget.language);
+  String _t(ExcuseMessage message) => _strings(message);
+  String _f(ExcuseMessage message, Map<String, String> values) =>
+      _strings.format(message, values);
+  List<String> _labels = [];
+  bool _busy = false;
+  SignatureSyncController? _sync;
+  SignatureV3Controller? _v3;
+  void _requestSync() {
+    if (_v3 != null) {
+      _v3!.localTemplatesChanged();
+    } else {
+      _sync?.requestSync();
+    }
+  }
+
+  int _observedGeneration = -1;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final next = SignatureSyncScope.maybeOf(context);
+    final nextV3 = SignatureV3Scope.maybeOf(context);
+    final generation = nextV3?.localGeneration ?? next?.localGeneration ?? -1;
+    if (!identical(next, _sync) ||
+        !identical(nextV3, _v3) ||
+        generation != _observedGeneration) {
+      _sync = next;
+      _v3 = nextV3;
+      _observedGeneration = generation;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _reload();
+      });
+    }
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _reload();
+  }
+
+  Future<void> _reload() async {
+    try {
+      final next = await _vault.labels();
+      if (mounted) {
+        setState(() => _labels = next);
+      }
+    } catch (error) {
+      _notify(_f(ExcuseMessage.signatureReadError, {'error': '$error'}));
+    }
+  }
+
+  void _notify(String message) {
+    if (!mounted) {
+      return;
+    }
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  Future<void> _add() async {
+    if (_busy || _labels.length >= 15) {
+      return;
+    }
+    if (widget.portal) {
+      setState(() => _busy = true);
+      try {
+        await Navigator.of(context).push<void>(
+          MaterialPageRoute(
+            fullscreenDialog: true,
+            builder: (_) => _SignaturePortalCapture(
+              vault: _vault,
+              language: widget.language,
+              initialCount: _labels.length,
+              onSaved: _requestSync,
+            ),
+          ),
+        );
+        if (mounted) await _reload();
+      } finally {
+        if (mounted) setState(() => _busy = false);
+      }
+      return;
+    }
+    final pad = GlobalKey<JStudiosSignaturePadState>();
+    final bytes = await showDialog<binary.Uint8List>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        scrollable: true,
+        title: Text(_t(ExcuseMessage.registerTitle)),
+        content: SizedBox(
+          width: 460,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                _t(
+                  SignatureTemplates.automatic
+                      ? ExcuseMessage.signatureV3RegisterWarning
+                      : ExcuseMessage.registerWarning,
+                ),
+              ),
+              const SizedBox(height: 12),
+              JStudiosSignaturePad(
+                key: pad,
+                height: widget.portal ? 220 : 160,
+                language: widget.language,
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: Text(_t(ExcuseMessage.cancel)),
+          ),
+          TextButton(
+            onPressed: () => pad.currentState?.clear(),
+            child: Text(_t(ExcuseMessage.clear)),
+          ),
+          FilledButton(
+            onPressed: () async {
+              final png = await pad.currentState?.asPng();
+              if (png == null || !dialogContext.mounted) {
+                return;
+              }
+              Navigator.pop(dialogContext, png);
+            },
+            child: Text(_t(ExcuseMessage.saveTemplate)),
+          ),
+        ],
+      ),
+    );
+    if (bytes == null || !mounted) {
+      return;
+    }
+    setState(() => _busy = true);
+    try {
+      await _vault.register(bytes);
+      _requestSync();
+      await _reload();
+    } catch (error) {
+      _notify(_f(ExcuseMessage.saveError, {'error': '$error'}));
+    } finally {
+      if (mounted) {
+        setState(() => _busy = false);
+      }
+    }
+  }
+
+  Future<String?> _transferPassword({required bool repeat}) =>
+      showDialog<String>(
+        context: context,
+        builder: (_) => BackupPasswordDialog(
+          title: _t(ExcuseMessage.signatureTransferPassword),
+          repeat: repeat,
+          language: widget.language,
+        ),
+      );
+
+  Future<void> _exportVault() async {
+    if (_busy || _labels.isEmpty) return;
+    setState(() => _busy = true);
+    try {
+      final password = await _transferPassword(repeat: true);
+      if (password == null || !mounted) return;
+      final snapshot = await _vault.snapshot();
+      final bytes = await SignatureVaultCodec().encode(snapshot, password);
+      if (!mounted) return;
+      final saved = await saveDocument(
+        bytes: bytes,
+        name: 'Skolary.skolarysignatures',
+        mimeType: 'application/octet-stream',
+        extension: 'skolarysignatures',
+        label: 'Skolary',
+        stillAllowed: () => mounted,
+      );
+      if (saved && mounted) _notify(_t(ExcuseMessage.signatureTransferSaved));
+    } catch (_) {
+      if (mounted) _notify(_t(ExcuseMessage.signatureTransferError));
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _importVault() async {
+    if (_busy) return;
+    setState(() => _busy = true);
+    try {
+      final file = await openFile(
+        acceptedTypeGroups:
+            !kIsWeb && defaultTargetPlatform == TargetPlatform.android
+            ? const []
+            : [
+                const XTypeGroup(
+                  label: 'Skolary',
+                  extensions: ['skolarysignatures'],
+                ),
+              ],
+      );
+      if (file == null || !mounted) return;
+      final length = await file.length();
+      if (length <= 0 || length > SignatureVaultCodec.maxFileBytes) {
+        throw const FormatException('Invalid vault size');
+      }
+      final bytes = await file.readAsBytes();
+      if (!mounted) return;
+      final password = await _transferPassword(repeat: false);
+      if (password == null || !mounted) return;
+      final local = await _vault.snapshot();
+      final remote = await SignatureVaultCodec().decode(
+        bytes,
+        local.scope,
+        password,
+      );
+      final review = SignatureTransferReview.compare(local, remote);
+      if (!mounted) return;
+      if (review.additions.isEmpty) {
+        _notify(_f(ExcuseMessage.signatureTransferAdded, {'count': '0'}));
+        return;
+      }
+      final confirm = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: Text(_t(ExcuseMessage.signatureTransferReview)),
+          content: SizedBox(
+            width: 460,
+            height: 300,
+            child: ListView(
+              children: [
+                for (final entry in review.additions.entries) ...[
+                  Text(entry.key),
+                  const SizedBox(height: 4),
+                  Container(
+                    height: 60,
+                    color: Colors.white,
+                    child: Image.memory(
+                      base64Decode(entry.value),
+                      fit: BoxFit.contain,
+                      errorBuilder: (_, _, _) =>
+                          const Icon(Icons.broken_image_outlined),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                ],
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: Text(_t(ExcuseMessage.cancel)),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: Text(_t(ExcuseMessage.signatureApply)),
+            ),
+          ],
+        ),
+      );
+      if (confirm != true || !mounted) return;
+      final added = await _vault.importReviewed(review, active: () => mounted);
+      _requestSync();
+      await _reload();
+      if (mounted) {
+        _notify(_f(ExcuseMessage.signatureTransferAdded, {'count': '$added'}));
+      }
+    } catch (_) {
+      if (mounted) _notify(_t(ExcuseMessage.signatureTransferError));
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _delete(String label) async {
+    final accepted = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(_t(ExcuseMessage.deleteTitle)),
+        content: Text(
+          _f(
+            SignatureTemplates.automatic
+                ? ExcuseMessage.signatureV3DeleteWarning
+                : ExcuseMessage.deleteWarning,
+            {'label': label},
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: Text(_t(ExcuseMessage.cancel)),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: Text(
+              _t(
+                SignatureTemplates.automatic
+                    ? ExcuseMessage.signatureV3DeleteAction
+                    : ExcuseMessage.deletePermanent,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+    if (accepted != true || !mounted) {
+      return;
+    }
+    try {
+      await _vault.delete(label);
+      _requestSync();
+      await _reload();
+    } catch (error) {
+      _notify(_f(ExcuseMessage.deleteError, {'error': '$error'}));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      Text(
+        _f(ExcuseMessage.signatureCount, {'count': _labels.length.toString()}),
+      ),
+      const SizedBox(height: 8),
+      if (widget.portal) ...[
+        LinearProgressIndicator(value: _labels.length / 15),
+        const SizedBox(height: 12),
+      ],
+      Text(_t(ExcuseMessage.signatureHint)),
+      if (_v3 != null) ...[
+        const SizedBox(height: 12),
+        SignatureV3Panel(controller: _v3!, language: widget.language),
+        const Divider(),
+      ] else if (_sync != null) ...[
+        const SizedBox(height: 12),
+        SignatureCloudPanel(controller: _sync!, language: widget.language),
+        const Divider(),
+      ],
+      if (!widget.portal)
+        OutlinedButton.icon(
+          onPressed: () async {
+            await launchUrl(
+              Uri.parse(
+                SignatureTemplates.automatic
+                    ? 'https://skolary-signatures.pages.dev/'
+                    : 'https://skolary-jstudios.pages.dev/private-preview/?view=signatures',
+              ),
+              mode: LaunchMode.externalApplication,
+              webOnlyWindowName: '_self',
+            );
+          },
+          icon: const Icon(Icons.open_in_browser),
+          label: Text(_t(ExcuseMessage.signatureCloudPortal)),
+        ),
+      for (final label in _labels)
+        ListTile(
+          contentPadding: EdgeInsets.zero,
+          dense: true,
+          leading: const Icon(Icons.draw_outlined),
+          title: Text(label),
+          trailing: IconButton(
+            tooltip: _f(ExcuseMessage.deleteTooltip, {'label': label}),
+            icon: const Icon(Icons.delete_outline),
+            onPressed: _busy ? null : () => _delete(label),
+          ),
+        ),
+      const SizedBox(height: 8),
+      OutlinedButton.icon(
+        onPressed: _busy || _labels.length >= 15 ? null : _add,
+        icon: const Icon(Icons.add_rounded),
+        label: Text(_t(ExcuseMessage.register)),
+      ),
+      const SizedBox(height: 12),
+      if (!SignatureTemplates.automatic) ...[
+        Text(_t(ExcuseMessage.signatureTransferHint)),
+        const SizedBox(height: 8),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            OutlinedButton.icon(
+              onPressed: _busy || _labels.isEmpty ? null : _exportVault,
+              icon: const Icon(Icons.ios_share_outlined),
+              label: Text(_t(ExcuseMessage.signatureExportVault)),
+            ),
+            OutlinedButton.icon(
+              onPressed: _busy ? null : _importVault,
+              icon: const Icon(Icons.file_open_outlined),
+              label: Text(_t(ExcuseMessage.signatureImportVault)),
+            ),
+          ],
+        ),
+      ],
+      if (_busy) const LinearProgressIndicator(),
+    ],
+  );
+}
+
+/// A full-page registration session for touch/stylus devices. Each signature
+/// is committed before moving to the next slot.
+class _SignaturePortalCapture extends StatefulWidget {
+  const _SignaturePortalCapture({
+    required this.vault,
+    required this.language,
+    required this.initialCount,
+    required this.onSaved,
+  });
+  final SignatureTemplates vault;
+  final String language;
+  final int initialCount;
+  final VoidCallback onSaved;
+  @override
+  State<_SignaturePortalCapture> createState() =>
+      _SignaturePortalCaptureState();
+}
+
+class _SignaturePortalCaptureState extends State<_SignaturePortalCapture> {
+  final _pad = GlobalKey<JStudiosSignaturePadState>();
+  late int _count = widget.initialCount;
+  bool _saving = false;
+  int _observedGeneration = -1;
+  int _countRead = 0;
+  String _t(ExcuseMessage message) => ExcuseStrings(widget.language)(message);
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final generation = SignatureV3Scope.maybeOf(context)?.localGeneration ?? -1;
+    if (generation != _observedGeneration) {
+      _observedGeneration = generation;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && !_saving) _refreshCount();
+      });
+    }
+  }
+
+  Future<void> _refreshCount() async {
+    final generation = ++_countRead;
+    try {
+      final count = (await widget.vault.labels()).length;
+      if (mounted && generation == _countRead && !_saving && _count != count) {
+        setState(() => _count = count);
+      }
+    } catch (_) {
+      // Keep the draft and last known count if local storage is unavailable.
+    }
+  }
+
+  Future<void> _save() async {
+    if (_saving || _count >= 15) return;
+    _countRead++;
+    setState(() => _saving = true);
+    try {
+      final bytes = await _pad.currentState?.asPng();
+      if (bytes == null || !mounted) return;
+      await widget.vault.register(bytes);
+      widget.onSaved();
+      final count = (await widget.vault.labels()).length;
+      if (!mounted) return;
+      _pad.currentState?.resetDrawing();
+      setState(() => _count = count);
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(_t(ExcuseMessage.signatureTransferError))),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+    if (mounted && _count >= 15) {
+      Navigator.of(context).pop();
+    } else if (mounted) {
+      await _refreshCount();
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => PopScope(
+    canPop: !_saving,
+    child: Scaffold(
+      appBar: AppBar(
+        title: Text('${(_count + 1).clamp(1, 15)}/15'),
+        leading: IconButton(
+          onPressed: _saving ? null : () => Navigator.of(context).pop(),
+          icon: const Icon(Icons.close),
+          tooltip: _t(ExcuseMessage.cancel),
+        ),
+        actions: [
+          TextButton(
+            onPressed: _saving || _count >= 15 ? null : _save,
+            child: Text(_t(ExcuseMessage.saveTemplate)),
+          ),
+          const SizedBox(width: 8),
+        ],
+      ),
+      body: SafeArea(
+        child: LayoutBuilder(
+          builder: (context, constraints) => Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 1120),
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.all(12),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    LinearProgressIndicator(value: _count / 15),
+                    const SizedBox(height: 12),
+                    Text(
+                      _t(
+                        SignatureTemplates.automatic
+                            ? ExcuseMessage.signatureV3RegisterWarning
+                            : ExcuseMessage.registerWarning,
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    AbsorbPointer(
+                      absorbing: _saving,
+                      child: JStudiosSignaturePad(
+                        key: _pad,
+                        fullscreen: true,
+                        language: widget.language,
+                        height: (constraints.maxHeight - 200).clamp(
+                          100.0,
+                          720.0,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    FilledButton.icon(
+                      onPressed: _saving || _count >= 15 ? null : _save,
+                      icon: const Icon(Icons.check),
+                      label: Text(_t(ExcuseMessage.saveTemplate)),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+}

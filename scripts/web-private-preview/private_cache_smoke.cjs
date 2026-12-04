@@ -1,0 +1,96 @@
+const http=require('node:http'),fs=require('node:fs'),path=require('node:path'),os=require('node:os');
+const {spawn}=require('node:child_process');
+const root=path.resolve(process.argv[2]),chrome=process.argv[3],out=process.argv[4];
+const profile=fs.mkdtempSync(path.join(os.tmpdir(),'skolary-private-offline-'));
+const origin='http://localhost:8765',url=origin+'/private-preview/';
+const types={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.wasm':'application/wasm','.json':'application/json','.png':'image/png','.otf':'font/otf','.ttf':'font/ttf','.svg':'image/svg+xml','.bin':'application/octet-stream'};
+const evidence=JSON.parse(fs.readFileSync(process.argv[5]||path.join(root,'private-static-cache-evidence.json'),'utf8'));
+let served=0,proc;const sockets=[];
+const proxy=http.createServer((req,res)=>{
+ try{
+  const u=new URL(req.url,origin);
+  if(u.origin!==origin||req.method!=='GET'){res.writeHead(403);res.end();return}
+  const name=u.pathname==='/private-preview/'?'/private-preview/index.html':decodeURIComponent(u.pathname);
+  const file=path.resolve(root,'.'+name);
+  if(!file.startsWith(root+path.sep)||!fs.existsSync(file)||!fs.statSync(file).isFile()){res.writeHead(404);res.end();return}
+  served++;
+  res.writeHead(200,{'Content-Type':types[path.extname(file)]||'application/octet-stream','Cache-Control':'no-store','Cross-Origin-Resource-Policy':'same-origin','X-Content-Type-Options':'nosniff'});
+  fs.createReadStream(file).pipe(res);
+ }catch{res.writeHead(400);res.end()}
+});
+proxy.on('connect',(_req,socket)=>socket.destroy());
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+async function connect(target){
+ const ws=new WebSocket(target.webSocketDebuggerUrl);sockets.push(ws);
+ await new Promise((r,j)=>{ws.addEventListener('open',r,{once:true});ws.addEventListener('error',j,{once:true})});
+ let id=0;const pending=new Map(),errors=[],requests=[];
+ ws.addEventListener('message',e=>{
+  const v=JSON.parse(e.data);if(v.method==='Runtime.exceptionThrown')errors.push(v.params.exceptionDetails.text);
+  if(v.method==='Network.requestWillBeSent')requests.push(v.params.request.url);
+  const p=pending.get(v.id);if(p){clearTimeout(p.timer);pending.delete(v.id);v.error?p.reject(v.error):p.resolve(v.result)}
+ });
+ const call=(method,params={})=>new Promise((resolve,reject)=>{const n=++id;const timer=setTimeout(()=>{pending.delete(n);reject(Error('CDP timeout '+method))},15000);pending.set(n,{resolve,reject,timer});ws.send(JSON.stringify({id:n,method,params}))});
+ await call('Page.enable');await call('Runtime.enable');await call('Network.enable');
+ return {call,errors,requests};
+}
+async function evaluate(tab,expression){const v=await tab.call('Runtime.evaluate',{expression,returnByValue:true,awaitPromise:true});if(v.exceptionDetails)throw Error('Evaluation failed');return v.result.value}
+async function wait(tab){
+ let s;
+ for(let i=0;i<240;i++){
+  await sleep(500);
+  s=JSON.parse(await evaluate(tab,'JSON.stringify({pwa:document.documentElement?.dataset.pwaStatus,bridge:document.documentElement?.dataset.authBridge,lock:document.documentElement?.dataset.storageLock,view:!!document.querySelector("flutter-view"),controlled:!!navigator.serviceWorker?.controller})'));
+  if(s.pwa==='failed'||s.bridge==='failed'||s.lock==='blocked')throw Error('Preview failed '+JSON.stringify(s));
+  if(s.pwa==='ready'&&s.bridge==='ready'&&s.lock==='held'&&s.view&&s.controlled)return;
+ }
+ throw Error('Startup timeout '+JSON.stringify(s));
+}
+async function inspect(tab){
+ const s=JSON.parse(await evaluate(tab,'(async()=>{const names=(await caches.keys()).filter(k=>k.startsWith("skolary-private-static-v1-"));const cache=await caches.open(names[0]);return JSON.stringify({names,paths:(await cache.keys()).map(r=>new URL(r.url).pathname).sort(),dbs:(await indexedDB.databases()).map(x=>x.name),registrations:(await navigator.serviceWorker.getRegistrations()).map(r=>r.scope)})})()'));
+ if(s.names.length!==1||s.names[0]!=='skolary-private-static-v1-'+evidence.version||JSON.stringify(s.paths)!==JSON.stringify(evidence.assets.map(x=>x.url).sort()))throw Error('Cache inventory mismatch');
+ if(s.dbs.some(x=>x?.includes('sqflite'))||s.registrations.length!==1||s.registrations[0]!==url)throw Error('Prelogin storage or scope mismatch');
+ if(s.paths.some(x=>!x.startsWith('/private-preview/')||x.includes('redirect.html')||x.includes('/redirect.js')))throw Error('Authentication response cached');
+ if(tab.requests.some(x=>x.includes('graph.microsoft.com')||x.includes('/skolary-auth/redirect.html')))throw Error('Unexpected authentication or Graph access');
+}
+(async()=>{
+ await new Promise(r=>proxy.listen(0,'127.0.0.1',r));
+ proc=spawn(chrome,['--headless=new','--disable-gpu','--no-first-run','--no-default-browser-check','--remote-debugging-port=0','--user-data-dir='+profile,'--window-size=1280,920','--proxy-server=http://127.0.0.1:'+proxy.address().port,'--proxy-bypass-list=<-loopback>','about:blank'],{stdio:['ignore','ignore','pipe']});
+ proc.stderr.on('data',()=>{});
+ const active=path.join(profile,'DevToolsActivePort');for(let i=0;i<120&&!fs.existsSync(active);i++)await sleep(250);if(!fs.existsSync(active))throw Error('Chrome not ready');
+ const port=fs.readFileSync(active,'utf8').split(/\r?\n/)[0],base='http://127.0.0.1:'+port;
+ const pages=await(await fetch(base+'/json/list')).json(),target=pages.find(p=>p.type==='page');
+ const first=await connect(target);
+ await first.call('Page.navigate',{url});
+ await wait(first);await inspect(first);
+ const storage=JSON.parse(await evaluate(first,'skolaryStorageStatus.inspect()'));
+ const browserPersisted=await evaluate(first,'navigator.storage.persisted()');
+ if(storage.persisted!==browserPersisted||typeof storage.online!=="boolean"||storage.usage<0||storage.quota<=0)throw Error('Storage API bridge mismatch');
+ console.log('STORAGE_API_STATUS_OK | persisted='+storage.persisted+' | origin usage/quota checked');
+ const requested=await first.call('Runtime.evaluate',{expression:'skolaryStorageStatus.request()',returnByValue:true,awaitPromise:true,userGesture:true});
+ if(requested.exceptionDetails)throw Error('Storage API request failed unexpectedly');
+ const result=JSON.parse(requested.result.value);
+ if(!['granted','denied','error','unsupported'].includes(result.outcome)||result.persisted!==await evaluate(first,'navigator.storage.persisted()'))throw Error('Storage permission state mismatch');
+ console.log('STORAGE_API_REQUEST_OK | outcome='+result.outcome+' | persisted='+result.persisted);
+ const oldTimeOrigin=await evaluate(first,'performance.timeOrigin');
+ await first.call('Page.reload',{ignoreCache:false});
+ await wait(first);await inspect(first);
+ if(await evaluate(first,'performance.timeOrigin')===oldTimeOrigin)throw Error('Document was not restarted');
+ console.log('DOCUMENT_RELOAD_REACQUIRES_LOCK_OK');
+ if(served<evidence.assetCount)throw Error('Probe requests did not reach isolated proxy');
+ console.log('PRIVATE_STATIC_CACHE_INVENTORY_OK | '+evidence.assetCount+' exact assets | no database or auth callback');
+ const manifest=await first.call('Page.getAppManifest');
+ if(!manifest.data||manifest.errors?.some(x=>x.critical))throw Error('Invalid manifest');
+ const spare=await(await fetch(base+'/json/new?about:blank',{method:'PUT'})).json();
+ if(!(await fetch(base+'/json/close/'+target.id)).ok)throw Error('Close failed');
+ await sleep(800);proxy.closeAllConnections();await new Promise(r=>proxy.close(r));
+ const second=await connect(spare);
+ await second.call('Page.navigate',{url:url+'?utm_source=chatgpt.com'});
+ await wait(second);await inspect(second);await sleep(1200);
+ const offlineStatus=JSON.parse(await evaluate(second,'skolaryStorageStatus.inspect()'));
+ if(typeof offlineStatus.online!=="boolean"||offlineStatus.persisted!==await evaluate(second,'navigator.storage.persisted()'))throw Error('Offline storage bridge mismatch');
+ console.log('STORAGE_API_OFFLINE_STATUS_OK');
+ if(first.errors.length||second.errors.length)throw Error('Unexpected browser exception');
+ const shot=await second.call('Page.captureScreenshot',{format:'png'});
+ fs.writeFileSync(path.join(out,'PrivateOfflineLogin.png'),Buffer.from(shot.data,'base64'));
+ console.log('PRIVATE_OFFLINE_LOGIN_SCREEN_OK | proxy stopped | no account signed in');
+ console.log('PRIVATE_STATIC_PWA_PROBE_OK');
+})().catch(e=>{console.error(e);process.exitCode=1;}).finally(()=>{for(const ws of sockets){try{ws.close()}catch{}}if(proc)proc.kill();if(proxy.listening){proxy.closeAllConnections();proxy.close()}});

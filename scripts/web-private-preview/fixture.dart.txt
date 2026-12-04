@@ -1,0 +1,76 @@
+import 'dart:js_interop';
+
+import 'package:material_ui/material_ui.dart';
+import 'package:schul_manager_2/data/backup/browser_school_recovery.dart';
+import 'package:schul_manager_2/main.dart' as app;
+import 'package:schul_manager_2/data/school_repository.dart';
+import 'package:schul_manager_2/data/storage/school_database_location.dart';
+import 'package:sqflite_common_ffi_web/sqflite_ffi_web.dart';
+import 'package:web/web.dart' as web;
+
+@JS('skolarySchoolStorageEvidence.inspect')
+external JSPromise<JSString> _inspectSchool(JSString scope);
+
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  final root = web.document.documentElement!;
+  if (root.getAttribute('data-storage-lock') != 'held') {
+    throw StateError('Exclusive browser storage lock required');
+  }
+  const preflight = bool.fromEnvironment('SKOLARY_REVISION_PREFLIGHT_ONLY');
+  final factory = preflight ? createDatabaseFactoryFfiWeb(
+    options: SqfliteFfiWebOptions(
+      indexedDbName: 'skolary_alpha10_preflight_v1',
+      sharedWorkerUri: Uri.base.resolve('sqflite_sw.js'),
+      sqlite3WasmUri: Uri.base.resolve('sqlite3.wasm'),
+      forceAsBasicWorker: true,
+    ),
+  ) : databaseFactoryFfiWeb;
+  // Separate lazy worker; only used before any ordinary workspace is opened.
+  // Never reuse a possibly writable shared-worker handle for recovery.
+  final recovery = BrowserSchoolRecovery(
+    factory: createDatabaseFactoryFfiWeb(
+      options: SqfliteFfiWebOptions(
+        indexedDbName: 'sqflite_databases',
+        sharedWorkerUri: Uri.base.resolve('sqflite_sw.js'),
+        sqlite3WasmUri: Uri.base.resolve('sqlite3.wasm'),
+        forceAsBasicWorker: true,
+      ),
+      tag: 'skolary_legal_read_only',
+    ),
+    inspect: (scope) async => (await _inspectSchool(scope.toJS).toDart).toDart,
+    active: () => !preflight && root.getAttribute('data-storage-lock') == 'held' &&
+        Uri.base.path == '/private-preview/',
+  );
+  runApp(app.JStudiosAccessGate(
+    confirmPrivateWebNoSchoolFiles: preflight ? null : recovery.hasNoExistingFiles,
+    openPrivateWebReadOnlySchool: preflight ? null : recovery.openExistingReadOnly,
+    restartPrivateWebDocument: () => web.window.location.reload(),
+    reportPrivateWebUpdateSafe: (safe) => root.setAttribute('data-update-safe', safe.toString()),
+    reportPrivateWebSetupVisible: (visible) =>
+        root.setAttribute('data-setup-visible', visible.toString()),
+    reportPrivateWebLanguage: (language) {
+      if (root.getAttribute('lang') != language) root.setAttribute('lang', language);
+    },
+    preparePrivateWebWorkspace: (user) async {
+      if (root.getAttribute('data-storage-lock') != 'held') {
+        throw StateError('Exclusive browser storage lock required');
+      }
+      configurePrivateBrowserDatabase(
+        factory: factory,
+        allowedFileName: JStudiosSchoolRepository.scopedFileName(user.tenantId, user.id),
+      );
+      // Open/close before rendering any workspace, so storage failures
+      // cannot masquerade as a successful app login. Never seed or import.
+      final repo = await JStudiosSchoolRepository.open(
+        tenantId: user.tenantId,
+        userId: user.id,
+      );
+      try {
+        await repo.subjects();
+      } finally {
+        await repo.close();
+      }
+    },
+  ));
+}
