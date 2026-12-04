@@ -306,7 +306,7 @@ class _JStudiosV074ExcusesState extends State<JStudiosV074Excuses> {
     final issuedDate = _issuedDate;
     setState(() => _saving = true);
     try {
-      final manualPng = await _signaturePad.currentState?.asPng();
+      final manualPng = await _signaturePad.currentState?.asPng(scale: 3);
       Uint8List? png = manualPng ?? _visibleSignature;
       if (manualPng == null && _visibleSignatureLabel != null) {
         if (!mounted) {

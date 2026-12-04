@@ -6,7 +6,7 @@ import 'dart:convert';
 import 'package:crypto/crypto.dart' as crypto;
 import 'package:cryptography/cryptography.dart';
 
-enum OtaChannel { pilot, stable }
+enum OtaChannel { pilot, stable, owner }
 
 enum OtaPlatform { android, windows, web }
 
@@ -117,6 +117,9 @@ class OtaTrust {
            return MapEntry(id, List<int>.unmodifiable(bytes));
          }),
        ) {
+    if (channel == OtaChannel.owner && githubReleases) {
+      _bad('Owner updates must not use public GitHub releases');
+    }
     if (githubReleases && this.artifactOrigin != 'https://github.com') {
       _bad('Invalid GitHub release origin');
     }
@@ -288,7 +291,7 @@ class OtaManifest {
     }
     final rawArtifacts = data['artifacts'];
     if (rawArtifacts is! List ||
-        rawArtifacts.length < 2 ||
+        rawArtifacts.length < (trust.channel == OtaChannel.owner ? 1 : 2) ||
         rawArtifacts.length > 5) {
       _bad('Invalid artifacts');
     }
@@ -326,7 +329,14 @@ class OtaManifest {
         ),
       );
     }
-    if (!artifacts.any((a) => a.platform == OtaPlatform.android) ||
+    if (trust.channel == OtaChannel.owner) {
+      if (artifacts.length != 1 ||
+          artifacts.single.platform != OtaPlatform.android ||
+          artifacts.single.architecture != OtaArchitecture.arm64 ||
+          artifacts.single.bytes > 128 * 1024 * 1024) {
+        _bad('Owner channel is Android ARM64 only');
+      }
+    } else if (!artifacts.any((a) => a.platform == OtaPlatform.android) ||
         !artifacts.any((a) => a.platform == OtaPlatform.windows)) {
       _bad('Missing native platform');
     }

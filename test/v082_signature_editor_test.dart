@@ -1,3 +1,7 @@
+import 'dart:typed_data';
+
+import 'package:flutter/gestures.dart';
+import 'package:schul_manager_2/features/excuses/signature_templates.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:schul_manager_2/features/excuses/signature_drawing.dart';
@@ -147,6 +151,80 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(key.currentState!.isBlank, isTrue);
+      expect(tester.takeException(), isNull);
+    },
+  );
+  test(
+    'signature presentation ordering is numeric without changing labels',
+    () {
+      final values = [
+        'Unterschrift 10',
+        'Unterschrift 2',
+        'Custom',
+        'Unterschrift 1',
+        'Unterschrift 15',
+      ];
+      values.sort(SignatureTemplates.compareLabels);
+      expect(values, [
+        'Unterschrift 1',
+        'Unterschrift 2',
+        'Unterschrift 10',
+        'Unterschrift 15',
+        'Custom',
+      ]);
+    },
+  );
+
+  testWidgets(
+    'visible fullscreen canvas accepts mouse input and print raster',
+    (tester) async {
+      tester.view.physicalSize = const Size(1200, 900);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final key = GlobalKey<JStudiosSignaturePadState>();
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Center(
+              child: SizedBox(
+                width: 1000,
+                child: JStudiosSignaturePad(
+                  key: key,
+                  fullscreen: true,
+                  height: 650,
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      final canvas = find.byKey(const ValueKey('jstudios-signature-canvas'));
+      final rect = tester.getRect(canvas);
+      expect(rect.width / rect.height, closeTo(3.4, .001));
+      expect(rect.width, closeTo(1000, 1));
+      final g = await tester.startGesture(
+        rect.topLeft + Offset(10, 10),
+        kind: PointerDeviceKind.mouse,
+      );
+      await g.moveTo(rect.bottomRight - const Offset(10, 10));
+      await g.up();
+      await tester.pump();
+      expect(key.currentState!.isBlank, isFalse);
+      final bytes = await tester.runAsync(
+        () => key.currentState!
+            .asPng(scale: 3)
+            .timeout(const Duration(seconds: 15)),
+      );
+      final header = ByteData.sublistView(bytes!);
+      expect(header.getUint32(16), 2040);
+      expect(header.getUint32(20), 600);
+      final legacy = await tester.runAsync(
+        () => key.currentState!.asPng().timeout(const Duration(seconds: 15)),
+      );
+      final oldHeader = ByteData.sublistView(legacy!);
+      expect(oldHeader.getUint32(16), 680);
+      expect(oldHeader.getUint32(20), 200);
       expect(tester.takeException(), isNull);
     },
   );

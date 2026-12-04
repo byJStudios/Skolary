@@ -487,12 +487,49 @@ class _JStudiosAccessGateState extends State<JStudiosAccessGate> {
                 if (!active() || navigator == null || !navigator.mounted) {
                   throw StateError('Legal prompt unavailable.');
                 }
+                // The verified account may read its cosmetic preferences
+                // before re-consent. Full settings load, school storage and
+                // synchronization remain behind the legal gate.
+                final appearance = AppSettingsController(
+                  storageScope: RevisionAccountSyncPreview.preflightOnly
+                      ? 'revision-preflight-${user.tenantId}-${user.id}'
+                      : 'entra-${user.tenantId}-${user.id}',
+                );
+                ThemeData? savedTheme;
+                try {
+                  if (await appearance.readLegalAppearance()) {
+                    final mode = appearance.themeMode;
+                    final brightness = switch (mode) {
+                      AppThemeMode.light => Brightness.light,
+                      AppThemeMode.dark || AppThemeMode.oled => Brightness.dark,
+                      AppThemeMode.system =>
+                        WidgetsBinding
+                            .instance
+                            .platformDispatcher
+                            .platformBrightness,
+                    };
+                    savedTheme = previous.SchulManagerApp.buildThemeForSettings(
+                      appearance,
+                      brightness,
+                      oled: mode == AppThemeMode.oled,
+                    );
+                  }
+                } catch (_) {
+                  // Invalid or unavailable cosmetic data cannot bypass
+                  // the legal gate or prevent the default legal prompt.
+                } finally {
+                  appearance.dispose();
+                }
+                if (!active() || !navigator.mounted) {
+                  throw StateError('Legal prompt unavailable.');
+                }
                 return LegalAcceptanceDialog.open(
                   navigator.context,
                   bundle: bundle,
                   language: language,
-                  fullscreen: _firstLanguageEnabled,
-                  palette: _earlyChoice == null
+                  fullscreen: _firstLanguageEnabled && savedTheme == null,
+                  appearanceTheme: savedTheme,
+                  palette: savedTheme != null || _earlyChoice == null
                       ? null
                       : firstRunPalette(_earlyChoice?.preset),
                   step: _earlyChoice == null ? 3 : 4,
@@ -640,8 +677,9 @@ class _JStudiosAccessGateState extends State<JStudiosAccessGate> {
 
   Future<void> _enterApplication(MicrosoftUser user) async {
     // All three authenticated/authorized entry paths converge here.
-    // No school DB, workspace registration, settings or sync opens before
-    // the legal gate. Old pilot builds remain unchanged until explicitly enabled.
+    // No school DB, workspace registration, full settings load or sync opens
+    // before the legal gate. Only scoped cosmetic reads are allowed in its
+    // prompt. Old pilot builds remain unchanged until explicitly enabled.
     if (LegalReleaseBundle.enabled && !await _authorizeLegalEntry(user)) return;
     if (!mounted || _webExitInProgress) return;
     var opening = true, revisionOnly = false;

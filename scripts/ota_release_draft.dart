@@ -88,8 +88,12 @@ class ReleaseDraft {
       final decision = OtaDecision.assess(
         manifest,
         channel: trust.channel,
-        platform: OtaPlatform.windows,
-        architecture: OtaArchitecture.x64,
+        platform: trust.channel == OtaChannel.owner
+            ? OtaPlatform.android
+            : OtaPlatform.windows,
+        architecture: trust.channel == OtaChannel.owner
+            ? OtaArchitecture.arm64
+            : OtaArchitecture.x64,
         installedBuild: previous.build,
         installedVersion: previous.version,
         previous: OtaWatermark.fromManifest(previous),
@@ -126,7 +130,8 @@ class ReleaseDraft {
     required String webStaticVersion,
     required List<ReleaseInput> inputs,
   }) async {
-    if (!trust.githubReleases ||
+    final owner = trust.channel == OtaChannel.owner;
+    if ((!trust.githubReleases && !owner) ||
         trust.keys[keyId] == null ||
         trust.keys[keyId]!.every((b) => b == 0) ||
         build < 1 ||
@@ -141,7 +146,7 @@ class ReleaseDraft {
         version.split('.').any((p) => int.parse(p) > 65535) ||
         !RegExp(r'^[a-f0-9]{40}$').hasMatch(sourceCommit) ||
         !RegExp(r'^[a-f0-9]{64}$').hasMatch(webStaticVersion) ||
-        inputs.length < 2 ||
+        inputs.length < (owner ? 1 : 2) ||
         inputs.length > 5 ||
         !notes.containsKey('de') ||
         !notes.containsKey('en') ||
@@ -233,7 +238,13 @@ class ReleaseDraft {
         'bytes': count,
       });
     }
-    if (!inputs.any((i) => i.platform == OtaPlatform.android) ||
+    if (owner) {
+      if (inputs.length != 1 ||
+          inputs.single.platform != OtaPlatform.android ||
+          inputs.single.architecture != OtaArchitecture.arm64) {
+        throw const FormatException('Owner channel is Android ARM64 only');
+      }
+    } else if (!inputs.any((i) => i.platform == OtaPlatform.android) ||
         !inputs.any((i) => i.platform == OtaPlatform.windows)) {
       throw const FormatException('Both native platforms required');
     }

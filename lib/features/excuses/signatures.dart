@@ -1,5 +1,4 @@
 import 'dart:convert';
-import 'dart:math' as math;
 import 'dart:typed_data' as binary;
 import 'dart:ui' as ui;
 
@@ -83,13 +82,19 @@ class JStudiosSignaturePadState extends State<JStudiosSignaturePad> {
     });
   }
 
-  Future<binary.Uint8List?> asPng() async {
+  /// Preserve the original stroke coordinates. Export at print resolution
+  /// for direct PDF use; the template writer negotiates its own format.
+  Future<binary.Uint8List?> asPng({int scale = 1}) async {
+    if (scale != 1 && scale != 3) {
+      throw ArgumentError.value(scale, 'scale', 'Expected 1 or 3');
+    }
     if (_drawing.isBlank) return null;
     final recorder = ui.PictureRecorder();
-    _draw(Canvas(recorder), _drawing.strokes);
+    final canvas = Canvas(recorder)..scale(scale.toDouble());
+    _draw(canvas, _drawing.strokes);
     final picture = recorder.endRecording();
     try {
-      final output = await picture.toImage(680, 200);
+      final output = await picture.toImage(680 * scale, 200 * scale);
       try {
         final bytes = await output.toByteData(format: ui.ImageByteFormat.png);
         return bytes?.buffer.asUint8List();
@@ -141,6 +146,10 @@ class JStudiosSignaturePadState extends State<JStudiosSignaturePad> {
 
   void _pointerDown(PointerDownEvent event, Size size) {
     if (_pointer != null || _expanding) return;
+    if (event.kind == PointerDeviceKind.mouse &&
+        (event.buttons & kPrimaryMouseButton) == 0) {
+      return;
+    }
     _pointer = event.pointer;
     final point = _point(event, size);
     _previous = point;
@@ -278,61 +287,72 @@ class JStudiosSignaturePadState extends State<JStudiosSignaturePad> {
     mainAxisSize: MainAxisSize.min,
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
-      Container(
-        height: widget.height,
-        decoration: BoxDecoration(
-          color: Colors.white,
-          border: Border.all(color: const Color(0xFF7386A0)),
-          borderRadius: BorderRadius.circular(14),
-        ),
-        clipBehavior: Clip.antiAlias,
-        child: LayoutBuilder(
-          builder: (context, constraints) {
-            // Fit the fixed aspect ratio without stretching the handwriting.
-            final scale = math.min(
-              constraints.maxWidth / 680,
-              constraints.maxHeight / 200,
-            );
-            final size = Size(680 * scale, 200 * scale);
-            return Center(
-              child: SizedBox.fromSize(
-                key: const ValueKey('jstudios-signature-canvas'),
-                size: size,
-                child: Stack(
-                  fit: StackFit.expand,
-                  children: [
-                    if (widget.initialImage != null &&
-                        !_edited &&
-                        _drawing.isBlank)
-                      IgnorePointer(
-                        child: Image.memory(
-                          widget.initialImage!,
-                          fit: BoxFit.contain,
+      // A width-constrained aspect ratio also supports AlertDialog's intrinsic
+      // sizing pass. Use the actual laid-out input surface for pointer mapping.
+      Center(
+        child: SizedBox(
+          width: widget.height * SignatureDrawing.size.aspectRatio,
+          child: AspectRatio(
+            aspectRatio: SignatureDrawing.size.aspectRatio,
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                color: Colors.white,
+                border: Border.all(color: const Color(0xFF7386A0)),
+                borderRadius: BorderRadius.circular(14),
+              ),
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(14),
+                child: MouseRegion(
+                  cursor: SystemMouseCursors.precise,
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      if (widget.initialImage != null &&
+                          !_edited &&
+                          _drawing.isBlank)
+                        IgnorePointer(
+                          child: Image.memory(
+                            widget.initialImage!,
+                            fit: BoxFit.contain,
+                          ),
+                        ),
+                      RawGestureDetector(
+                        gestures: <Type, GestureRecognizerFactory>{
+                          EagerGestureRecognizer:
+                              GestureRecognizerFactoryWithHandlers<
+                                EagerGestureRecognizer
+                              >(() => EagerGestureRecognizer(), (instance) {}),
+                        },
+                        child: Builder(
+                          builder: (canvasContext) => Listener(
+                            key: const ValueKey('jstudios-signature-canvas'),
+                            behavior: HitTestBehavior.opaque,
+                            onPointerDown: (e) {
+                              final size = canvasContext.size;
+                              if (size != null && !size.isEmpty) {
+                                _pointerDown(e, size);
+                              }
+                            },
+                            onPointerMove: (e) {
+                              final size = canvasContext.size;
+                              if (size != null && !size.isEmpty) {
+                                _pointerMove(e, size);
+                              }
+                            },
+                            onPointerUp: _pointerEnd,
+                            onPointerCancel: _pointerEnd,
+                            child: CustomPaint(
+                              painter: _SignaturePainter(_drawing.strokes),
+                            ),
+                          ),
                         ),
                       ),
-                    RawGestureDetector(
-                      gestures: <Type, GestureRecognizerFactory>{
-                        EagerGestureRecognizer:
-                            GestureRecognizerFactoryWithHandlers<
-                              EagerGestureRecognizer
-                            >(() => EagerGestureRecognizer(), (instance) {}),
-                      },
-                      child: Listener(
-                        behavior: HitTestBehavior.opaque,
-                        onPointerDown: (e) => _pointerDown(e, size),
-                        onPointerMove: (e) => _pointerMove(e, size),
-                        onPointerUp: _pointerEnd,
-                        onPointerCancel: _pointerEnd,
-                        child: CustomPaint(
-                          painter: _SignaturePainter(_drawing.strokes),
-                        ),
-                      ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
-            );
-          },
+            ),
+          ),
         ),
       ),
       Wrap(
@@ -498,7 +518,7 @@ class _JStudiosSignatureSettingsState extends State<JStudiosSignatureSettings> {
     try {
       final next = await _vault.labels();
       if (mounted) {
-        setState(() => _labels = next);
+        setState(() => _labels = next..sort(SignatureTemplates.compareLabels));
       }
     } catch (error) {
       _notify(_f(ExcuseMessage.signatureReadError, {'error': '$error'}));
@@ -575,7 +595,9 @@ class _JStudiosSignatureSettingsState extends State<JStudiosSignatureSettings> {
           ),
           FilledButton(
             onPressed: () async {
-              final png = await pad.currentState?.asPng();
+              final png = await pad.currentState?.asPng(
+                scale: SignatureTemplates.rasterScale,
+              );
               if (png == null || !dialogContext.mounted) {
                 return;
               }
@@ -786,11 +808,15 @@ class _JStudiosSignatureSettingsState extends State<JStudiosSignatureSettings> {
       if (_v3 != null) ...[
         const SizedBox(height: 12),
         SignatureV3Panel(controller: _v3!, language: widget.language),
-        const Divider(),
+        const SizedBox(height: 12),
+        const Divider(height: 1),
+        const SizedBox(height: 12),
       ] else if (_sync != null) ...[
         const SizedBox(height: 12),
         SignatureCloudPanel(controller: _sync!, language: widget.language),
-        const Divider(),
+        const SizedBox(height: 12),
+        const Divider(height: 1),
+        const SizedBox(height: 12),
       ],
       if (!widget.portal)
         OutlinedButton.icon(
@@ -907,7 +933,9 @@ class _SignaturePortalCaptureState extends State<_SignaturePortalCapture> {
     _countRead++;
     setState(() => _saving = true);
     try {
-      final bytes = await _pad.currentState?.asPng();
+      final bytes = await _pad.currentState?.asPng(
+        scale: SignatureTemplates.rasterScale,
+      );
       if (bytes == null || !mounted) return;
       await widget.vault.register(bytes);
       widget.onSaved();

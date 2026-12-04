@@ -11,6 +11,7 @@ import 'package:sqflite/sqflite.dart' as sqlite;
 import 'package:sqflite_common_ffi/sqflite_ffi.dart' as ffi;
 
 import '../app_version.dart';
+import '../access_control.dart';
 import 'ota_gate.dart';
 import 'ota_android_installer.dart';
 import 'ota_windows_installer.dart';
@@ -37,9 +38,7 @@ class OtaNativeConfiguration {
   static const testerBuild = bool.fromEnvironment('SKOLARY_TESTER_BUILD');
 
   static OtaNativeConfiguration? fromBuild() {
-    if (!explicitlyEnabled ||
-        !testerBuild ||
-        JStudiosAppVersion.nativePilotInspection) {
+    if (!explicitlyEnabled || JStudiosAppVersion.nativePilotInspection) {
       return null;
     }
     const channel = String.fromEnvironment('SKOLARY_OTA_CHANNEL');
@@ -48,6 +47,23 @@ class OtaNativeConfiguration {
     const github = bool.fromEnvironment('SKOLARY_OTA_GITHUB_RELEASES');
     const keyId = String.fromEnvironment('SKOLARY_OTA_KEY_ID');
     const publicKey = String.fromEnvironment('SKOLARY_OTA_PUBLIC_KEY');
+    const owner = bool.fromEnvironment('SKOLARY_OWNER_OTA_ENABLED');
+    if (owner) {
+      final authority = Uri.tryParse(AccessControl.centralAuthorityEndpoint);
+      if (testerBuild ||
+          channel != 'owner' ||
+          github ||
+          !AccessControl.hasConfiguredAdminId ||
+          !AccessControl.directoryAdmissionEnabled ||
+          authority == null ||
+          authority.scheme != 'https' ||
+          authority.origin != origin ||
+          authority.path != '/v1/admin/execute') {
+        return null;
+      }
+    } else if (!testerBuild || channel == 'owner') {
+      return null;
+    }
     return parse(
       channel: channel,
       origin: origin,
@@ -77,6 +93,7 @@ class OtaNativeConfiguration {
         _ => null,
       };
       if (target == null ||
+          (channel == 'owner' && (abi != Abi.androidArm64 || githubReleases)) ||
           !RegExp(r'^[A-Za-z0-9_-]{43}$').hasMatch(publicKey)) {
         return null;
       }
@@ -116,8 +133,13 @@ class OtaNativeSession implements OtaUpdatePanelSession {
     Directory? supportDirectory,
     sqlite.DatabaseFactory? databaseFactory,
     OtaClientFactory? clientFactory,
+    Future<String> Function()? ownerTokenProvider,
     DateTime Function()? clock,
   }) async {
+    if ((config.trust.channel == OtaChannel.owner) !=
+        (ownerTokenProvider != null)) {
+      throw ArgumentError('Owner session requires its own authorization');
+    }
     final support = supportDirectory ?? await getApplicationSupportDirectory();
     final root = Directory(path.join(support.path, 'skolary_updates_v1'));
     final staging = Directory(path.join(root.path, 'staging'));
@@ -160,6 +182,7 @@ class OtaNativeSession implements OtaUpdatePanelSession {
           transport: OtaNativeTransport(
             OtaGate(config.trust, store),
             clientFactory: clientFactory,
+            ownerTokenProvider: ownerTokenProvider,
           ),
           stagingRoot: staging,
           inspector: const OtaPlatformInspector(),

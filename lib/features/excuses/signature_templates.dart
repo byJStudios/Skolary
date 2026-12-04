@@ -16,6 +16,27 @@ class SignatureTemplates {
   final JStudiosSignatureV3Store _current;
   static const automatic = JStudiosAppVersion.signatureV3Enabled;
 
+  /// Reader-first rollout. Old b63 clients reject HD PNG dimensions.
+  /// Keep HD writes off until all clients sharing the account can read them.
+  static const highResolutionWrites = bool.fromEnvironment(
+    'SKOLARY_SIGNATURE_HD_WRITE',
+  );
+  static const rasterScale = highResolutionWrites ? 3 : 1;
+
+  /// Presentation order only; preserve canonical sync fingerprints.
+  static int compareLabels(String a, String b) {
+    final slot = RegExp(r'^Unterschrift ([1-9][0-9]*)$');
+    final left = int.tryParse(slot.firstMatch(a)?.group(1) ?? '');
+    final right = int.tryParse(slot.firstMatch(b)?.group(1) ?? '');
+    if (left != null && right != null) {
+      final order = left.compareTo(right);
+      if (order != 0) return order;
+    }
+    if (left != null && right == null) return -1;
+    if (left == null && right != null) return 1;
+    return a.compareTo(b);
+  }
+
   Future<List<String>> labels() =>
       automatic ? _current.labels() : _legacy.labels();
   Future<Uint8List?> read(String label) =>

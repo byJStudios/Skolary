@@ -53,6 +53,7 @@ class OtaNativeTransport {
   OtaNativeTransport(
     this.gate, {
     OtaClientFactory? clientFactory,
+    this.ownerTokenProvider,
     this.idleTimeout = const Duration(seconds: 20),
     this.catalogTimeout = const Duration(seconds: 45),
     this.downloadTimeout = const Duration(minutes: 15),
@@ -62,9 +63,16 @@ class OtaNativeTransport {
         downloadTimeout <= Duration.zero) {
       throw ArgumentError('Positive timeouts required');
     }
+    if ((gate.trust.channel == OtaChannel.owner) !=
+        (ownerTokenProvider != null)) {
+      throw ArgumentError(
+        'Owner credentials must be isolated to the owner channel',
+      );
+    }
   }
   final OtaGate gate;
   final OtaClientFactory _clientFactory;
+  final Future<String> Function()? ownerTokenProvider;
   final Duration idleTimeout, catalogTimeout, downloadTimeout;
   Uri get catalogUri => gate.trust.catalogUri;
   void _active(Stopwatch watch, Duration limit, bool Function()? cancelled) {
@@ -111,6 +119,27 @@ class OtaNativeTransport {
           'accept-encoding': 'identity',
           if (catalog) 'cache-control': 'no-cache',
         });
+      final ownerToken = ownerTokenProvider;
+      if (ownerToken != null) {
+        if (target.origin != trust.artifactOrigin ||
+            trust.githubReleases ||
+            (catalog
+                ? target != trust.catalogUri
+                : !RegExp(
+                    r'^/releases/owner/[1-9][0-9]{0,9}/android/arm64/[0-9a-f]{64}\.apk$',
+                  ).hasMatch(target.path))) {
+          throw const FormatException('Unexpected owner OTA request');
+        }
+        final token = await ownerToken().timeout(limit - watch.elapsed);
+        _active(watch, limit, cancelled);
+        if (token.length > 16384 ||
+            !RegExp(r'^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$')
+                .hasMatch(token)) {
+          throw const FormatException('Invalid owner authorization');
+        }
+        request.headers['authorization'] = 'Bearer $token';
+        request.headers['cache-control'] = 'no-store';
+      }
       final remaining = limit - watch.elapsed;
       return client
           .send(request)

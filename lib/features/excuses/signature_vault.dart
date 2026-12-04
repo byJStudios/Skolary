@@ -156,8 +156,10 @@ class JStudiosSignatureVault {
       try {
         final frame = await codec.getNextFrame();
         try {
-          if (frame.image.width != 680 ||
-              frame.image.height != 200 ||
+          if (!SignatureVaultSnapshot.supportedDimensions(
+                frame.image.width,
+                frame.image.height,
+              ) ||
               codec.frameCount != 1) {
             throw const FormatException('Invalid signature image');
           }

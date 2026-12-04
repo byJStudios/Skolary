@@ -27,7 +27,7 @@ $key=(Get-Content (Join-Path $repo 'scripts/skolary-invitation-public-key.txt') 
 $admin=if($TesterCandidate){''}else{(Get-Content (Join-Path $repo 'config/jstudios_admin_oid.txt') -Raw).Trim()}
 if($key -notmatch '^[A-Za-z0-9_-]{43}$' -or (!$TesterCandidate -and $admin -notmatch '^[0-9a-fA-F-]{36}$')){throw 'Invalid public verification configuration'}
 Import-Module (Join-Path $PSScriptRoot 'SkolaryCandidateConfig.psm1') -Force
-if($EnableAndroidInstallHandoff -and (!$EnableOta -or !$TesterCandidate -or $InspectionOnly)){throw 'Android handoff requires non-inspection tester OTA'}
+if($EnableAndroidInstallHandoff -and (!$EnableOta -or (!$TesterCandidate -and $OtaChannel -cne 'owner') -or $InspectionOnly)){throw 'Android handoff requires non-inspection tester or separate owner OTA'}
 if($TesterCandidate -and $InspectionOnly){throw 'Tester staging cannot use inspection mode'}
 $expectedPin=(Get-Content (Join-Path $repo 'scripts/skolary-legal-bundle.sha256') -Raw).Trim()
 if(!$ApprovedLegalBundleSha256){$ApprovedLegalBundleSha256=$expectedPin}

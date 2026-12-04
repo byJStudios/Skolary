@@ -391,8 +391,6 @@ class JStudiosV040Navigation extends StatelessWidget {
   }
 
   Widget _desktopSidebar(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-
     return Container(
       key: const ValueKey('jstudios-sidebar'),
       width: 248,
@@ -402,27 +400,7 @@ class JStudiosV040Navigation extends StatelessWidget {
         right: false,
         child: Column(
           children: [
-            const SizedBox(height: 16),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 15),
-              child: Align(
-                alignment: Alignment.centerLeft,
-                child: PrismTint(
-                  enabled: oled,
-                  color: colors.primary,
-                  buildGlyph: (color) => Text(
-                    'JStudios',
-                    style: TextStyle(
-                      color: color,
-                      fontWeight: FontWeight.w800,
-                      fontSize: 13,
-                      letterSpacing: 0.7,
-                    ),
-                  ),
-                ),
-              ),
-            ),
-            const SizedBox(height: 22),
+            const SizedBox(height: 12),
             Expanded(
               child: ListView(
                 padding: const EdgeInsets.symmetric(horizontal: 10),

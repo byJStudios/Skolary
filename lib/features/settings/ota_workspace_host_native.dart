@@ -22,6 +22,7 @@ class OtaWorkspaceHost extends StatefulWidget {
     this.prepareWorkspace,
     required this.child,
     this.openSession,
+    this.ownerTokenProvider,
   });
   final bool enabled;
   final String language;
@@ -30,6 +31,7 @@ class OtaWorkspaceHost extends StatefulWidget {
   final OtaWorkspacePreparation? prepareWorkspace;
   final Widget child;
   final Future<OtaUpdatePanelSession> Function()? openSession;
+  final Future<String> Function()? ownerTokenProvider;
 
   @override
   State<OtaWorkspaceHost> createState() => _OtaWorkspaceHostState();
@@ -183,7 +185,12 @@ class _OtaWorkspaceHostState extends State<OtaWorkspaceHost>
     final opener = widget.openSession;
     if (opener == null && config == null) return;
     final c = OtaWorkspaceCoordinator(
-      openSession: opener ?? () => OtaNativeSession.open(config!),
+      openSession:
+          opener ??
+          () => OtaNativeSession.open(
+            config!,
+            ownerTokenProvider: widget.ownerTokenProvider,
+          ),
       safeToNotify: () => mounted && widget.safeToNotify(),
     );
     _coordinator = c;
@@ -240,38 +247,65 @@ class _OtaWorkspaceHostState extends State<OtaWorkspaceHost>
     if (state == AppLifecycleState.resumed) _queueNotice();
   }
 
+  Future<void> _showAnnouncement(int build) async {
+    if (!mounted || _updateDialog != null || !widget.safeToNotify()) return;
+    final navigator = Navigator.of(context, rootNavigator: true);
+    final de = widget.language == 'de';
+    var openRequested = false;
+    final route = DialogRoute<void>(
+      context: context,
+      barrierDismissible: true,
+      themes: InheritedTheme.capture(from: context, to: navigator.context),
+      builder: (dialogContext) => AlertDialog(
+        key: const ValueKey('ota-update-announcement'),
+        icon: const Icon(Icons.system_update_alt),
+        title: Text(de ? 'Update verfügbar' : 'Update available'),
+        content: Text(
+          de
+              ? 'Build b$build steht bereit. Du kannst jetzt die Neuerungen ansehen oder später aktualisieren.'
+              : 'Build b$build is available. View the changes now or update later.',
+        ),
+        actions: [
+          TextButton(
+            key: const ValueKey('ota-notice-later'),
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: Text(de ? 'Später' : 'Later'),
+          ),
+          FilledButton(
+            key: const ValueKey('ota-notice-open'),
+            onPressed: () {
+              openRequested = true;
+              Navigator.of(dialogContext).pop();
+            },
+            child: Text(de ? 'Zum Update' : 'View update'),
+          ),
+        ],
+      ),
+    );
+    _updateDialog = route;
+    try {
+      await navigator.push(route);
+    } finally {
+      if (identical(_updateDialog, route)) _updateDialog = null;
+    }
+    if (!openRequested || !mounted || !widget.safeToNotify()) return;
+    final open = widget.onOpenUpdates;
+    if (open != null) {
+      open();
+    } else {
+      await _openUpdateDialog();
+    }
+  }
+
   void _queueNotice() {
     if (!mounted || _noticeQueued || _coordinator == null) return;
     _noticeQueued = true;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _noticeQueued = false;
       if (!mounted) return;
-      final messenger = ScaffoldMessenger.maybeOf(context);
-      if (messenger == null) return;
-      final c = _coordinator;
-      if (c?.takeAnnouncement() == null) return;
-      final de = widget.language == 'de';
-      messenger.showSnackBar(
-        SnackBar(
-          content: Text(
-            de
-                ? 'Ein Skolary-Update ist verfügbar.'
-                : 'A Skolary update is available.',
-          ),
-          action: SnackBarAction(
-            label: de ? 'Ansehen' : 'View',
-            onPressed: () {
-              if (!mounted || !widget.safeToNotify()) return;
-              final open = widget.onOpenUpdates;
-              if (open != null) {
-                open();
-              } else {
-                unawaited(_openUpdateDialog());
-              }
-            },
-          ),
-        ),
-      );
+      if (_updateDialog != null || !widget.safeToNotify()) return;
+      final build = _coordinator?.takeAnnouncement();
+      if (build != null) unawaited(_showAnnouncement(build));
     });
     WidgetsBinding.instance.ensureVisualUpdate();
   }

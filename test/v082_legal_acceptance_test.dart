@@ -464,4 +464,46 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+  for (final brightness in Brightness.values) {
+    testWidgets('legal prompt and reader inherit saved theme $brightness', (
+      tester,
+    ) async {
+      final theme = ThemeData(
+        colorScheme: ColorScheme.fromSeed(
+          seedColor: const Color(0xffbb88ff),
+          brightness: brightness,
+        ),
+      );
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Builder(
+              builder: (context) => TextButton(
+                onPressed: () => LegalAcceptanceDialog.open(
+                  context,
+                  bundle: bundle(),
+                  language: 'en',
+                  appearanceTheme: theme,
+                ),
+                child: const Text('Open legal prompt'),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('Open legal prompt'));
+      await tester.pumpAndSettle();
+      final terms = find.byKey(const ValueKey('legal-open-terms'));
+      expect(Theme.of(tester.element(terms)).colorScheme, theme.colorScheme);
+      await tester.tap(terms);
+      await tester.pumpAndSettle();
+      final reader = find.byKey(const ValueKey('legal-document-panel'));
+      expect(Theme.of(tester.element(reader)).colorScheme, theme.colorScheme);
+      await tester.tap(find.byKey(const ValueKey('legal-document-cancel')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('legal-decline')));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+    });
+  }
 }

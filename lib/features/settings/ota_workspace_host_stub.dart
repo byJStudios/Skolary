@@ -11,6 +11,7 @@ class OtaWorkspaceHost extends StatelessWidget {
     this.onOpenUpdates,
     this.prepareWorkspace,
     required this.child,
+    this.ownerTokenProvider,
   });
   final bool enabled;
   final String language;
@@ -18,6 +19,7 @@ class OtaWorkspaceHost extends StatelessWidget {
   final VoidCallback? onOpenUpdates;
   final OtaWorkspacePreparation? prepareWorkspace;
   final Widget child;
+  final Future<String> Function()? ownerTokenProvider;
   @override
   Widget build(BuildContext context) => child;
 }

@@ -266,12 +266,15 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    expect(find.byType(SnackBar), findsNothing);
+    expect(find.byKey(const ValueKey('ota-update-announcement')), findsNothing);
     refresh(() => safe = true);
     await tester.pumpAndSettle();
-    expect(find.text('Ein Skolary-Update ist verfügbar.'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('ota-update-announcement')),
+      findsOneWidget,
+    );
     expect(visits, 0);
-    await tester.tap(find.text('Ansehen'));
+    await tester.tap(find.byKey(const ValueKey('ota-notice-open')));
     await tester.pumpAndSettle();
     expect(visits, 1);
     await tester.pumpWidget(const SizedBox.shrink());
@@ -313,9 +316,12 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      expect(find.text('A Skolary update is available.'), findsOneWidget);
-      expect(find.byType(AlertDialog), findsNothing);
-      await tester.tap(find.text('View'));
+      expect(
+        find.byKey(const ValueKey('ota-update-announcement')),
+        findsOneWidget,
+      );
+      expect(find.byType(AlertDialog), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('ota-notice-open')));
       await tester.pumpAndSettle();
       expect(find.text('Skolary update'), findsOneWidget);
       expect(find.byKey(const ValueKey('ota-download')), findsOneWidget);
@@ -370,16 +376,55 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    await tester.tap(find.text('View'));
-    await tester.pumpAndSettle();
-    expect(find.text('Skolary update'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('ota-update-announcement')),
+      findsOneWidget,
+    );
     refresh(() => shown = false);
     await tester.pumpAndSettle();
-    expect(find.text('Skolary update'), findsNothing);
+    expect(find.byKey(const ValueKey('ota-update-announcement')), findsNothing);
     expect(find.text('Other workspace'), findsOneWidget);
     expect(session.closed, isTrue);
     expect(controller.downloads, 0);
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox.shrink());
+  });
+  testWidgets('dismissing the notice does not download or reopen it', (
+    tester,
+  ) async {
+    final controller = FakeController(manifest);
+    final session = FakeSession(controller);
+    var visits = 0;
+    late StateSetter refresh;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: StatefulBuilder(
+          builder: (context, setState) {
+            refresh = setState;
+            return OtaWorkspaceHost(
+              enabled: true,
+              language: 'en',
+              safeToNotify: () => true,
+              onOpenUpdates: () => visits++,
+              openSession: () async => session,
+              child: const Scaffold(body: Text('Workspace')),
+            );
+          },
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final notice = find.byKey(const ValueKey('ota-update-announcement'));
+    expect(notice, findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('ota-notice-later')));
+    await tester.pumpAndSettle();
+    refresh(() {});
+    await tester.pumpAndSettle();
+    expect(notice, findsNothing);
+    expect(visits, 0);
+    expect(controller.downloads, 0);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpAndSettle();
+    expect(session.closed, isTrue);
   });
 }

@@ -2,6 +2,7 @@ import { DurableObject } from 'cloudflare:workers';
 import { createRegistry, handleRequest, publicFailure } from './pilot-authority-worker-core.mjs';
 import { verifyAdmissionToken, resolveAdmissionLogin, handleAdmissionRequest } from './pilot-admission.mjs';
 import { claimVerifiedWebAccount } from './pilot-web-admission.mjs';
+import { handleOwnerOta, isOwnerOtaPath } from './owner-ota-worker.mjs';
 
 // One fixed EU-jurisdiction object per pilot. The live deployment remains
 // separately gated; alarms only remove expired idempotency receipts.
@@ -64,6 +65,7 @@ export class PilotRegistry extends DurableObject {
 
 export default {
   async fetch(request, env) {
+    if(isOwnerOtaPath(new URL(request.url).pathname)) return handleOwnerOta(request,env);
     if(new URL(request.url).pathname==='/v1/admission/claim') {
       return handleAdmissionRequest(request, env.SKOLARY_ADMISSION_ENABLED==='true',
         (token,session)=>env.PILOT_REGISTRY.jurisdiction('eu').getByName('skolary-pilot-v1').admit(token,session),

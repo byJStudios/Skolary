@@ -81,6 +81,7 @@ void main() {
     await tester.pumpWidget(createApp(onNavigate: (_) {}));
 
     expect(find.byKey(const ValueKey('jstudios-sidebar')), findsOneWidget);
+    expect(find.text('JStudios'), findsNothing);
 
     expect(find.byKey(const ValueKey('jstudios-bottom-pill')), findsNothing);
   });

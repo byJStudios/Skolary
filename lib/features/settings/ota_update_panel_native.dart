@@ -12,6 +12,9 @@ class OtaUpdatePanel extends StatefulWidget {
     this.openSession,
     this.showHeading = true,
   });
+  static bool isAvailable(BuildContext context) =>
+      OtaWorkspaceScope.maybeOf(context) != null;
+
   final bool showHeading;
   final String language;
   final Future<OtaUpdatePanelSession> Function()? openSession;
@@ -131,16 +134,22 @@ class _OtaUpdatePanelState extends State<OtaUpdatePanel> {
         : phase == OtaPhase.staged && install != null
         ? t('Update bereit zur Installation.', 'Update ready to install.')
         : _status(phase);
-    return Column(
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final content = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         if (widget.showHeading) ...[
-          const Divider(height: 28),
-          Text(
-            t('Updates', 'Updates'),
-            style: Theme.of(context).textTheme.titleMedium,
+          Row(
+            children: [
+              Icon(Icons.system_update_alt, color: colors.primary),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Text('Updates', style: theme.textTheme.titleLarge),
+              ),
+            ],
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: 12),
         ],
         OutlinedButton.icon(
           key: const ValueKey('ota-check'),
@@ -164,8 +173,36 @@ class _OtaUpdatePanelState extends State<OtaUpdatePanel> {
             'v${manifest.version} · b${manifest.build}',
             style: Theme.of(context).textTheme.titleSmall,
           ),
-          const SizedBox(height: 6),
-          Text(manifest.notes[widget.language] ?? manifest.notes['en']!),
+          const SizedBox(height: 12),
+          DecoratedBox(
+            key: const ValueKey('ota-release-notes'),
+            decoration: BoxDecoration(
+              color: colors.surfaceContainer,
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: colors.outlineVariant),
+            ),
+            child: Padding(
+              padding: const EdgeInsets.all(14),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    t('Was ist neu?', "What's new?"),
+                    style: theme.textTheme.titleSmall?.copyWith(
+                      color: colors.onSurface,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    manifest.notes[widget.language] ?? manifest.notes['en']!,
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      color: colors.onSurface,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
         ],
         if (phase == OtaPhase.available) ...[
           const SizedBox(height: 8),
@@ -221,6 +258,19 @@ class _OtaUpdatePanelState extends State<OtaUpdatePanel> {
             child: Text(t('Download entfernen', 'Remove download')),
           ),
       ],
+    );
+    if (!widget.showHeading) return content;
+    return Card(
+      key: const ValueKey('ota-update-card'),
+      margin: EdgeInsets.zero,
+      elevation: 0,
+      color: colors.surfaceContainerLow,
+      surfaceTintColor: Colors.transparent,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(20),
+        side: BorderSide(color: colors.outlineVariant),
+      ),
+      child: Padding(padding: const EdgeInsets.all(16), child: content),
     );
   }
 }

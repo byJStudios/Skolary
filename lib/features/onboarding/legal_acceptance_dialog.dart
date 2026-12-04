@@ -33,6 +33,7 @@ class LegalAcceptanceDialog extends StatefulWidget {
     required String language,
     bool fullscreen = false,
     bool previewOnly = false,
+    ThemeData? appearanceTheme,
     JStudiosV073GlassTheme? palette,
     int step = 3,
   }) => SetupVisibilityScope.during(
@@ -59,16 +60,21 @@ class LegalAcceptanceDialog extends StatefulWidget {
         : showDialog<LegalAcceptanceIntent>(
             context: context,
             barrierDismissible: false,
-            builder: (_) => SkolaryWordmarkScope.carry(
-              context,
-              LegalAcceptanceDialog(
-                bundle: bundle,
-                language: language,
-                previewOnly: previewOnly,
-                palette: palette,
-                step: step,
-              ),
-            ),
+            builder: (_) {
+              final prompt = SkolaryWordmarkScope.carry(
+                context,
+                LegalAcceptanceDialog(
+                  bundle: bundle,
+                  language: language,
+                  previewOnly: previewOnly,
+                  palette: palette,
+                  step: step,
+                ),
+              );
+              return appearanceTheme == null
+                  ? prompt
+                  : Theme(data: appearanceTheme, child: prompt);
+            },
           ),
   );
 
@@ -148,11 +154,17 @@ class _LegalAcceptanceDialogState extends State<LegalAcceptanceDialog> {
                 children: [
                   Text(t(terms ? LegalMessage.terms : LegalMessage.privacy)),
                   const SizedBox(height: 4),
-                  Text(
-                    t(
-                      confirmed ? LegalMessage.confirmed : LegalMessage.pending,
+                  Builder(
+                    builder: (context) => Text(
+                      t(
+                        confirmed
+                            ? LegalMessage.confirmed
+                            : LegalMessage.pending,
+                      ),
+                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                        color: Theme.of(context).colorScheme.onSurfaceVariant,
+                      ),
                     ),
-                    style: Theme.of(context).textTheme.bodySmall,
                   ),
                 ],
               ),

@@ -456,7 +456,14 @@ class SchulManagerApp extends StatelessWidget {
   ThemeData buildDiagnosticsOledTheme() =>
       _buildTheme(Brightness.dark, oled: true);
 
-  ThemeData _buildTheme(Brightness brightness, {bool oled = false}) {
+  ThemeData _buildTheme(Brightness brightness, {bool oled = false}) =>
+      buildThemeForSettings(settings, brightness, oled: oled);
+
+  static ThemeData buildThemeForSettings(
+    AppSettingsController settings,
+    Brightness brightness, {
+    bool oled = false,
+  }) {
     final preset = settings.oledPresetIndex < 0
         ? JStudiosV075ColorPair.presets.first
         : JStudiosV075ColorPair.presets[settings.oledPresetIndex];
@@ -586,7 +593,7 @@ class SchulManagerApp extends StatelessWidget {
     return theme;
   }
 
-  TextTheme _boldTextTheme(TextTheme source) {
+  static TextTheme _boldTextTheme(TextTheme source) {
     TextStyle? makeBold(TextStyle? style) {
       if (style == null) return null;
 
@@ -1466,7 +1473,8 @@ class _ManagerHomeState extends State<ManagerHome> {
     ) async {
       if (kIsWeb ||
           user == null ||
-          AccessControl.isAdmin(user) ||
+          AccessControl.isAdmin(user) !=
+              const bool.fromEnvironment('SKOLARY_OWNER_OTA_ENABLED') ||
           (revisionMode ? revisionSync == null : nativeSync == null) ||
           (JStudiosAppVersion.signatureCloudEnabled &&
               (JStudiosAppVersion.signatureV3Enabled
@@ -1506,9 +1514,31 @@ class _ManagerHomeState extends State<ManagerHome> {
       );
     }
 
+    const ownerOta = bool.fromEnvironment('SKOLARY_OWNER_OTA_ENABLED');
+    final ownerUser = widget.user;
+    final isOwner = ownerUser != null && AccessControl.isAdmin(ownerUser);
     final workspace = OtaWorkspaceHost(
       key: ValueKey((widget.user?.tenantId, widget.user?.id)),
-      enabled: widget.user != null && !AccessControl.isAdmin(widget.user!),
+      enabled: widget.user != null && (ownerOta ? isOwner : !isOwner),
+      ownerTokenProvider: ownerOta && isOwner
+          ? () async {
+              if (!mounted ||
+                  !identical(widget.user, ownerUser) ||
+                  !AccessControl.isAdmin(ownerUser)) {
+                throw StateError('Owner workspace changed');
+              }
+              final auth = MicrosoftAuthService();
+              try {
+                final token = await auth.admissionAccessTokenFor(ownerUser);
+                if (!mounted || !identical(widget.user, ownerUser)) {
+                  throw StateError('Owner workspace changed');
+                }
+                return token;
+              } finally {
+                auth.dispose();
+              }
+            }
+          : null,
       language: widget.settings.effectiveLanguage,
       safeToNotify: () =>
           mounted &&
@@ -1519,6 +1549,7 @@ class _ManagerHomeState extends State<ManagerHome> {
           !(_revisionCenter?.busy ?? false) &&
           !(signatureSync?.busy ?? false) &&
           ModalRoute.of(context)?.isCurrent == true,
+      onOpenUpdates: () => navigateTo(5),
       prepareWorkspace: prepareUpdate,
       child: navigation,
     );
@@ -2001,7 +2032,12 @@ class SettingsPanel extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     // Keep all pre-existing controls, persistence and translated labels.
+    final hasUpdates = OtaUpdatePanel.isAvailable(context);
     final parts = <Widget>[
+      if (hasUpdates) ...[
+        OtaUpdatePanel(language: settings.effectiveLanguage),
+        const SizedBox(height: 16),
+      ],
       _section(context, texts('profile'), [
         ListTile(
           contentPadding: EdgeInsets.zero,
@@ -2526,7 +2562,6 @@ class SettingsPanel extends StatelessWidget {
         ),
         const SizedBox(height: 20),
         JStudiosV046FoldStatus(language: settings.effectiveLanguage),
-        OtaUpdatePanel(language: settings.effectiveLanguage),
         const Divider(height: 28),
         Center(
           child: Column(
@@ -2556,6 +2591,7 @@ class SettingsPanel extends StatelessWidget {
     return JStudiosV042SettingsLayout(
       sections: <Widget>[for (var i = 0; i < parts.length; i += 2) parts[i]],
       labels: <String>[
+        if (hasUpdates) 'Updates',
         texts('profile'),
         texts('appearance'),
         texts('dashboard'),
@@ -2565,7 +2601,8 @@ class SettingsPanel extends StatelessWidget {
         texts('privacy'),
         texts('about'),
       ],
-      icons: const <IconData>[
+      icons: <IconData>[
+        if (hasUpdates) Icons.system_update_alt,
         Icons.person_outline_rounded,
         Icons.palette_outlined,
         Icons.dashboard_customize_outlined,

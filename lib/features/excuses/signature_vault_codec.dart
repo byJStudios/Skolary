@@ -40,9 +40,13 @@ class SignatureVaultSnapshot {
     return SignatureVaultSnapshot._(scope, Map.unmodifiable(result));
   }
 
+  /// Only the two supported exact raster formats; do not broaden decoder
+  /// memory bounds. Existing 680x200 signatures are never rewritten.
+  static bool supportedDimensions(int width, int height) =>
+      (width == 680 && height == 200) || (width == 2040 && height == 600);
+
   /// Bound dimensions before passing imported bytes to a raster decoder.
-  /// Existing templates are produced as 680x200 PNG. The receiver separately
-  /// verifies actual decode before any storage write.
+  /// The receiver separately verifies actual decode before any storage write.
   static void validatePng(Uint8List bytes) {
     const magic = [137, 80, 78, 71, 13, 10, 26, 10];
     if (bytes.length < 45 ||
@@ -56,8 +60,7 @@ class SignatureVaultSnapshot {
     final view = ByteData.sublistView(bytes);
     if (view.getUint32(8) != 13 ||
         ascii.decode(bytes.sublist(12, 16), allowInvalid: true) != 'IHDR' ||
-        view.getUint32(16) != 680 ||
-        view.getUint32(20) != 200) {
+        !supportedDimensions(view.getUint32(16), view.getUint32(20))) {
       throw const FormatException('Invalid signature dimensions');
     }
   }

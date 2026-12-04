@@ -23,7 +23,7 @@ function Get-SkolaryCandidateConfig {
  }
  # Current engineering candidate is local-only. Historical releases
  # remain frozen in their source commits. No hosted approval by inference.
- if($package -cne '0.9.0+63' -or $short -cne 'Beta'){throw 'Unknown local candidate policy'}
+ if($package -cne '0.9.0+64' -or $short -cne 'Beta'){throw 'Unknown local candidate policy'}
  $bundle=Join-Path $Root 'assets/legal/release_bundle.json'
  $pinFile=Join-Path $Root 'scripts/skolary-legal-bundle.sha256'
  if(Test-Path -LiteralPath $pinFile){
@@ -87,7 +87,8 @@ function Get-SkolaryCandidateConfig {
  $defines+="--dart-define=SKOLARY_SIGNATURE_CLOUD_ENABLED=$signatureFlag"
  $v3Flag=if($EnableVerifiedSignatureV3Preview){'true'}else{'false'}
  $defines+=@("--dart-define=SKOLARY_SIGNATURE_V3_ENABLED=$v3Flag","--dart-define=SKOLARY_SIGNATURE_V3_GRAPH_CAS_VERIFIED=$v3Flag")
- if($EnableAndroidInstallHandoff -and (!$EnableOta -or !$TesterCandidate -or $WebCandidate)){
+ $ownerOta=$EnableOta -and $OtaChannel -ceq 'owner'
+ if($EnableAndroidInstallHandoff -and (!$EnableOta -or (!$TesterCandidate -and !$ownerOta) -or $WebCandidate)){
   throw 'Android install handoff requires explicit native tester OTA'
  }
  $handoffFlag=if($EnableAndroidInstallHandoff){'true'}else{'false'}
@@ -99,17 +100,18 @@ function Get-SkolaryCandidateConfig {
  $defines+="--dart-define=SKOLARY_OTA_WINDOWS_INSTALL_HANDOFF=$windowsHandoffFlag"
  $ota=$null
  if($EnableOta){
-  if(!$TesterCandidate -or $WebCandidate -or !$central -or !$legal -or !$EnableDirectoryAdmission){
+  if(($ownerOta -and ($TesterCandidate -or $EnableWindowsInstallHandoff -or !$EnableAndroidInstallHandoff)) -or
+      (!$ownerOta -and !$TesterCandidate) -or $WebCandidate -or !$central -or !$legal -or !$EnableDirectoryAdmission){
    throw 'Native OTA requires an explicitly configured regular-user directory-admission candidate'
   }
-  if($OtaChannel -cnotin @('pilot','stable')){throw 'Explicit OTA channel required'}
+  if($OtaChannel -cnotin @('pilot','stable','owner')){throw 'Explicit OTA channel required'}
   $otaFile=Join-Path $Root 'scripts/skolary-ota-trust.json'
   if(!(Test-Path -LiteralPath $otaFile -PathType Leaf)){throw 'Release trust configuration missing'}
   if((Get-Item -LiteralPath $otaFile).Length -gt 8192){throw 'Oversized OTA trust configuration'}
   $trust=Get-Content -LiteralPath $otaFile -Raw|ConvertFrom-Json
   if(@($trust.PSObject.Properties.Name).Count -ne 2 -or $trust.schema -ne 1 -or !$trust.channels){throw 'Invalid release trust schema'}
   $channelNames=@($trust.channels.PSObject.Properties.Name)
-  if($channelNames.Count -lt 1 -or $channelNames.Count -gt 2 -or @($channelNames|Where-Object {$_ -cnotin @('pilot','stable')}).Count -or $OtaChannel -cnotin $channelNames){throw 'Invalid release channel configuration'}
+  if($channelNames.Count -lt 1 -or $channelNames.Count -gt 2 -or @($channelNames|Where-Object {$_ -cnotin @('pilot','stable')}).Count -or (!$ownerOta -and $OtaChannel -cnotin $channelNames)){throw 'Invalid release channel configuration'}
   $releaseKeys=[Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
   $null=$releaseKeys.Add($ownerPin)
   $null=$releaseKeys.Add($authority.publicKey)
@@ -131,18 +133,31 @@ function Get-SkolaryCandidateConfig {
     throw 'Invalid Windows Authenticode publisher pin'
    }
   }
-  $selected=$trust.channels.PSObject.Properties[$OtaChannel].Value
+  if($ownerOta){
+   $privateTrust=Join-Path $Root 'config/skolary-ota-owner-trust.json'
+   if(!(Test-Path -LiteralPath $privateTrust -PathType Leaf) -or (Get-Item -LiteralPath $privateTrust).Length -gt 4096){throw 'Separate private owner OTA trust configuration required'}
+   $selected=Get-Content -LiteralPath $privateTrust -Raw|ConvertFrom-Json
+   if(@($selected.PSObject.Properties.Name).Count -ne 3 -or $selected.schema -ne 1 -or
+      $selected.keyId -isnot [string] -or $selected.keyId -cnotmatch '^owner-[a-z0-9-]{1,25}$' -or
+      $selected.publicKey -isnot [string] -or $selected.publicKey -cnotmatch $pinPattern -or
+      $selected.publicKey -ceq ('A'*43) -or !$releaseKeys.Add($selected.publicKey)){
+      throw 'Invalid or reused owner release signing pin'
+   }
+  }else{$selected=$trust.channels.PSObject.Properties[$OtaChannel].Value}
   $publisher=if($selected.PSObject.Properties['windowsPublisherSha256']){$selected.windowsPublisherSha256}else{$null}
-  $ota=[ordered]@{channel=$OtaChannel;keyId=$selected.keyId;publicKey=$selected.publicKey;repository='byJStudios/Skolary';windowsPublisherSha256=$publisher}
+  $ota=[ordered]@{channel=$OtaChannel;keyId=$selected.keyId;publicKey=$selected.publicKey;repository=if($ownerOta){$null}else{'byJStudios/Skolary'};windowsPublisherSha256=$publisher}
   if($EnableWindowsInstallHandoff -and !$publisher){throw 'Windows handoff requires a pinned publisher'}
   if($publisher){$defines+="--dart-define=SKOLARY_OTA_WINDOWS_SIGNER_SHA256=$publisher"}
-  $defines+=@('--dart-define=SKOLARY_OTA_ENABLED=true','--dart-define=SKOLARY_OTA_GITHUB_RELEASES=true',
-     '--dart-define=SKOLARY_OTA_ARTIFACT_ORIGIN=https://github.com','--dart-define=SKOLARY_OTA_WEB_ORIGIN=https://skolary-jstudios.pages.dev',
+  $ownerFlag=if($ownerOta){'true'}else{'false'}
+  $githubFlag=if($ownerOta){'false'}else{'true'}
+  $origin=if($ownerOta){([uri]$authority.endpoint).GetLeftPart([UriPartial]::Authority)}else{'https://github.com'}
+  $defines+=@('--dart-define=SKOLARY_OTA_ENABLED=true',"--dart-define=SKOLARY_OWNER_OTA_ENABLED=$ownerFlag","--dart-define=SKOLARY_OTA_GITHUB_RELEASES=$githubFlag",
+     "--dart-define=SKOLARY_OTA_ARTIFACT_ORIGIN=$origin",'--dart-define=SKOLARY_OTA_WEB_ORIGIN=https://skolary-jstudios.pages.dev',
      "--dart-define=SKOLARY_OTA_CHANNEL=$OtaChannel","--dart-define=SKOLARY_OTA_KEY_ID=$($selected.keyId)",
      "--dart-define=SKOLARY_OTA_PUBLIC_KEY=$($selected.publicKey)")
  }else{
   if($OtaChannel){throw 'OTA channel without explicit enablement'}
-  $defines+=@('--dart-define=SKOLARY_OTA_ENABLED=false','--dart-define=SKOLARY_OTA_GITHUB_RELEASES=false')
+  $defines+=@('--dart-define=SKOLARY_OTA_ENABLED=false','--dart-define=SKOLARY_OWNER_OTA_ENABLED=false','--dart-define=SKOLARY_OTA_GITHUB_RELEASES=false')
  }
  [pscustomobject]@{
   name=$name;build=$build;candidate=$candidate;compactCandidate=$short;packageVersion=$package

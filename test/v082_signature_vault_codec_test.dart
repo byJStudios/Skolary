@@ -7,9 +7,9 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:schul_manager_2/features/excuses/signature_vault_codec.dart';
 import 'package:schul_manager_2/features/excuses/signatures.dart';
 
-Future<Uint8List> fixturePng(double y) async {
+Future<Uint8List> fixturePng(double y, {int scale = 1}) async {
   final recorder = ui.PictureRecorder();
-  ui.Canvas(recorder).drawLine(
+  (ui.Canvas(recorder)..scale(scale.toDouble())).drawLine(
     ui.Offset(30, y),
     ui.Offset(640, y + 5),
     ui.Paint()
@@ -18,7 +18,7 @@ Future<Uint8List> fixturePng(double y) async {
   );
   final picture = recorder.endRecording();
   try {
-    final image = await picture.toImage(680, 200);
+    final image = await picture.toImage(680 * scale, 200 * scale);
     try {
       return (await image.toByteData(format: ui.ImageByteFormat.png))!.buffer
           .asUint8List();

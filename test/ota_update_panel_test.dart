@@ -123,6 +123,9 @@ void main() {
       expect(find.text('v0.9.0 · b60'), findsOneWidget);
       expect(controller.checks, 1);
       expect(controller.downloads, 0);
+      expect(find.byKey(const ValueKey('ota-update-card')), findsOneWidget);
+      expect(find.byKey(const ValueKey('ota-release-notes')), findsOneWidget);
+      await tester.ensureVisible(find.byKey(const ValueKey('ota-download')));
       await tester.tap(find.byKey(const ValueKey('ota-download')));
       await tester.pump();
       expect(find.byType(LinearProgressIndicator), findsOneWidget);

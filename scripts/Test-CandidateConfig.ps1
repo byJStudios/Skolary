@@ -15,7 +15,7 @@ try{
  Copy-Item "$repo/lib/core/app_version.dart" "$root/lib/core/app_version.dart"
  Copy-Item "$repo/pubspec.yaml" "$root/pubspec.yaml"
  $c=Get-SkolaryCandidateConfig -Root $root
- Assert ($c.packageVersion -ceq '0.9.0+63' -and $c.compactCandidate -ceq 'Beta') 'metadata matches Public Beta'
+ Assert ($c.packageVersion -ceq '0.9.0+64' -and $c.compactCandidate -ceq 'Beta') 'metadata matches Public Beta'
  Assert ($c.localOnly -and $c.oobe -and !$c.legalGate -and $null -eq $c.legalPin) 'local UI only without approved bundle'
  Assert ($c.dartDefines -contains '--dart-define=SKOLARY_OOBE_ENABLED=true' -and $c.dartDefines -contains '--dart-define=SKOLARY_DEVELOPER_BADGE=true' -and $c.dartDefines -contains '--dart-define=SKOLARY_LEGAL_GATE_REQUIRED=false') 'explicit flags'
  $tester=Get-SkolaryCandidateConfig -Root $root -TesterCandidate
@@ -40,7 +40,7 @@ try{
  $c=Get-SkolaryCandidateConfig -Root $root -ApprovedLegalBundleSha256 $pin
  Assert ($c.localOnly -and $c.legalGate -and $c.legalPin -ceq $pin) 'matching explicit pin enables only local legal candidate'
  Assert ($c.dartDefines -contains '--dart-define=SKOLARY_LEGAL_GATE_REQUIRED=true' -and $c.dartDefines -contains "--dart-define=SKOLARY_LEGAL_BUNDLE_SHA256=$pin") 'exact legal flags'
- $yaml=[IO.File]::ReadAllText("$root/pubspec.yaml").Replace('version: 0.9.0+63','version: 0.9.0+64')
+ $yaml=[IO.File]::ReadAllText("$root/pubspec.yaml").Replace('version: 0.9.0+64','version: 0.9.0+65')
  [IO.File]::WriteAllText("$root/pubspec.yaml",$yaml,$utf8)
  Reject {Get-SkolaryCandidateConfig -Root $root -ApprovedLegalBundleSha256 $pin} 'inconsistent pubspec rejected'
  # The real release policy is now pinned; both Android variants must use it.
@@ -131,5 +131,22 @@ try{
  Reject {Get-SkolaryCandidateConfig @parameters -EnableWindowsInstallHandoff} 'Windows owner handoff rejected'
  Reject {Get-SkolaryCandidateConfig @parameters -TesterCandidate -WebCandidate -EnableWindowsInstallHandoff} 'Windows web handoff rejected'
  Reject {Get-SkolaryCandidateConfig @parameters -TesterCandidate -EnableAndroidInstallHandoff -EnableWindowsInstallHandoff} 'mixed native handoff rejected'
+ $parameters.OtaChannel='owner'
+ Reject {Get-SkolaryCandidateConfig @parameters -EnableAndroidInstallHandoff} 'owner trust required'
+ New-Item -ItemType Directory -Path "$root/config" -Force|Out-Null
+ $ownerTrust=@{schema=1;keyId='owner-fixture';publicKey=[Convert]::ToBase64String([byte[]](1..32)).TrimEnd('=').Replace('+','-').Replace('/','_')}
+ function Save-OwnerTrust{[IO.File]::WriteAllText("$root/config/skolary-ota-owner-trust.json",($ownerTrust|ConvertTo-Json -Compress),$utf8)}
+ Save-OwnerTrust
+ $owner=Get-SkolaryCandidateConfig @parameters -EnableAndroidInstallHandoff
+ Assert ($owner.adminEnabled -and $owner.otaEnabled -and $owner.androidInstallHandoff -and $owner.otaTrust.channel -ceq 'owner' -and !$owner.otaTrust.repository) 'isolated owner Android OTA'
+ Assert ($owner.dartDefines -contains '--dart-define=SKOLARY_OWNER_OTA_ENABLED=true' -and $owner.dartDefines -contains '--dart-define=SKOLARY_OTA_GITHUB_RELEASES=false') 'owner authenticated transport'
+ Reject {Get-SkolaryCandidateConfig @parameters -TesterCandidate -EnableAndroidInstallHandoff} 'owner OTA unavailable in tester'
+ Reject {Get-SkolaryCandidateConfig @parameters -WebCandidate -EnableAndroidInstallHandoff} 'owner OTA unavailable in web'
+ Reject {Get-SkolaryCandidateConfig @parameters} 'owner OTA requires explicit Android handoff'
+ Reject {Get-SkolaryCandidateConfig @parameters -EnableWindowsInstallHandoff} 'owner OTA unavailable on Windows'
+ $ownerTrust.publicKey=$fixtureTrust.channels.pilot.publicKey;Save-OwnerTrust
+ Reject {Get-SkolaryCandidateConfig @parameters -EnableAndroidInstallHandoff} 'owner must not reuse public release key'
+ $ownerTrust.publicKey=$authority.publicKey;Save-OwnerTrust
+ Reject {Get-SkolaryCandidateConfig @parameters -EnableAndroidInstallHandoff} 'owner must not reuse authority key'
  Write-Host "CANDIDATE_CONFIG_FIXTURE_OK | Checks=$script:count | no production legal approval"
 }finally{Remove-Item -LiteralPath $root -Recurse -Force}

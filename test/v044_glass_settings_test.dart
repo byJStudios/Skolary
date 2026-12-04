@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:shared_preferences_platform_interface/in_memory_shared_preferences_async.dart';
 import 'package:shared_preferences_platform_interface/shared_preferences_async_platform_interface.dart';
 
@@ -122,4 +123,39 @@ void main() {
     await tester.pumpAndSettle();
     expect(settings.glassEnabled, true);
   });
+  test(
+    'legal appearance reads only saved profile cosmetics without writing',
+    () async {
+      final original = AppSettingsController(
+        storageScope: 'legal-appearance-A',
+      );
+      final reopened = AppSettingsController(
+        storageScope: 'legal-appearance-A',
+      );
+      final other = AppSettingsController(storageScope: 'legal-appearance-B');
+      addTearDown(original.dispose);
+      addTearDown(reopened.dispose);
+      addTearDown(other.dispose);
+      await original.setTheme(AppThemeMode.oled);
+      await original.setOledGlassColor(const Color(0xff17171c));
+      await original.setOledAccentColor(const Color(0xffaab8ff));
+      await original.setExcuseIdentity({'test': 'not cosmetic'});
+      await original.setGlassBlur(22);
+      final prefs = SharedPreferencesAsync();
+      final before = await prefs.getAll();
+      expect(await reopened.readLegalAppearance(), isTrue);
+      expect(reopened.themeMode, AppThemeMode.oled);
+      expect(reopened.oledGlassColor, const Color(0xff17171c));
+      expect(reopened.oledAccentColor, const Color(0xffaab8ff));
+      expect(reopened.glassBlur, 22);
+      expect(reopened.excuseIdentity, isEmpty);
+      expect(await other.readLegalAppearance(), isFalse);
+      expect(await prefs.getAll(), before);
+      await original.setTheme(AppThemeMode.light);
+      await original.setAccent(3);
+      expect(await reopened.readLegalAppearance(), isTrue);
+      expect(reopened.themeMode, AppThemeMode.light);
+      expect(reopened.accentIndex, 3);
+    },
+  );
 }

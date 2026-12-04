@@ -265,6 +265,58 @@ class AppSettingsController extends ChangeNotifier {
     }
   });
 
+  /// Read only this admitted account's cosmetic preferences for legal
+  /// re-consent. Do not initialize the workspace, read identity/school data,
+  /// migrate settings, write preferences or notify normal app listeners.
+  Future<bool> readLegalAppearance() async {
+    final theme = await _prefs.getString(_key('theme'));
+    final accent = await _prefs.getInt(_key('accent'));
+    final savedGlass = await _prefs.getInt(_key('oledGlassArgb'));
+    final savedAccent = await _prefs.getInt(_key('oledAccentArgb'));
+    final savedPreset = await _prefs.getInt(_key('oledPresetIndex'));
+    final choice = OobeChoice.decode(await _prefs.getString(_key('oobeV1')));
+    if (theme == null &&
+        accent == null &&
+        savedGlass == null &&
+        savedAccent == null &&
+        savedPreset == null &&
+        choice == null) {
+      return false;
+    }
+    themeMode = AppThemeMode.values.firstWhere(
+      (value) => value.name == theme,
+      orElse: () => AppThemeMode.oled,
+    );
+    accentIndex = (accent ?? 0).clamp(0, accentColors.length - 1).toInt();
+    final initial = choice?.preset ?? 0;
+    final pair = JStudiosV075ColorPair.presets[initial];
+    int opaque(int? value, Color fallback) =>
+        value == null || value < 0 || value > 0xffffffff
+        ? fallback.toARGB32()
+        : value | 0xff000000;
+    _oledGlassArgb = opaque(savedGlass, pair.glass);
+    _oledAccentArgb = opaque(savedAccent, pair.accent);
+    oledPresetIndex =
+        savedPreset ??
+        (savedGlass == null && savedAccent == null ? initial : -1);
+    if (oledPresetIndex < -1 ||
+        oledPresetIndex >= JStudiosV075ColorPair.presets.length) {
+      oledPresetIndex = -1;
+    }
+    final font = await _prefs.getString(_key('fontChoice'));
+    fontChoice = AppFontChoice.values.firstWhere(
+      (value) => value.name == font,
+      orElse: () => AppFontChoice.system,
+    );
+    boldText = await _prefs.getBool(_key('boldText')) ?? false;
+    compactMode = await _prefs.getBool(_key('compact')) ?? true;
+    glassEnabled = await _prefs.getBool(_key('glassEnabled')) ?? true;
+    glassBlur = (await _prefs.getDouble(_key('glassBlur')) ?? 10.0)
+        .clamp(0.0, 30.0)
+        .toDouble();
+    return true;
+  }
+
   Future<void> load() => _updateActivity.run(() async {
     privateWebReceiveEnabled = await _prefs.getBool(
       _key('privateWebReceiveEnabled'),

@@ -68,6 +68,36 @@ void main() {
     },
   );
 
+  test(
+    'mixed legacy and HD templates preserve exact bytes through sync',
+    () async {
+      final hd = await fixturePng(90, scale: 3);
+      await store.register(a);
+      await store.register(hd);
+      final before = await store.snapshot();
+      expect(before.bytes('Unterschrift 1'), a);
+      expect(before.bytes('Unterschrift 2'), hd);
+      final cloud = MemoryCloud();
+      final engine = SignatureV3Sync(
+        store: store,
+        transport: cloud,
+        active: () => true,
+      );
+      await engine.synchronize();
+      final readback = await store.snapshot();
+      expect(readback.fingerprint, before.fingerprint);
+      expect(readback.bytes('Unterschrift 1'), a);
+      expect(readback.bytes('Unterschrift 2'), hd);
+      final unsupported = Uint8List.fromList(hd);
+      ByteData.sublistView(unsupported).setUint32(16, 9999);
+      await expectLater(
+        store.save('invalid', unsupported),
+        throwsFormatException,
+      );
+      expect((await store.snapshot()).fingerprint, before.fingerprint);
+    },
+  );
+
   test('stale or inactive commit cannot overwrite a local edit', () async {
     await store.register(a);
     final before = await store.read();

@@ -42,24 +42,24 @@ Future<void> main(List<String> args) async {
     return;
   }
   try {
-    final config = object(
-      jsonDecode(await readSmall(File(args[1]), 128 * 1024)),
-      {
-        'channel',
-        'keyId',
-        'publicKey',
-        'version',
-        'build',
-        'sequence',
-        'minimumClientBuild',
-        'sourceCommit',
-        'publishedAt',
-        'notes',
-        'webStaticVersion',
-        'artifacts',
-        'previousManifest',
-      },
-    );
+    final decoded = jsonDecode(await readSmall(File(args[1]), 128 * 1024));
+    final owner = decoded is Map && decoded['channel'] == 'owner';
+    final config = object(decoded, {
+      'channel',
+      'keyId',
+      'publicKey',
+      'version',
+      'build',
+      'sequence',
+      'minimumClientBuild',
+      'sourceCommit',
+      'publishedAt',
+      'notes',
+      'webStaticVersion',
+      'artifacts',
+      'previousManifest',
+      if (owner) 'ownerOrigin',
+    });
     final pin = config['publicKey'] as String;
     if (!RegExp(r'^[A-Za-z0-9_-]{43}$').hasMatch(pin)) {
       throw const FormatException('Invalid public key');
@@ -70,10 +70,12 @@ Future<void> main(List<String> args) async {
     }
     final trust = OtaTrust(
       channel: OtaChannel.values.byName(config['channel'] as String),
-      artifactOrigin: 'https://github.com',
+      artifactOrigin: owner
+          ? config['ownerOrigin'] as String
+          : 'https://github.com',
       webOrigin: 'https://skolary-jstudios.pages.dev',
       keys: {config['keyId'] as String: key},
-      githubReleases: true,
+      githubReleases: !owner,
     );
     final input = <ReleaseInput>[];
     for (final item in config['artifacts'] as List) {
