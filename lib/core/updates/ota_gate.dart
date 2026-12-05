@@ -13,6 +13,24 @@ abstract interface class OtaWatermarkStore {
   Future<bool> compareAndSet(OtaChannel channel, String? expected, String next);
 }
 
+/// Cache only the signed envelope, never a trusted boolean or download token.
+/// Implementations must not replace a newer high-water mark with cached data.
+abstract interface class OtaDailyCatalogStore {
+  Future<String?> readDailyCatalog(OtaChannel channel, String day);
+  Future<void> rememberDailyCatalog(
+    OtaWatermark mark,
+    String day,
+    String envelope,
+  );
+}
+
+String otaLocalDay(DateTime time) {
+  final local = time.toLocal();
+  return '${local.year.toString().padLeft(4, '0')}-'
+      '${local.month.toString().padLeft(2, '0')}-'
+      '${local.day.toString().padLeft(2, '0')}';
+}
+
 String encodeOtaWatermark(OtaWatermark value) {
   if (value.sequence < 1 ||
       value.sequence > 2147483647 ||

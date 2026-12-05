@@ -9,11 +9,13 @@ import 'ota_manifest.dart';
 
 /// Separate database: no school, identity, signature or legal data. The
 /// platform must explicitly supply the app-private database location/factory.
-class OtaSqliteWatermarkStore implements OtaWatermarkStore {
+class OtaSqliteWatermarkStore
+    implements OtaWatermarkStore, OtaDailyCatalogStore {
   OtaSqliteWatermarkStore._(this._db);
   final sqlite.Database _db;
   static const filename = 'skolary_ota_watermark_v1.sqlite';
   static const _table = 'ota_watermarks';
+  static const _dailyTable = 'ota_daily_catalogs';
 
   static Future<OtaSqliteWatermarkStore> open({
     required sqlite.DatabaseFactory factory,
@@ -30,6 +32,12 @@ class OtaSqliteWatermarkStore implements OtaWatermarkStore {
         onCreate: (db, _) async {
           await db.execute(
             'CREATE TABLE $_table (channel TEXT PRIMARY KEY NOT NULL, value TEXT NOT NULL)',
+          );
+        },
+        onOpen: (db) async {
+          // Additive and backward-compatible with b64/b65's version 1 database.
+          await db.execute(
+            'CREATE TABLE IF NOT EXISTS $_dailyTable (channel TEXT PRIMARY KEY NOT NULL, day TEXT NOT NULL, envelope TEXT NOT NULL)',
           );
         },
       ),
@@ -84,6 +92,38 @@ class OtaSqliteWatermarkStore implements OtaWatermarkStore {
       }
       await txn.insert(_table, {'channel': channel.name, 'value': next});
       return true;
+    });
+  }
+
+  @override
+  Future<String?> readDailyCatalog(OtaChannel channel, String day) async {
+    final rows = await _db.query(
+      _dailyTable,
+      columns: ['envelope'],
+      where: 'channel = ? AND day = ?',
+      whereArgs: [channel.name, day],
+    );
+    return rows.isEmpty ? null : rows.single['envelope'] as String;
+  }
+
+  @override
+  Future<void> rememberDailyCatalog(
+    OtaWatermark mark,
+    String day,
+    String envelope,
+  ) async {
+    if (!RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(day) ||
+        envelope.isEmpty ||
+        envelope.length > 128 * 1024) {
+      throw const FormatException('Invalid daily update cache');
+    }
+    await _db.transaction((txn) async {
+      if (await _read(txn, mark.channel) != encodeOtaWatermark(mark)) return;
+      await txn.insert(_dailyTable, {
+        'channel': mark.channel.name,
+        'day': day,
+        'envelope': envelope,
+      }, conflictAlgorithm: sqlite.ConflictAlgorithm.replace);
     });
   }
 

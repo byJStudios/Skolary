@@ -29,48 +29,48 @@ void main() {
     );
   });
 
-  test(
-    'startup, six-hour throttle, foreground-only polling and explicit download',
-    () async {
-      final controller = FakeController(manifest);
-      final session = FakeSession(controller);
-      var now = fixture.now;
-      var opens = 0;
-      final c = OtaWorkspaceCoordinator(
-        openSession: () async {
-          opens++;
-          return session;
-        },
-        safeToNotify: () => true,
-        clock: () => now,
-      );
-      addTearDown(c.close);
-      c.start(foreground: false);
-      await c.checkAutomatically();
-      expect(opens, 0);
-      c.setForeground(true);
-      await c.check();
-      expect(opens, 1);
-      expect(controller.checks, 1);
-      expect(controller.downloads, 0);
-      await c.checkAutomatically();
-      expect(controller.checks, 1);
-      now = now.add(const Duration(hours: 6));
-      c.setForeground(false);
-      await c.checkAutomatically();
-      expect(controller.checks, 1);
-      c.setForeground(true);
-      await c.check();
-      expect(controller.checks, 2);
-      expect(opens, 1);
-      expect(controller.downloads, 0);
-    },
-  );
+  test('startup, calendar-day throttle, foreground-only polling and explicit download', () async {
+    final controller = FakeController(manifest);
+    final session = FakeSession(controller);
+    var now = DateTime(2026, 12, 5, 10);
+    var opens = 0;
+    final c = OtaWorkspaceCoordinator(
+      openSession: () async {
+        opens++;
+        return session;
+      },
+      safeToNotify: () => true,
+      clock: () => now,
+    );
+    addTearDown(c.close);
+    c.start(foreground: false);
+    await c.checkAutomatically();
+    expect(opens, 0);
+    c.setForeground(true);
+    await c.check();
+    expect(opens, 1);
+    expect(controller.checks, 1);
+    expect(controller.downloads, 0);
+    await c.checkAutomatically();
+    expect(controller.checks, 1);
+    now = now.add(const Duration(hours: 6));
+    await c.checkAutomatically();
+    expect(controller.checks, 1);
+    now = DateTime(2026, 12, 6, 0, 1);
+    c.setForeground(false);
+    await c.checkAutomatically();
+    expect(controller.checks, 1);
+    c.setForeground(true);
+    await c.check();
+    expect(controller.checks, 2);
+    expect(opens, 1);
+    expect(controller.downloads, 0);
+  });
 
   test('scheduled check never discards active or verified download', () async {
     final controller = FakeController(manifest);
     final session = FakeSession(controller);
-    var now = fixture.now;
+    var now = DateTime(2026, 12, 5, 10);
     final c = OtaWorkspaceCoordinator(
       openSession: () async => session,
       safeToNotify: () => true,
@@ -80,7 +80,7 @@ void main() {
     c.start(foreground: true);
     await c.check();
     final pending = controller.download();
-    now = now.add(const Duration(hours: 12));
+    now = DateTime(2026, 12, 6, 0, 1);
     await c.checkAutomatically();
     expect(controller.checks, 1);
     controller.finish();
@@ -427,4 +427,95 @@ void main() {
     await tester.pumpAndSettle();
     expect(session.closed, isTrue);
   });
+  test(
+    'same-day app restart restores offer and announces without network check',
+    () async {
+      final store = _CachedOfferFixture(manifest);
+      final now = DateTime(2026, 12, 5, 10);
+      final first = OtaWorkspaceCoordinator(
+        openSession: () async => FakeSession(store.newController()),
+        safeToNotify: () => true,
+        clock: () => now,
+      );
+      first.start(foreground: true);
+      await first.checkAutomatically();
+      expect(first.takeAnnouncement(), manifest.build);
+      expect(first.takeAnnouncement(), isNull);
+      expect(store.network, 1);
+      await first.close();
+      final second = OtaWorkspaceCoordinator(
+        openSession: () async => FakeSession(store.newController()),
+        safeToNotify: () => true,
+        clock: () => now,
+      );
+      addTearDown(second.close);
+      second.start(foreground: true);
+      await second.checkAutomatically();
+      expect(store.network, 1);
+      expect(second.takeAnnouncement(), manifest.build);
+      expect(second.takeAnnouncement(), isNull);
+      await second.checkAutomatically();
+      expect(store.network, 1);
+      await second.check();
+      expect(store.network, 2);
+      expect(second.takeAnnouncement(), isNull);
+    },
+  );
+
+  test(
+    'failed check retries after backoff, manual check is unrestricted',
+    () async {
+      final session = FakeSession(FakeController(manifest));
+      var now = DateTime(2026, 12, 5, 10);
+      var attempts = 0;
+      final c = OtaWorkspaceCoordinator(
+        openSession: () async {
+          if (++attempts < 2) throw StateError('offline');
+          return session;
+        },
+        safeToNotify: () => true,
+        clock: () => now,
+      );
+      addTearDown(c.close);
+      c.start(foreground: true);
+      await c.checkAutomatically();
+      expect(attempts, 1);
+      now = now.add(const Duration(minutes: 14));
+      await c.checkAutomatically();
+      expect(attempts, 1);
+      now = now.add(const Duration(minutes: 1));
+      await c.checkAutomatically();
+      expect(attempts, 2);
+      expect(session.controller.checks, 1);
+      await c.check();
+      expect(session.controller.checks, 2);
+    },
+  );
+}
+
+class _CachedOfferFixture {
+  _CachedOfferFixture(this.manifest);
+  final OtaManifest manifest;
+  bool cached = false;
+  int network = 0;
+  _CachedController newController() => _CachedController(this);
+}
+
+class _CachedController extends FakeController implements OtaDailyCheckModel {
+  _CachedController(this.store) : super(store.manifest);
+  final _CachedOfferFixture store;
+  @override
+  Future<void> check() async {
+    store.network++;
+    store.cached = true;
+    await super.check();
+  }
+
+  @override
+  Future<bool> restoreDailyCheck() async {
+    if (!store.cached) return false;
+    phase = OtaPhase.available;
+    notifyListeners();
+    return true;
+  }
 }

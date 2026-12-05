@@ -15,7 +15,7 @@ try{
  Copy-Item "$repo/lib/core/app_version.dart" "$root/lib/core/app_version.dart"
  Copy-Item "$repo/pubspec.yaml" "$root/pubspec.yaml"
  $c=Get-SkolaryCandidateConfig -Root $root
- Assert ($c.packageVersion -ceq '0.9.0+64' -and $c.compactCandidate -ceq 'Beta') 'metadata matches Public Beta'
+ Assert ($c.packageVersion -ceq '0.9.0+66' -and $c.compactCandidate -ceq 'Beta') 'metadata matches Public Beta'
  Assert ($c.localOnly -and $c.oobe -and !$c.legalGate -and $null -eq $c.legalPin) 'local UI only without approved bundle'
  Assert ($c.dartDefines -contains '--dart-define=SKOLARY_OOBE_ENABLED=true' -and $c.dartDefines -contains '--dart-define=SKOLARY_DEVELOPER_BADGE=true' -and $c.dartDefines -contains '--dart-define=SKOLARY_LEGAL_GATE_REQUIRED=false') 'explicit flags'
  $tester=Get-SkolaryCandidateConfig -Root $root -TesterCandidate
@@ -40,7 +40,7 @@ try{
  $c=Get-SkolaryCandidateConfig -Root $root -ApprovedLegalBundleSha256 $pin
  Assert ($c.localOnly -and $c.legalGate -and $c.legalPin -ceq $pin) 'matching explicit pin enables only local legal candidate'
  Assert ($c.dartDefines -contains '--dart-define=SKOLARY_LEGAL_GATE_REQUIRED=true' -and $c.dartDefines -contains "--dart-define=SKOLARY_LEGAL_BUNDLE_SHA256=$pin") 'exact legal flags'
- $yaml=[IO.File]::ReadAllText("$root/pubspec.yaml").Replace('version: 0.9.0+64','version: 0.9.0+65')
+ $yaml=[IO.File]::ReadAllText("$root/pubspec.yaml").Replace('version: 0.9.0+66','version: 0.9.0+67')
  [IO.File]::WriteAllText("$root/pubspec.yaml",$yaml,$utf8)
  Reject {Get-SkolaryCandidateConfig -Root $root -ApprovedLegalBundleSha256 $pin} 'inconsistent pubspec rejected'
  # The real release policy is now pinned; both Android variants must use it.

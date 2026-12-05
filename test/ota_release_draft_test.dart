@@ -212,4 +212,38 @@ void main() {
       throwsFormatException,
     );
   });
+  test(
+    'release authoring rejects mojibake before signing but keeps valid Unicode',
+    () async {
+      for (final broken in [
+        'Best\u00c3\u00a4tigung',
+        '\u00c3\u201enderungen',
+        'gegen\u00c3\u00bcber',
+        'Text \uFFFD',
+        'Text \u009d',
+        'dash \u00e2\u20ac\u201c',
+      ]) {
+        await expectLater(
+          prepare(notes: {'de': broken, 'en': 'Fixture'}),
+          throwsFormatException,
+        );
+      }
+      const expected = <String, String>{
+        'de': 'Best\u00e4tigung: \u00c4nderungen gegen\u00fcber, gr\u00f6\u00dfer, \u00df',
+        'en': 'Unicode \u2013 correct',
+        'lb': 'Iwwerpr\u00e9iwung',
+        'ru': '\u041e\u0431\u043d\u043e\u0432\u043b\u0435\u043d\u0438\u0435',
+        'pl': '\u017b\u00f3\u0142\u0107',
+        'tr': '\u0130yile\u015ftirme',
+        'uk': '\u041e\u043d\u043e\u0432\u043b\u0435\u043d\u043d\u044f',
+      };
+      final draft = await prepare(notes: expected);
+      final raw = await sign(draft);
+      expect(
+        (await OtaManifest.verify(raw, trust, fixture.now)).notes,
+        expected,
+      );
+      // Previously issued signed manifests are not modified or invalidated.
+    },
+  );
 }

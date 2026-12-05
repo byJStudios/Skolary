@@ -183,6 +183,7 @@ class OtaNativeSession implements OtaUpdatePanelSession {
             OtaGate(config.trust, store),
             clientFactory: clientFactory,
             ownerTokenProvider: ownerTokenProvider,
+            dailyCatalogStore: store,
           ),
           stagingRoot: staging,
           inspector: const OtaPlatformInspector(),

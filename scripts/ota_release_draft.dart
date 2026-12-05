@@ -12,6 +12,17 @@ class ReleaseInput {
   final File file;
 }
 
+// Authoring-only check: clients must still verify previously signed catalogs.
+// Detect the observed UTF-8-as-Windows-1252/Latin-1 sequences rather than
+// silently rewriting a signed message. Real non-ASCII text is supported.
+bool _hasBrokenEncoding(String text) =>
+    RegExp(r'[\u0080-\u009f\ufffd]').hasMatch(text) ||
+    RegExp(
+      r'[\u00c2\u00c3][\u00a0-\u00bf\u0152\u0153\u0160\u0161\u0178\u017d\u017e\u0192\u02c6\u02dc\u2013-\u201e\u2020-\u2022\u2026\u2030\u2039\u203a\u20ac\u2122]',
+    ).hasMatch(text) ||
+    RegExp(r'\u00e2[\u0080-\u00bf\u2013-\u201e\u2020-\u2022\u2026\u20ac]{2}')
+        .hasMatch(text);
+
 class ReleaseDraft {
   ReleaseDraft._(this.payload, this.keyId, this.trust, this.files);
   final String payload, keyId;
@@ -162,6 +173,7 @@ class ReleaseDraft {
                 'uk',
               }.contains(e.key) ||
               e.value.trim().isEmpty ||
+              _hasBrokenEncoding(e.value) ||
               utf8.encode(e.value).length > 4096 ||
               RegExp(r'[\x00-\x08\x0b-\x1f\x7f]').hasMatch(e.value),
         )) {

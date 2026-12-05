@@ -21,6 +21,7 @@ void main() {
   late String catalog;
   late String nextCatalog;
   late int network;
+  late DateTime now;
   late List<OtaNativeSession> sessions;
   setUpAll(() async {
     sqfliteFfiInit();
@@ -56,6 +57,7 @@ void main() {
     config = parse()!;
     catalog = nextCatalog;
     network = 0;
+    now = fixture.now;
     sessions = [];
   });
   tearDown(() async {
@@ -70,7 +72,7 @@ void main() {
       config,
       supportDirectory: root,
       databaseFactory: databaseFactoryFfi,
-      clock: () => fixture.now,
+      clock: () => now,
       clientFactory: () => Client((req) async {
         network++;
         if (req.url.path.endsWith('/manifest.json')) {
@@ -145,4 +147,56 @@ void main() {
     expect(await file.readAsString(), 'unrelated data');
     expect(network, 0);
   });
+  test(
+    'same day restart restores verified offer without any network request',
+    () async {
+      final first = await open();
+      await first.controller.check();
+      expect(network, 1);
+      expect(first.controller.phase, OtaPhase.available);
+      await first.close();
+      final second = await open();
+      expect(await second.controller.restoreDailyCheck(), isTrue);
+      expect(second.controller.phase, OtaPhase.available);
+      expect(
+        second.controller.manifest!.build,
+        int.parse(JStudiosAppVersion.build) + 1,
+      );
+      expect(network, 1);
+      // An explicit check remains available and always uses the network.
+      await second.controller.check();
+      expect(network, 2);
+      await second.close();
+      now = now.add(const Duration(days: 1));
+      final nextDay = await open();
+      expect(await nextDay.controller.restoreDailyCheck(), isFalse);
+      expect(network, 2);
+      await nextDay.controller.check();
+      expect(network, 3);
+    },
+  );
+
+  test(
+    'corrupt persisted envelope never authorizes or suppresses a real check',
+    () async {
+      final first = await open();
+      await first.controller.check();
+      final dbPath =
+          '${root.path}/skolary_updates_v1/skolary_ota_watermark_v1.sqlite';
+      await first.close();
+      final db = await databaseFactoryFfi.openDatabase(dbPath);
+      try {
+        await db.update('ota_daily_catalogs', {'envelope': '{}'});
+      } finally {
+        await db.close();
+      }
+      final second = await open();
+      expect(await second.controller.restoreDailyCheck(), isFalse);
+      expect(second.controller.phase, OtaPhase.idle);
+      expect(network, 1);
+      await second.controller.check();
+      expect(second.controller.phase, OtaPhase.available);
+      expect(network, 2);
+    },
+  );
 }

@@ -17,7 +17,8 @@ export 'ota_panel_model.dart';
 
 /// Owns a single native update operation. No automatic download, installer
 /// invocation, or modification of the running application.
-class OtaNativeController extends ChangeNotifier implements OtaInstallModel {
+class OtaNativeController extends ChangeNotifier
+    implements OtaInstallModel, OtaDailyCheckModel {
   OtaNativeController({
     required this.transport,
     required this.stagingRoot,
@@ -136,6 +137,29 @@ class OtaNativeController extends ChangeNotifier implements OtaInstallModel {
       _emit(OtaPhase.idle);
       return;
     }
+    _acceptDecision(decision);
+  });
+
+  @override
+  Future<bool> restoreDailyCheck() async {
+    if (_closed || busy || _phase != OtaPhase.idle) return false;
+    var restored = false;
+    await _run(() async {
+      final decision = await transport.restoreDaily(
+        now: _clock(),
+        platform: platform,
+        architecture: architecture,
+        installedBuild: installedBuild,
+        installedVersion: installedVersion,
+      );
+      if (_cancelled || _closed || decision == null) return;
+      _acceptDecision(decision);
+      restored = true;
+    });
+    return restored;
+  }
+
+  void _acceptDecision(OtaDecision decision) {
     _offer = decision;
     _emit(switch (decision.status) {
       OtaStatus.current => OtaPhase.current,
@@ -144,7 +168,7 @@ class OtaNativeController extends ChangeNotifier implements OtaInstallModel {
       OtaStatus.unavailable => OtaPhase.unavailable,
       OtaStatus.rejected => OtaPhase.rejected,
     });
-  });
+  }
 
   @override
   Future<void> download() {

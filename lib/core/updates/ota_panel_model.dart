@@ -31,6 +31,10 @@ abstract interface class OtaUpdatePanelModel implements Listenable {
   void cancel();
 }
 
+abstract interface class OtaDailyCheckModel implements OtaUpdatePanelModel {
+  Future<bool> restoreDailyCheck();
+}
+
 abstract interface class OtaStagedInspectionModel
     implements OtaUpdatePanelModel {
   Future<bool> verifyStagedForInstallation();

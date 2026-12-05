@@ -5,27 +5,33 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 
+import 'ota_gate.dart';
 import 'ota_panel_model.dart';
 
-/// One foreground update session per workspace. Automatic operations only
-/// check signed metadata. Downloads remain explicit UI actions.
+/// One foreground update session per workspace. Successful checks are
+/// calendar-day based. The controller restores a verified same-day offer
+/// across restarts without a network request. Dismissal is session-only.
 class OtaWorkspaceCoordinator extends ChangeNotifier {
   OtaWorkspaceCoordinator({
     required this.openSession,
     required this.safeToNotify,
-    this.interval = const Duration(hours: 6),
+    this.retryInterval = const Duration(minutes: 15),
     DateTime Function()? clock,
   }) : _clock = clock ?? DateTime.now {
-    if (interval <= Duration.zero) throw ArgumentError('Invalid poll interval');
+    if (retryInterval <= Duration.zero) {
+      throw ArgumentError('Invalid retry interval');
+    }
   }
+
   final Future<OtaUpdatePanelSession> Function() openSession;
   final bool Function() safeToNotify;
-  final Duration interval;
+  final Duration retryInterval;
   final DateTime Function() _clock;
   OtaUpdatePanelSession? _session;
   Future<void>? _checking;
   Future<void>? _closing;
   DateTime? _lastAttempt;
+  String? _lastSuccessfulDay;
   Timer? _timer;
   bool _closed = false, _foreground = false, _failed = false;
   int? _announcedBuild;
@@ -50,30 +56,39 @@ class OtaWorkspaceCoordinator extends ChangeNotifier {
   void setForeground(bool foreground) {
     if (_closed) return;
     _foreground = foreground;
-    if (foreground) unawaited(checkAutomatically());
+    if (foreground) {
+      unawaited(checkAutomatically());
+      _changed();
+    }
   }
+
+  bool _verifiedPhase(OtaPhase phase) => switch (phase) {
+    OtaPhase.current ||
+    OtaPhase.available ||
+    OtaPhase.manualUpgradeRequired ||
+    OtaPhase.unavailable => true,
+    _ => false,
+  };
 
   Future<void> checkAutomatically() {
     if (_closed || !_foreground) return Future.value();
-    final last = _lastAttempt;
+    if (_checking != null) return _checking!;
     final now = _clock();
+    final day = otaLocalDay(now);
+    if (_lastSuccessfulDay == day) return Future.value();
+    final last = _lastAttempt;
     if (last != null &&
+        otaLocalDay(last) == day &&
         !now.isBefore(last) &&
-        now.difference(last) < interval) {
+        now.difference(last) < retryInterval) {
       return Future.value();
     }
-    final c = controller;
-    // Refresh offers periodically, but never discard a staged update or interrupt a transfer.
-    if (c != null &&
-        (c.busy ||
-            c.phase == OtaPhase.staged ||
-            c.phase == OtaPhase.downloading)) {
-      return Future.value();
-    }
-    return check();
+    return _check(automatic: true);
   }
 
-  Future<void> check() {
+  Future<void> check() => _check(automatic: false);
+
+  Future<void> _check({required bool automatic}) {
     if (_closed || !_foreground) return Future.value();
     if (_checking != null) return _checking!;
     if (controller?.busy == true || controller?.phase == OtaPhase.staged) {
@@ -94,9 +109,26 @@ class OtaWorkspaceCoordinator extends ChangeNotifier {
           _session = session;
           session.controller.addListener(_changed);
         }
-        if (!_closed && _foreground) {
-          _lastAttempt = _clock();
-          await controller!.check();
+        if (_closed || !_foreground) return;
+        final c = controller!;
+        final attempt = _clock();
+        _lastAttempt = attempt;
+        if (automatic && c is OtaDailyCheckModel && c.phase == OtaPhase.idle) {
+          final restored = await c.restoreDailyCheck();
+          if (_closed || !_foreground) return;
+          if (restored && _verifiedPhase(c.phase)) {
+            _lastSuccessfulDay = otaLocalDay(attempt);
+            return;
+          }
+        }
+        if (_closed || !_foreground) return;
+        final checkedAt = _clock();
+        _lastAttempt = checkedAt;
+        await c.check();
+        if (_verifiedPhase(c.phase)) {
+          _lastSuccessfulDay = otaLocalDay(checkedAt);
+        } else {
+          _failed = c.phase == OtaPhase.failed || c.phase == OtaPhase.rejected;
         }
       } catch (_) {
         _lastAttempt = _clock();
@@ -115,7 +147,7 @@ class OtaWorkspaceCoordinator extends ChangeNotifier {
   int? takeAnnouncement() {
     if (_closed || !_foreground || !safeToNotify()) return null;
     final c = controller;
-    if (c?.phase != OtaPhase.available || c!.busy) return null;
+    if (c?.phase != OtaPhase.available || c!.busy || checking) return null;
     final build = c.manifest?.build;
     if (build == null || build == _announcedBuild) return null;
     _announcedBuild = build;

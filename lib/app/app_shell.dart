@@ -1542,7 +1542,6 @@ class _ManagerHomeState extends State<ManagerHome> {
       language: widget.settings.effectiveLanguage,
       safeToNotify: () =>
           mounted &&
-          selectedIndex == 0 &&
           !_preparingRevision &&
           !(_syncCenter?.busy ?? false) &&
           !(_syncCenter?.conflictDialogOpen ?? false) &&

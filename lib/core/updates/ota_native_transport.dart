@@ -54,6 +54,7 @@ class OtaNativeTransport {
     this.gate, {
     OtaClientFactory? clientFactory,
     this.ownerTokenProvider,
+    this.dailyCatalogStore,
     this.idleTimeout = const Duration(seconds: 20),
     this.catalogTimeout = const Duration(seconds: 45),
     this.downloadTimeout = const Duration(minutes: 15),
@@ -73,6 +74,7 @@ class OtaNativeTransport {
   final OtaGate gate;
   final OtaClientFactory _clientFactory;
   final Future<String> Function()? ownerTokenProvider;
+  final OtaDailyCatalogStore? dailyCatalogStore;
   final Duration idleTimeout, catalogTimeout, downloadTimeout;
   Uri get catalogUri => gate.trust.catalogUri;
   void _active(Stopwatch watch, Duration limit, bool Function()? cancelled) {
@@ -248,7 +250,7 @@ class OtaNativeTransport {
       }
       final raw = utf8.decode(bytes);
       _active(watch, catalogTimeout, cancelled);
-      return await gate.evaluate(
+      final decision = await gate.evaluate(
         raw,
         now: now,
         platform: platform,
@@ -256,8 +258,52 @@ class OtaNativeTransport {
         installedBuild: installedBuild,
         installedVersion: installedVersion,
       );
+      _active(watch, catalogTimeout, cancelled);
+      final mark = decision.watermark;
+      if (mark != null) {
+        try {
+          await dailyCatalogStore?.rememberDailyCatalog(
+            mark,
+            otaLocalDay(now),
+            raw,
+          );
+        } catch (_) {
+          // A cache failure must not invalidate an otherwise verified offer.
+        }
+      }
+      return decision;
     } finally {
       client.close();
+    }
+  }
+
+  /// Re-verify the complete signed envelope from the same local calendar day.
+  /// This performs no network request and cannot bypass the high-water mark.
+  Future<OtaDecision?> restoreDaily({
+    required DateTime now,
+    required OtaPlatform platform,
+    required OtaArchitecture architecture,
+    required int installedBuild,
+    required String installedVersion,
+  }) async {
+    try {
+      final raw = await dailyCatalogStore?.readDailyCatalog(
+        gate.trust.channel,
+        otaLocalDay(now),
+      );
+      if (raw == null) return null;
+      final decision = await gate.evaluate(
+        raw,
+        now: now,
+        platform: platform,
+        architecture: architecture,
+        installedBuild: installedBuild,
+        installedVersion: installedVersion,
+      );
+      return decision.watermark == null ? null : decision;
+    } catch (_) {
+      // Invalid, corrupt or obsolete cache: require a real network check.
+      return null;
     }
   }
 

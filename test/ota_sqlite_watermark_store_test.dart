@@ -89,4 +89,47 @@ void main() {
     );
     expect(await store.read(OtaChannel.pilot), current);
   });
+  test(
+    'daily cache is channel scoped and only written at current watermark',
+    () async {
+      final first = mark(1, 60);
+      await store.compareAndSet(OtaChannel.pilot, null, first);
+      final old = decodeOtaWatermark(first, OtaChannel.pilot);
+      await store.rememberDailyCatalog(old, '2026-12-05', 'fixture-one');
+      expect(
+        await store.readDailyCatalog(OtaChannel.pilot, '2026-12-05'),
+        'fixture-one',
+      );
+      expect(
+        await store.readDailyCatalog(OtaChannel.owner, '2026-12-05'),
+        isNull,
+      );
+      expect(
+        await store.readDailyCatalog(OtaChannel.pilot, '2026-12-06'),
+        isNull,
+      );
+      final next = mark(2, 61);
+      await store.compareAndSet(OtaChannel.pilot, first, next);
+      await store.rememberDailyCatalog(old, '2026-12-06', 'obsolete');
+      expect(
+        await store.readDailyCatalog(OtaChannel.pilot, '2026-12-06'),
+        isNull,
+      );
+      await store.rememberDailyCatalog(
+        decodeOtaWatermark(next, OtaChannel.pilot),
+        '2026-12-06',
+        'fixture-two',
+      );
+      await store.close();
+      store = await open();
+      expect(
+        await store.readDailyCatalog(OtaChannel.pilot, '2026-12-06'),
+        'fixture-two',
+      );
+      expect(
+        await store.readDailyCatalog(OtaChannel.pilot, '2026-12-05'),
+        isNull,
+      );
+    },
+  );
 }
