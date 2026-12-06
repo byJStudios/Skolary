@@ -7,6 +7,7 @@ import '../../core/updates/ota_install_preparation.dart';
 import '../../core/updates/ota_native_service.dart';
 import '../../core/updates/ota_panel_model.dart';
 import '../../core/updates/ota_workspace_coordinator.dart';
+import '../../core/updates/ota_workspace_visibility.dart';
 
 import 'ota_preparation_dialog.dart';
 import 'ota_install_dialog.dart';
@@ -198,10 +199,9 @@ class _OtaWorkspaceHostState extends State<OtaWorkspaceHost>
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted && identical(c, _coordinator)) {
         c.start(
-          foreground:
-              WidgetsBinding.instance.lifecycleState == null ||
-              WidgetsBinding.instance.lifecycleState ==
-                  AppLifecycleState.resumed,
+          foreground: otaWorkspaceVisible(
+            WidgetsBinding.instance.lifecycleState,
+          ),
         );
       }
     });
@@ -243,8 +243,9 @@ class _OtaWorkspaceHostState extends State<OtaWorkspaceHost>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    _coordinator?.setForeground(state == AppLifecycleState.resumed);
-    if (state == AppLifecycleState.resumed) _queueNotice();
+    final visible = otaWorkspaceVisible(state);
+    _coordinator?.setForeground(visible);
+    if (visible) _queueNotice();
   }
 
   Future<void> _showAnnouncement(int build) async {

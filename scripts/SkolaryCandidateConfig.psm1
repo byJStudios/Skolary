@@ -3,7 +3,7 @@ $ErrorActionPreference='Stop'
 Import-Module (Join-Path $PSScriptRoot 'SkolaryDeploymentConfig.psm1') -Force
 function Get-SkolaryCandidateConfig {
  [CmdletBinding()]
- param([Parameter(Mandatory)][string]$Root,[string]$ApprovedLegalBundleSha256,[switch]$TesterCandidate,[switch]$WebCandidate,[switch]$RequireCentralAuthority,[switch]$EnableSignatureCloudPreview,[switch]$EnableVerifiedSignatureV3Preview,[string]$AdmissionApiId,[switch]$EnableDirectoryAdmission,[switch]$EnableOta,[string]$OtaChannel,[switch]$EnableAndroidInstallHandoff,[switch]$EnableWindowsInstallHandoff)
+ param([Parameter(Mandatory)][string]$Root,[string]$ApprovedLegalBundleSha256,[switch]$TesterCandidate,[switch]$WebCandidate,[switch]$RequireCentralAuthority,[switch]$EnableSignatureCloudPreview,[switch]$EnableVerifiedSignatureV3Preview,[switch]$EnableSignatureHdWrite,[string]$AdmissionApiId,[switch]$EnableDirectoryAdmission,[switch]$EnableOta,[string]$OtaChannel,[switch]$EnableAndroidInstallHandoff,[switch]$EnableWindowsInstallHandoff)
  $deployment=Get-SkolaryDeploymentConfig -Root $Root
  $source=[IO.File]::ReadAllText((Join-Path $Root 'lib/core/app_version.dart'))
  $yaml=[IO.File]::ReadAllText((Join-Path $Root 'pubspec.yaml'))
@@ -23,7 +23,7 @@ function Get-SkolaryCandidateConfig {
  }
  # Current engineering candidate is local-only. Historical releases
  # remain frozen in their source commits. No hosted approval by inference.
- if($package -cne '0.9.0+66' -or $short -cne 'Beta'){throw 'Unknown local candidate policy'}
+ if($package -cne '0.9.0+76' -or $short -cne 'Beta'){throw 'Unknown local candidate policy'}
  $bundle=Join-Path $Root 'assets/legal/release_bundle.json'
  $pinFile=Join-Path $Root 'scripts/skolary-legal-bundle.sha256'
  if(Test-Path -LiteralPath $pinFile){
@@ -78,6 +78,7 @@ function Get-SkolaryCandidateConfig {
  }
  if($EnableSignatureCloudPreview -and (!$central -or !$legal)){throw 'Signature cloud preview requires pinned authority and legal bundle'}
  if($EnableVerifiedSignatureV3Preview -and (!$EnableSignatureCloudPreview -or !$central -or !$legal)){throw 'Verified V3 preview requires signature cloud, pinned authority and legal bundle'}
+ if($EnableSignatureHdWrite -and !$EnableVerifiedSignatureV3Preview){throw 'HD signature write requires verified V3 preview'}
  if($AdmissionApiId -and (!$central -or !$legal -or $AdmissionApiId -cnotmatch '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' -or $AdmissionApiId -eq $deployment.clientId)){throw 'Admission requires separately registered API and pinned legal/authority configuration'}
  if($AdmissionApiId){$defines+="--dart-define=SKOLARY_ADMISSION_API_ID=$AdmissionApiId"}
  if($EnableDirectoryAdmission -and !$AdmissionApiId){throw 'Directory admission requires the dedicated API configuration'}
@@ -87,6 +88,7 @@ function Get-SkolaryCandidateConfig {
  $defines+="--dart-define=SKOLARY_SIGNATURE_CLOUD_ENABLED=$signatureFlag"
  $v3Flag=if($EnableVerifiedSignatureV3Preview){'true'}else{'false'}
  $defines+=@("--dart-define=SKOLARY_SIGNATURE_V3_ENABLED=$v3Flag","--dart-define=SKOLARY_SIGNATURE_V3_GRAPH_CAS_VERIFIED=$v3Flag")
+ $defines+=("--dart-define=SKOLARY_SIGNATURE_HD_WRITE="+$(if($EnableSignatureHdWrite){'true'}else{'false'}))
  $ownerOta=$EnableOta -and $OtaChannel -ceq 'owner'
  if($EnableAndroidInstallHandoff -and (!$EnableOta -or (!$TesterCandidate -and !$ownerOta) -or $WebCandidate)){
   throw 'Android install handoff requires explicit native tester OTA'
@@ -164,6 +166,7 @@ function Get-SkolaryCandidateConfig {
   localOnly=$true;testerCandidate=[bool]$TesterCandidate;webCandidate=[bool]$WebCandidate;developerBadge=(!$TesterCandidate -and !$WebCandidate);adminEnabled=(!$TesterCandidate -and !$WebCandidate);centralAuthority=$central;oobe=$true;legalGate=$legal;legalPin=if($legal){$ApprovedLegalBundleSha256}else{$null}
   signatureCloudPreview=[bool]$EnableSignatureCloudPreview
   signatureV3Preview=[bool]$EnableVerifiedSignatureV3Preview
+  signatureHdWrite=[bool]$EnableSignatureHdWrite
   admissionApiId=$AdmissionApiId
   directoryAdmission=[bool]$EnableDirectoryAdmission
   otaEnabled=[bool]$EnableOta

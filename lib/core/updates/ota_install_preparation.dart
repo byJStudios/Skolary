@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // GPLv3 section 7 terms for JStudios-owned contributions: see NOTICE.md.
 
+import 'package:flutter/foundation.dart';
+
 import 'update_pause_lease.dart';
 
 typedef OtaWorkspacePreparation = Future<OtaPreparedWorkspace?> Function(
@@ -44,15 +46,21 @@ Future<OtaPreparedWorkspace?> prepareOtaWorkspace({
   required bool Function() stillSafe,
   required Future<bool> Function() verifyArtifact,
   Duration timeout = const Duration(seconds: 30),
+  bool allowNoSyncParticipants = false,
 }) async {
   final watch = Stopwatch()..start();
   Duration remaining() => timeout - watch.elapsed;
   UpdatePauseGroup? sync;
   UpdatePauseGroup? storage;
   var transferred = false;
+  var stage = 'workspace_safety';
   try {
     if (remaining() <= Duration.zero || !stillSafe()) return null;
-    sync = UpdatePauseGroup.tryAcquire(syncParticipants);
+    stage = 'sync_reservation';
+    sync = UpdatePauseGroup.tryAcquire(
+      syncParticipants,
+      allowEmpty: allowNoSyncParticipants,
+    );
     if (sync == null ||
         !await sync.waitUntilReady(
           stillSafe: stillSafe,
@@ -63,6 +71,7 @@ Future<OtaPreparedWorkspace?> prepareOtaWorkspace({
     if (!sync.quiescent || !stillSafe() || remaining() <= Duration.zero) {
       return null;
     }
+    stage = 'storage_reservation';
     storage = UpdatePauseGroup.tryAcquire(storageParticipants);
     if (storage == null ||
         !await storage.waitUntilReady(
@@ -78,6 +87,7 @@ Future<OtaPreparedWorkspace?> prepareOtaWorkspace({
       return null;
     }
     // Read-only validation; a timed-out verifier must never launch anything.
+    stage = 'artifact_inspection';
     final verified = await verifyArtifact().timeout(remaining());
     if (!verified ||
         !sync.quiescent ||
@@ -88,11 +98,13 @@ Future<OtaPreparedWorkspace?> prepareOtaWorkspace({
     }
     final prepared = OtaPreparedWorkspace._(sync, storage);
     transferred = true;
+    debugPrint('SKOLARY_OTA workspace_prepared');
     return prepared;
   } catch (_) {
     return null;
   } finally {
     if (!transferred) {
+      debugPrint('SKOLARY_OTA preparation_failed: $stage');
       try {
         storage?.release();
       } finally {

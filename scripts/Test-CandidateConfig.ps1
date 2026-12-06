@@ -9,13 +9,14 @@ $utf8=[Text.UTF8Encoding]::new($false)
 $script:count=0
 function Assert([bool]$value,[string]$label){if(!$value){throw "FAIL $label"};$script:count++;Write-Host "PASS $label"}
 function Reject([scriptblock]$action,[string]$label){$rejected=$false;try{& $action|Out-Null}catch{$rejected=$true};Assert $rejected $label}
+function RejectMessage([scriptblock]$action,[string]$message,[string]$label){$actual=$null;try{& $action|Out-Null}catch{$actual=$_.Exception.Message};Assert ($actual -ceq $message) $label}
 function Hash([string]$s){$sha=[Security.Cryptography.SHA256]::Create();try{return ([BitConverter]::ToString($sha.ComputeHash($utf8.GetBytes($s)))).Replace('-','').ToLowerInvariant()}finally{$sha.Dispose()}}
 try{
  New-Item -ItemType Directory -Path "$root/lib/core","$root/assets/legal" -Force|Out-Null
  Copy-Item "$repo/lib/core/app_version.dart" "$root/lib/core/app_version.dart"
  Copy-Item "$repo/pubspec.yaml" "$root/pubspec.yaml"
  $c=Get-SkolaryCandidateConfig -Root $root
- Assert ($c.packageVersion -ceq '0.9.0+66' -and $c.compactCandidate -ceq 'Beta') 'metadata matches Public Beta'
+ Assert ($c.packageVersion -ceq '0.9.0+76' -and $c.compactCandidate -ceq 'Beta') 'metadata matches Public Beta'
  Assert ($c.localOnly -and $c.oobe -and !$c.legalGate -and $null -eq $c.legalPin) 'local UI only without approved bundle'
  Assert ($c.dartDefines -contains '--dart-define=SKOLARY_OOBE_ENABLED=true' -and $c.dartDefines -contains '--dart-define=SKOLARY_DEVELOPER_BADGE=true' -and $c.dartDefines -contains '--dart-define=SKOLARY_LEGAL_GATE_REQUIRED=false') 'explicit flags'
  $tester=Get-SkolaryCandidateConfig -Root $root -TesterCandidate
@@ -40,7 +41,7 @@ try{
  $c=Get-SkolaryCandidateConfig -Root $root -ApprovedLegalBundleSha256 $pin
  Assert ($c.localOnly -and $c.legalGate -and $c.legalPin -ceq $pin) 'matching explicit pin enables only local legal candidate'
  Assert ($c.dartDefines -contains '--dart-define=SKOLARY_LEGAL_GATE_REQUIRED=true' -and $c.dartDefines -contains "--dart-define=SKOLARY_LEGAL_BUNDLE_SHA256=$pin") 'exact legal flags'
- $yaml=[IO.File]::ReadAllText("$root/pubspec.yaml").Replace('version: 0.9.0+66','version: 0.9.0+67')
+ $yaml=[IO.File]::ReadAllText("$root/pubspec.yaml").Replace('version: 0.9.0+76','version: 0.9.0+77')
  [IO.File]::WriteAllText("$root/pubspec.yaml",$yaml,$utf8)
  Reject {Get-SkolaryCandidateConfig -Root $root -ApprovedLegalBundleSha256 $pin} 'inconsistent pubspec rejected'
  # The real release policy is now pinned; both Android variants must use it.
@@ -75,6 +76,24 @@ try{
  $v3=Get-SkolaryCandidateConfig -Root $repo -RequireCentralAuthority -EnableSignatureCloudPreview -EnableVerifiedSignatureV3Preview
  Assert ($v3.localOnly -and $v3.signatureV3Preview -and $v3.dartDefines -contains '--dart-define=SKOLARY_SIGNATURE_V3_ENABLED=true' -and $v3.dartDefines -contains '--dart-define=SKOLARY_SIGNATURE_V3_GRAPH_CAS_VERIFIED=true') 'explicit local V3 preview configuration (synthetic config check only)'
  Assert (!$cloud.signatureV3Preview) 'legacy signature cloud does not enable V3'
+ Assert (!$ownerActual.signatureHdWrite -and !$testerActual.signatureHdWrite -and !$webActual.signatureHdWrite -and !$v3.signatureHdWrite -and $v3.dartDefines -contains '--dart-define=SKOLARY_SIGNATURE_HD_WRITE=false') 'HD writes disabled by default even with V3'
+ Reject {Get-SkolaryCandidateConfig -Root $repo -RequireCentralAuthority -EnableSignatureCloudPreview -EnableSignatureHdWrite} 'HD writes require verified V3'
+ foreach($variant in @('owner','tester','web')){
+  $hd=Get-SkolaryCandidateConfig -Root $repo -RequireCentralAuthority -EnableSignatureCloudPreview -EnableVerifiedSignatureV3Preview -EnableSignatureHdWrite -TesterCandidate:($variant -eq 'tester') -WebCandidate:($variant -eq 'web')
+  Assert ($hd.localOnly -and $hd.signatureHdWrite -and $hd.dartDefines -contains '--dart-define=SKOLARY_SIGNATURE_HD_WRITE=true' -and $hd.dartDefines -notcontains '--dart-define=SKOLARY_SIGNATURE_HD_WRITE=false') "explicit HD configuration for $variant"
+ }
+ # Forbidden HD modes must fail before SDK, compilation or device access.
+ $nativeHdGuard='HD signature writes are limited to non-OTA inspection builds until reader rollout is accepted'
+ foreach($builder in @('Build-AndroidPilotCandidate.ps1','Build-WindowsPilotCandidate.ps1')){
+  $builderPath=Join-Path $PSScriptRoot $builder
+  RejectMessage {& $builderPath -EnableSignatureHdWrite -ConfirmLocalBuild} $nativeHdGuard "HD regular build rejected: $builder"
+  RejectMessage {& $builderPath -EnableSignatureHdWrite -ConfirmLocalBuild -InspectionOnly -EnableOta} $nativeHdGuard "HD OTA build rejected: $builder"
+ }
+ $webBuilder=Join-Path $PSScriptRoot 'Build-PrivateWebPreview.ps1'
+ $webHdGuard='HD signature writes are limited to local web compile checks until reader rollout is accepted'
+ RejectMessage {& $webBuilder -EnableSignatureHdWrite} $webHdGuard 'HD unscoped web build rejected'
+ RejectMessage {& $webBuilder -EnableSignatureHdWrite -DeviceStaging} $webHdGuard 'HD web device staging rejected'
+ RejectMessage {& $webBuilder -EnableSignatureHdWrite -ReleaseApprovalFile 'not-a-real-approval.json'} $webHdGuard 'HD public web build rejected'
  Assert (!$ownerActual.admissionApiId) 'code-free admission default disabled'
  $admission=Get-SkolaryCandidateConfig -Root $repo -RequireCentralAuthority -AdmissionApiId '11111111-1111-4111-8111-111111111111'
  Assert ($admission.localOnly -and $admission.dartDefines -contains '--dart-define=SKOLARY_ADMISSION_API_ID=11111111-1111-4111-8111-111111111111') 'dedicated API explicitly configured'

@@ -5,6 +5,7 @@ param(
  [switch]$TesterCandidate,
  [switch]$EnableSignatureCloudPreview,
  [switch]$EnableVerifiedSignatureV3Preview,
+ [switch]$EnableSignatureHdWrite,
  [string]$AdmissionApiId,
  [switch]$EnableDirectoryAdmission,
  [switch]$EnableOta,
@@ -14,6 +15,7 @@ param(
  [string]$OutputRoot=(Join-Path $env:USERPROFILE 'Downloads\JStudios')
 )
 $ErrorActionPreference='Stop'
+if($EnableSignatureHdWrite -and (!$InspectionOnly -or $EnableOta)){throw 'HD signature writes are limited to non-OTA inspection builds until reader rollout is accepted'}
 & (Join-Path $PSScriptRoot 'Assert-SkolarySdk.ps1')
 if(!$ConfirmLocalBuild){throw 'Explicit local candidate build required; no installation'}
 $repo=Split-Path $PSScriptRoot -Parent
@@ -23,7 +25,7 @@ Import-Module (Join-Path $PSScriptRoot 'SkolaryCandidateConfig.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot 'SkolaryDeploymentConfig.psm1') -Force
 $deployment=Get-SkolaryDeploymentConfig -Root $repo -RequireConfigured
 if($AdmissionApiId -and $AdmissionApiId -cne $deployment.admissionApiId){throw 'Admission API differs from configured deployment'}
-$config=Get-SkolaryCandidateConfig -Root $repo -ApprovedLegalBundleSha256 $ApprovedLegalBundleSha256 -TesterCandidate:$TesterCandidate -RequireCentralAuthority -EnableSignatureCloudPreview:$EnableSignatureCloudPreview -EnableVerifiedSignatureV3Preview:$EnableVerifiedSignatureV3Preview -AdmissionApiId $AdmissionApiId -EnableDirectoryAdmission:$EnableDirectoryAdmission -EnableOta:$EnableOta -OtaChannel $OtaChannel -EnableWindowsInstallHandoff:$EnableWindowsInstallHandoff
+$config=Get-SkolaryCandidateConfig -Root $repo -ApprovedLegalBundleSha256 $ApprovedLegalBundleSha256 -TesterCandidate:$TesterCandidate -RequireCentralAuthority -EnableSignatureCloudPreview:$EnableSignatureCloudPreview -EnableVerifiedSignatureV3Preview:$EnableVerifiedSignatureV3Preview -EnableSignatureHdWrite:$EnableSignatureHdWrite -AdmissionApiId $AdmissionApiId -EnableDirectoryAdmission:$EnableDirectoryAdmission -EnableOta:$EnableOta -OtaChannel $OtaChannel -EnableWindowsInstallHandoff:$EnableWindowsInstallHandoff
 if($EnableWindowsInstallHandoff -and $InspectionOnly){throw 'Windows handoff not allowed in inspection builds'}
 if($EnableOta -and !$config.otaTrust.windowsPublisherSha256){throw 'Windows OTA requires an explicitly pinned Authenticode publisher'}
 & (Join-Path $PSScriptRoot 'Verify-IconAssets.ps1')
@@ -87,7 +89,7 @@ try{
   '{0}  {1}' -f (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant(),$_.FullName.Substring($dist.Length+1).Replace('\','/')
  })
  [IO.File]::WriteAllLines((Join-Path $out 'WindowsSHA256SUMS.txt'),[string[]]$hashes,$utf8)
- $meta=$config|Select-Object name,build,candidate,packageVersion,localOnly,testerCandidate,developerBadge,adminEnabled,centralAuthority,oobe,legalGate,legalPin,signatureCloudPreview,signatureV3Preview,admissionApiId,directoryAdmission,otaEnabled,windowsInstallHandoff,otaTrust
+ $meta=$config|Select-Object name,build,candidate,packageVersion,localOnly,testerCandidate,developerBadge,adminEnabled,centralAuthority,oobe,legalGate,legalPin,signatureCloudPreview,signatureV3Preview,signatureHdWrite,admissionApiId,directoryAdmission,otaEnabled,windowsInstallHandoff,otaTrust
  $meta|Add-Member -NotePropertyName inspectionOnly -NotePropertyValue ([bool]$InspectionOnly)
  $meta|Add-Member -NotePropertyName files -NotePropertyValue $files.Count
  $meta|Add-Member -NotePropertyName executableSha256 -NotePropertyValue (Get-FileHash (Join-Path $dist 'schul_manager_2.exe')).Hash.ToLowerInvariant()

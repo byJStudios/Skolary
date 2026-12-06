@@ -8,6 +8,7 @@ param(
  [switch]$SplitPerAbi,
  [switch]$EnableSignatureCloudPreview,
  [switch]$EnableVerifiedSignatureV3Preview,
+ [switch]$EnableSignatureHdWrite,
  [string]$AdmissionApiId,
  [switch]$EnableDirectoryAdmission,
  [switch]$EnableOta,
@@ -17,6 +18,7 @@ param(
  [string]$OutputRoot=(Join-Path $env:USERPROFILE 'Downloads\JStudios')
 )
 $ErrorActionPreference='Stop'
+if($EnableSignatureHdWrite -and (!$InspectionOnly -or $EnableOta)){throw 'HD signature writes are limited to non-OTA inspection builds until reader rollout is accepted'}
 & (Join-Path $PSScriptRoot 'Assert-SkolarySdk.ps1')
 if(!$ConfirmLocalBuild){throw 'Explicit local candidate build required. No installation or distribution.'}
 $repo=Split-Path $PSScriptRoot -Parent
@@ -32,7 +34,7 @@ if($TesterCandidate -and $InspectionOnly){throw 'Tester staging cannot use inspe
 $expectedPin=(Get-Content (Join-Path $repo 'scripts/skolary-legal-bundle.sha256') -Raw).Trim()
 if(!$ApprovedLegalBundleSha256){$ApprovedLegalBundleSha256=$expectedPin}
 if($ApprovedLegalBundleSha256 -cne $expectedPin){throw 'Wrong candidate legal pin'}
-$config=Get-SkolaryCandidateConfig -Root $repo -ApprovedLegalBundleSha256 $ApprovedLegalBundleSha256 -TesterCandidate:$TesterCandidate -RequireCentralAuthority -EnableSignatureCloudPreview:$EnableSignatureCloudPreview -EnableVerifiedSignatureV3Preview:$EnableVerifiedSignatureV3Preview -AdmissionApiId $AdmissionApiId -EnableDirectoryAdmission:$EnableDirectoryAdmission -EnableOta:$EnableOta -OtaChannel $OtaChannel -EnableAndroidInstallHandoff:$EnableAndroidInstallHandoff
+$config=Get-SkolaryCandidateConfig -Root $repo -ApprovedLegalBundleSha256 $ApprovedLegalBundleSha256 -TesterCandidate:$TesterCandidate -RequireCentralAuthority -EnableSignatureCloudPreview:$EnableSignatureCloudPreview -EnableVerifiedSignatureV3Preview:$EnableVerifiedSignatureV3Preview -EnableSignatureHdWrite:$EnableSignatureHdWrite -AdmissionApiId $AdmissionApiId -EnableDirectoryAdmission:$EnableDirectoryAdmission -EnableOta:$EnableOta -OtaChannel $OtaChannel -EnableAndroidInstallHandoff:$EnableAndroidInstallHandoff
 if($EnableOwnerRevisionOptIn){throw 'Public Beta staging is local-only; revision opt-in not authorized'}
 $out=Join-Path $OutputRoot ('AndroidPilot'+$config.compactCandidate+'_'+(Get-Date -Format 'yyyyMMdd_HHmmss')+'_'+[guid]::NewGuid().ToString('N').Substring(0,8))
 New-Item -ItemType Directory -Path $out | Out-Null
@@ -72,6 +74,8 @@ try{
  $apk=Join-Path $out ("Skolary_"+$config.name+"_b"+$config.build+"_ARM64_"+$mode+".apk")
  Copy-Item -LiteralPath $source -Destination $apk
  & (Join-Path $PSScriptRoot 'Verify-PackedAndroidIcons.ps1') -Apk $apk
+ $nativeExpected=if($config.androidInstallHandoff){'Enabled'}else{'Disabled'}
+ & (Join-Path $PSScriptRoot 'Verify-AndroidOtaHandoff.ps1') -Apk $apk -Expected $nativeExpected
  $arguments=@('-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-File',(Join-Path $PSScriptRoot 'Inspect-AndroidPilotUpdate.ps1'),'-CandidateApk',$apk)
  $expectedLabel=if($TesterCandidate){'Skolary (Beta)'}else{'Skolary'}
  $arguments+=@('-ExpectedLabel',$expectedLabel,'-ExpectedVersion',$config.name)
@@ -81,7 +85,7 @@ try{
  if($inspectExit -notin @(0,2)){throw 'APK verification failed'}
  $record=Get-Content "$out\APKInspection.json" -Raw|ConvertFrom-Json
  if($record.candidate.versionName -cne $config.name -or $record.candidate.versionCode -ne [long]$config.build){throw 'Unexpected candidate APK version'}
- [IO.File]::WriteAllText((Join-Path $out 'CandidateConfig.json'),($config|Select-Object name,build,candidate,packageVersion,localOnly,testerCandidate,developerBadge,adminEnabled,centralAuthority,oobe,legalGate,legalPin,signatureCloudPreview,signatureV3Preview,admissionApiId,directoryAdmission,otaEnabled,androidInstallHandoff,otaTrust|ConvertTo-Json -Depth 5),[Text.UTF8Encoding]::new($false))
+ [IO.File]::WriteAllText((Join-Path $out 'CandidateConfig.json'),($config|Select-Object name,build,candidate,packageVersion,localOnly,testerCandidate,developerBadge,adminEnabled,centralAuthority,oobe,legalGate,legalPin,signatureCloudPreview,signatureV3Preview,signatureHdWrite,admissionApiId,directoryAdmission,otaEnabled,androidInstallHandoff,otaTrust|ConvertTo-Json -Depth 5),[Text.UTF8Encoding]::new($false))
  [IO.File]::WriteAllText((Join-Path $out 'Source.txt'),"Commit: $head | $($record.status) | build mode=$mode; local only; legalGate=$($config.legalGate); not installed or approved for distribution",[Text.UTF8Encoding]::new($false))
  Write-Host "ANDROID_PILOT_BUILD_OK | $($record.status) | $out"
  if($inspectExit -eq 2){exit 2}

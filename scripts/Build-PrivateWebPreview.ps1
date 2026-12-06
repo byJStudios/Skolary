@@ -11,6 +11,7 @@ param(
  [switch]$EnableOwnerRevisionOptIn,
  [switch]$EnableSignatureCloudPreview,
  [switch]$EnableVerifiedSignatureV3Preview,
+ [switch]$EnableSignatureHdWrite,
  [string]$AdmissionApiId,
  [switch]$EnableDirectoryAdmission,
  [string]$ApprovedLegalBundleSha256,
@@ -18,12 +19,13 @@ param(
  [string]$ReleaseApprovalFile
 )
 $ErrorActionPreference='Stop'
+$releaseBuild=![string]::IsNullOrWhiteSpace($ReleaseApprovalFile)
+if($EnableSignatureHdWrite -and ($releaseBuild -or $DeviceStaging -or (!$PilotCompileCheck -and !$HostedCompileCheck))){throw 'HD signature writes are limited to local web compile checks until reader rollout is accepted'}
 & (Join-Path $PSScriptRoot 'Assert-SkolarySdk.ps1')
 # Compile-only uses an invented scope and cannot authorize a school account.
 # An account-bound preview requires an explicit separately approved build.
 $revisionArgs=@()
 $pilot=$PilotCompileCheck -or ![string]::IsNullOrWhiteSpace($PilotOrigin)
-$releaseBuild=![string]::IsNullOrWhiteSpace($ReleaseApprovalFile)
 if($releaseBuild -and ($PilotOrigin -cne 'https://skolary-jstudios.pages.dev' -or $HostedCompileCheck -or $PilotCompileCheck -or $DeviceStaging -or $EnableOwnerRevisionOptIn -or !$EnableDirectoryAdmission -or !$EnableVerifiedSignatureV3Preview -or !$EnableSignatureCloudPreview -or !$ApprovedLegalBundleSha256 -or !$AdmissionApiId)){throw 'Release build needs the canonical ordinary-account directory and legal configuration; no preview or owner override'}
 if($DeviceStaging){throw 'Public Beta is local compile-only; no new device staging origin or deployment authorized'}
 $origin='http://localhost:8765'
@@ -71,7 +73,7 @@ $repo=Split-Path $PSScriptRoot -Parent
 $head=(git -C $repo rev-parse HEAD).Trim()
 if($LASTEXITCODE -ne 0 -or @(git -C $repo status --porcelain).Count){throw 'Clean source required'}
 Import-Module (Join-Path $PSScriptRoot 'SkolaryCandidateConfig.psm1') -Force
-$config=Get-SkolaryCandidateConfig -Root $repo -ApprovedLegalBundleSha256 $ApprovedLegalBundleSha256 -WebCandidate -RequireCentralAuthority -EnableSignatureCloudPreview:$EnableSignatureCloudPreview -EnableVerifiedSignatureV3Preview:$EnableVerifiedSignatureV3Preview -AdmissionApiId $AdmissionApiId -EnableDirectoryAdmission:$EnableDirectoryAdmission
+$config=Get-SkolaryCandidateConfig -Root $repo -ApprovedLegalBundleSha256 $ApprovedLegalBundleSha256 -WebCandidate -RequireCentralAuthority -EnableSignatureCloudPreview:$EnableSignatureCloudPreview -EnableVerifiedSignatureV3Preview:$EnableVerifiedSignatureV3Preview -EnableSignatureHdWrite:$EnableSignatureHdWrite -AdmissionApiId $AdmissionApiId -EnableDirectoryAdmission:$EnableDirectoryAdmission
 $releaseApproval=$null
 if($releaseBuild){
  if(Test-Path (Join-Path $repo 'assets/legal_review')){throw 'Private legal review assets cannot enter a hosted release'}
@@ -245,7 +247,7 @@ if($pilot){
  [IO.File]::WriteAllText((Join-Path $out 'PilotTarget.json'),(@{
   origin=$origin;redirectUri="$origin/skolary-auth/redirect.html";
   testOnly=[bool]($PilotCompileCheck -or $HostedCompileCheck -or $DeviceStaging);deviceStaging=[bool]$DeviceStaging;release=$config.packageVersion;candidate=$config.candidate;
-  localOnly=($config.localOnly -and !$DeviceStaging -and !$releaseBuild);releaseBuild=$releaseBuild;releaseApprovalSha256=if($releaseApproval){$releaseApproval.sha256}else{$null};centralAuthority=$config.centralAuthority;adminEnabled=$config.adminEnabled;oobe=$config.oobe;legalGate=$config.legalGate;legalPin=$config.legalPin;signatureCloudPreview=$config.signatureCloudPreview;signatureV3Preview=$config.signatureV3Preview;admissionApiId=$config.admissionApiId;directoryAdmission=$config.directoryAdmission;
+  localOnly=($config.localOnly -and !$DeviceStaging -and !$releaseBuild);releaseBuild=$releaseBuild;releaseApprovalSha256=if($releaseApproval){$releaseApproval.sha256}else{$null};centralAuthority=$config.centralAuthority;adminEnabled=$config.adminEnabled;oobe=$config.oobe;legalGate=$config.legalGate;legalPin=$config.legalPin;signatureCloudPreview=$config.signatureCloudPreview;signatureV3Preview=$config.signatureV3Preview;signatureHdWrite=$config.signatureHdWrite;admissionApiId=$config.admissionApiId;directoryAdmission=$config.directoryAdmission;
   cloudUploads=[bool]$EnableOwnerRevisionOptIn;ownerRevisionOptIn=[bool]$EnableOwnerRevisionOptIn;
   revisionCutover=$false;webUntis=$false;deployed=$false
  }|ConvertTo-Json),$utf8)

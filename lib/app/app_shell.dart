@@ -1466,6 +1466,14 @@ class _ManagerHomeState extends State<ManagerHome> {
     final nativeSync = _syncCenter;
     final revisionSync = _revisionCenter;
     final revisionMode = _revisionMode;
+    // Local-only is deliberate: no school sync writer exists to drain.
+    // Never revive the legacy coordinator to perform an update.
+    final localOnly =
+        revisionMode &&
+        widget.revisionOnly &&
+        widget.revisionSync == null &&
+        revisionSync == null &&
+        nativeSync == null;
 
     Future<OtaPreparedWorkspace?> prepareUpdate(
       bool Function() stillSafe,
@@ -1475,13 +1483,28 @@ class _ManagerHomeState extends State<ManagerHome> {
           user == null ||
           AccessControl.isAdmin(user) !=
               const bool.fromEnvironment('SKOLARY_OWNER_OTA_ENABLED') ||
-          (revisionMode ? revisionSync == null : nativeSync == null) ||
+          (revisionMode
+              ? revisionSync == null && !localOnly
+              : nativeSync == null) ||
           (JStudiosAppVersion.signatureCloudEnabled &&
               (JStudiosAppVersion.signatureV3Enabled
                   ? signatureSync == null
                   : legacySignatureSync == null))) {
+        debugPrint(
+          'SKOLARY_OTA workspace_precondition_failed '
+          'web=$kIsWeb userPresent=${user != null} '
+          'ownerMatch=${user != null && AccessControl.isAdmin(user) == const bool.fromEnvironment('SKOLARY_OWNER_OTA_ENABLED')} '
+          'revisionMode=$revisionMode localOnly=$localOnly '
+          'schoolSyncPresent=${revisionMode ? revisionSync != null : nativeSync != null} '
+          'signatureSyncPresent=${JStudiosAppVersion.signatureV3Enabled ? signatureSync != null : legacySignatureSync != null}',
+        );
         return null;
       }
+      debugPrint(
+        localOnly
+            ? 'SKOLARY_OTA workspace_local_only'
+            : 'SKOLARY_OTA workspace_with_sync',
+      );
 
       bool safe() =>
           mounted &&
@@ -1491,11 +1514,15 @@ class _ManagerHomeState extends State<ManagerHome> {
           (selectedIndex == 0 || selectedIndex == 5) &&
           !_preparingRevision &&
           _revisionMode == revisionMode &&
+          (!localOnly ||
+              (widget.revisionOnly && widget.revisionSync == null)) &&
           identical(_syncCenter, nativeSync) &&
           identical(_revisionCenter, revisionSync) &&
           !(nativeSync?.conflictDialogOpen ?? false);
 
       return prepareOtaWorkspace(
+        allowNoSyncParticipants:
+            localOnly && signatureSync == null && legacySignatureSync == null,
         syncParticipants: [
           if (nativeSync != null) nativeSync.pauseForUpdate,
           if (revisionSync != null) revisionSync.pauseForUpdate,

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // GPLv3 section 7 terms for JStudios-owned contributions: see NOTICE.md.
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
 import 'ota_manifest.dart';
@@ -46,7 +47,14 @@ class OtaAndroidInstaller {
         (value) => value.name == result,
         orElse: () => OtaInstallOutcome.failed,
       );
+    } on MissingPluginException {
+      debugPrint('SKOLARY_OTA handoff_channel_missing');
+      return OtaInstallOutcome.unavailable;
+    } on PlatformException {
+      debugPrint('SKOLARY_OTA handoff_platform_error');
+      return OtaInstallOutcome.unavailable;
     } catch (_) {
+      debugPrint('SKOLARY_OTA handoff_unexpected_error');
       return OtaInstallOutcome.unavailable;
     }
   }

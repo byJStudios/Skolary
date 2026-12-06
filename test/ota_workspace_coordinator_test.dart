@@ -67,6 +67,30 @@ void main() {
     expect(controller.downloads, 0);
   });
 
+  test(
+    'explicit manual check is not blocked by a stale foreground flag',
+    () async {
+      final session = FakeSession(FakeController(manifest));
+      final c = OtaWorkspaceCoordinator(
+        openSession: () async => session,
+        safeToNotify: () => true,
+        clock: () => DateTime(2026, 12, 5, 10),
+      );
+      addTearDown(c.close);
+      c.start(foreground: false);
+      await c.checkAutomatically();
+      expect(session.controller.checks, 0);
+      await c.check();
+      expect(session.controller.checks, 1);
+      expect(session.controller.phase, OtaPhase.available);
+      expect(c.takeAnnouncement(), isNull);
+      await c.checkAutomatically();
+      expect(session.controller.checks, 1);
+      c.setForeground(true);
+      expect(c.takeAnnouncement(), manifest.build);
+    },
+  );
+
   test('scheduled check never discards active or verified download', () async {
     final controller = FakeController(manifest);
     final session = FakeSession(controller);

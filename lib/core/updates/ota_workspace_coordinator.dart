@@ -86,10 +86,15 @@ class OtaWorkspaceCoordinator extends ChangeNotifier {
     return _check(automatic: true);
   }
 
-  Future<void> check() => _check(automatic: false);
+  /// An explicit visible UI action is independent of the last lifecycle
+  /// notification. Background polling is still restricted to the foreground.
+  Future<void> check() {
+    debugPrint('SKOLARY_OTA manual_check foreground=$_foreground');
+    return _check(automatic: false);
+  }
 
   Future<void> _check({required bool automatic}) {
-    if (_closed || !_foreground) return Future.value();
+    if (_closed || (automatic && !_foreground)) return Future.value();
     if (_checking != null) return _checking!;
     if (controller?.busy == true || controller?.phase == OtaPhase.staged) {
       return Future.value();
@@ -109,7 +114,7 @@ class OtaWorkspaceCoordinator extends ChangeNotifier {
           _session = session;
           session.controller.addListener(_changed);
         }
-        if (_closed || !_foreground) return;
+        if (_closed || (automatic && !_foreground)) return;
         final c = controller!;
         final attempt = _clock();
         _lastAttempt = attempt;
@@ -117,20 +122,27 @@ class OtaWorkspaceCoordinator extends ChangeNotifier {
           final restored = await c.restoreDailyCheck();
           if (_closed || !_foreground) return;
           if (restored && _verifiedPhase(c.phase)) {
+            debugPrint(
+              'SKOLARY_OTA daily_cache_restored: ${c.phase.name} build=${c.manifest?.build}',
+            );
             _lastSuccessfulDay = otaLocalDay(attempt);
             return;
           }
         }
-        if (_closed || !_foreground) return;
+        if (_closed || (automatic && !_foreground)) return;
         final checkedAt = _clock();
         _lastAttempt = checkedAt;
         await c.check();
+        debugPrint(
+          'SKOLARY_OTA network_check_result: ${c.phase.name} build=${c.manifest?.build}',
+        );
         if (_verifiedPhase(c.phase)) {
           _lastSuccessfulDay = otaLocalDay(checkedAt);
         } else {
           _failed = c.phase == OtaPhase.failed || c.phase == OtaPhase.rejected;
         }
       } catch (_) {
+        debugPrint('SKOLARY_OTA check_failed');
         _lastAttempt = _clock();
         _failed = true;
       } finally {

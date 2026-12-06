@@ -26,9 +26,24 @@ android {
         ?.map { String(Base64.getDecoder().decode(it), Charsets.UTF_8) }
         ?: emptyList()
     val betaBuild = defines.contains("SKOLARY_TESTER_BUILD=true")
-    val otaHandoff = betaBuild && defines.contains("SKOLARY_OTA_ENABLED=true") &&
-        defines.contains("SKOLARY_OTA_INSTALL_HANDOFF=true") &&
+    // Keep the native release gate aligned with SkolaryCandidateConfig and
+    // OtaNativeConfiguration. Owner OTA is a distinct, authenticated channel.
+    val ownerOta = !betaBuild &&
+        defines.contains("SKOLARY_OWNER_OTA_ENABLED=true") &&
+        defines.contains("SKOLARY_OTA_CHANNEL=owner") &&
+        defines.contains("SKOLARY_OTA_GITHUB_RELEASES=false")
+    val testerOta = betaBuild &&
+        !defines.contains("SKOLARY_OWNER_OTA_ENABLED=true") &&
+        defines.contains("SKOLARY_OTA_GITHUB_RELEASES=true") &&
+        (defines.contains("SKOLARY_OTA_CHANNEL=pilot") ||
+            defines.contains("SKOLARY_OTA_CHANNEL=stable"))
+    val handoffRequested = defines.contains("SKOLARY_OTA_INSTALL_HANDOFF=true")
+    val otaHandoff = (ownerOta || testerOta) &&
+        defines.contains("SKOLARY_OTA_ENABLED=true") && handoffRequested &&
         !defines.contains("SKOLARY_NATIVE_PILOT_INSPECTION=true")
+    require(!handoffRequested || otaHandoff) {
+        "Android OTA handoff requested without an authorized native channel"
+    }
 
     defaultConfig {
         // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).

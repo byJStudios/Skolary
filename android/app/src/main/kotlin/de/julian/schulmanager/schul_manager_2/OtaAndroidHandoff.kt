@@ -85,6 +85,7 @@ internal class OtaAndroidHandoff(private val activity: Activity) {
 
     private fun install(call: MethodCall, result: MethodChannel.Result) {
         if (closed || !resumed || work != null) {
+            android.util.Log.i("SkolaryOTA", "handoff_rejected: resumed=" + resumed + " closed=" + closed + " busy=" + (work != null))
             result.success("busy")
             return
         }
@@ -146,6 +147,7 @@ internal class OtaAndroidHandoff(private val activity: Activity) {
                         try {
                             activity.startActivity(confirm)
                             attempt.confirmationOpened = true
+                            android.util.Log.i("SkolaryOTA", "handoff_confirmation_opened")
                         } catch (_: Exception) {
                             if (abandonSubmitted(attempt)) finish(attempt, "unavailable")
                         }
@@ -197,6 +199,7 @@ internal class OtaAndroidHandoff(private val activity: Activity) {
 
     private fun finish(attempt: Attempt, status: String) {
         if (work !== attempt) return
+        android.util.Log.i("SkolaryOTA", "handoff_result: " + status)
         work = null
         attempt.cancelled.set(true)
         attempt.deadline?.let { handler.removeCallbacks(it) }

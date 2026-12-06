@@ -1,6 +1,8 @@
 import 'dart:async';
 
 import 'package:cryptography/cryptography.dart';
+import 'package:flutter/foundation.dart'
+    show debugDefaultTargetPlatformOverride;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:schul_manager_2/core/updates/ota_manifest.dart';
@@ -175,6 +177,59 @@ void main() {
       expect(tester.takeException(), isNull);
     });
   }
+
+  testWidgets(
+    'Android inactive dialog can prepare and install; native handoff still explicit',
+    (tester) async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.android;
+      addTearDown(() => debugDefaultTargetPlatformOverride = null);
+      final controller = InstallController(manifest);
+      final session = FakeSession(controller);
+      final sync = UpdateActivityGate(), storage = UpdateActivityGate();
+      controller.reserved = () => sync.paused && storage.paused;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: OtaWorkspaceHost(
+            enabled: true,
+            language: 'en',
+            safeToNotify: () => false,
+            openSession: () async => session,
+            prepareWorkspace: (safe, verify) => prepareOtaWorkspace(
+              syncParticipants: [sync.tryPause],
+              storageParticipants: [storage.tryPause],
+              stillSafe: safe,
+              verifyArtifact: verify,
+            ),
+            child: const Scaffold(
+              body: SingleChildScrollView(
+                child: OtaUpdatePanel(language: 'en'),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      await tester.pump();
+      await tester.tap(find.text('Update now'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(controller.downloads, 1);
+      controller.finish();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(controller.installs, 1);
+      expect(sync.paused && storage.paused, isTrue);
+      controller.handoff!.complete(OtaInstallOutcome.completed);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pumpAndSettle();
+      expect(sync.paused || storage.paused, isFalse);
+      await tester.tap(find.text('Close'));
+      await tester.pumpAndSettle();
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpAndSettle();
+    },
+  );
 
   testWidgets(
     'Windows launched setup holds storage reservations until workspace closes',

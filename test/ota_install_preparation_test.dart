@@ -133,4 +133,43 @@ void main() {
     expect(lease, isNull);
     expect(sync.paused || storage.paused, isFalse);
   });
+  test(
+    'explicit local-only workspace can update without sync writers',
+    () async {
+      final storage = UpdateActivityGate();
+      final lease = await prepareOtaWorkspace(
+        syncParticipants: [],
+        allowNoSyncParticipants: true,
+        storageParticipants: [storage.tryPause],
+        stillSafe: () => true,
+        verifyArtifact: () async => storage.paused,
+      );
+      expect(lease?.quiescent, isTrue);
+      expect(storage.paused, isTrue);
+      lease!.release();
+      expect(storage.paused, isFalse);
+    },
+  );
+
+  test(
+    'missing sync or storage remains rejected unless explicitly safe',
+    () async {
+      final storage = UpdateActivityGate();
+      final absentSync = await prepareOtaWorkspace(
+        syncParticipants: [],
+        storageParticipants: [storage.tryPause],
+        stillSafe: () => true,
+        verifyArtifact: () async => throw StateError('must not verify'),
+      );
+      expect(absentSync, isNull);
+      final absentStorage = await prepareOtaWorkspace(
+        syncParticipants: [],
+        allowNoSyncParticipants: true,
+        storageParticipants: [],
+        stillSafe: () => true,
+        verifyArtifact: () async => throw StateError('must not verify'),
+      );
+      expect(absentStorage, isNull);
+    },
+  );
 }

@@ -227,6 +227,7 @@ class OtaNativeController extends ChangeNotifier
       try {
         await _verifyStaged(staged);
         if (_closed) return;
+        debugPrint('SKOLARY_OTA inspection_begin');
         result = await adapter.inspect(
           staged: staged,
           manifest: manifest,
@@ -245,6 +246,7 @@ class OtaNativeController extends ChangeNotifier
         _emit(OtaPhase.rejected);
       }
     });
+    debugPrint('SKOLARY_OTA inspection_result: ${result.name}');
     return result;
   }
 

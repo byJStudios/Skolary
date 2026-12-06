@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/updates/ota_install_preparation.dart';
+import '../../core/updates/ota_workspace_visibility.dart';
 import '../../core/updates/ota_panel_model.dart';
 
 /// Explicit update action: download, prepare workspace, then hand off to
@@ -40,8 +41,7 @@ class _OtaInstallDialogState extends State<OtaInstallDialog>
       !_cancelled &&
       widget.workspaceActive() &&
       ModalRoute.of(context)?.isCurrent == true &&
-      (WidgetsBinding.instance.lifecycleState == null ||
-          WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed);
+      otaWorkspaceVisible(WidgetsBinding.instance.lifecycleState);
 
   @override
   void initState() {
@@ -61,7 +61,7 @@ class _OtaInstallDialogState extends State<OtaInstallDialog>
   void didChangeAppLifecycleState(AppLifecycleState state) {
     // The OS confirmation itself pauses this Flutter activity. Do not treat
     // that transition as a cancellation of a submitted session.
-    if (_running && !_handoff && state != AppLifecycleState.resumed) {
+    if (_running && !_handoff && !otaWorkspaceVisible(state)) {
       _cancel();
     }
   }
@@ -85,17 +85,25 @@ class _OtaInstallDialogState extends State<OtaInstallDialog>
   Future<void> _run() async {
     OtaPreparedWorkspace? prepared;
     var outcome = OtaInstallOutcome.notReady;
+    var stage = 'dialog_safety';
     try {
+      debugPrint(
+        'SKOLARY_OTA dialog_start lifecycle=${WidgetsBinding.instance.lifecycleState?.name} '
+        'routeCurrent=${ModalRoute.of(context)?.isCurrent} workspaceActive=${widget.workspaceActive()}',
+      );
       if (!_safe()) return;
+      stage = 'download';
       if (controller.phase == OtaPhase.available) {
         await controller.download();
       }
       if (!_safe() || controller.phase != OtaPhase.staged) return;
+      stage = 'workspace_preparation';
       prepared = await widget.prepare(
         _safe,
         controller.verifyStagedForInstallation,
       );
       if (prepared?.quiescent != true || !_safe()) return;
+      stage = 'native_handoff';
       setState(() => _handoff = true);
       outcome = await controller.installStaged(
         () => prepared!.quiescent && _safe(),
@@ -112,6 +120,7 @@ class _OtaInstallDialogState extends State<OtaInstallDialog>
       } catch (_) {
         outcome = OtaInstallOutcome.failed;
       }
+      debugPrint('SKOLARY_OTA dialog_result: $stage ${outcome.name}');
       if (mounted) {
         setState(() {
           _running = false;

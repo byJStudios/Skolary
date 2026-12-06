@@ -225,6 +225,16 @@ void main() {
       final oldHeader = ByteData.sublistView(legacy!);
       expect(oldHeader.getUint32(16), 680);
       expect(oldHeader.getUint32(20), 200);
+      const hdWrites = bool.fromEnvironment('SKOLARY_SIGNATURE_HD_WRITE');
+      expect(SignatureTemplates.highResolutionWrites, hdWrites);
+      final configured = await tester.runAsync(
+        () => key.currentState!
+            .asPng(scale: SignatureTemplates.rasterScale)
+            .timeout(const Duration(seconds: 15)),
+      );
+      final configuredHeader = ByteData.sublistView(configured!);
+      expect(configuredHeader.getUint32(16), hdWrites ? 2040 : 680);
+      expect(configuredHeader.getUint32(20), hdWrites ? 600 : 200);
       expect(tester.takeException(), isNull);
     },
   );

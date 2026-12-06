@@ -18,8 +18,9 @@ class UpdatePauseGroup implements UpdatePauseLease {
   bool _released = false;
 
   static UpdatePauseGroup? tryAcquire(
-    Iterable<UpdatePauseLease? Function()> participants,
-  ) {
+    Iterable<UpdatePauseLease? Function()> participants, {
+    bool allowEmpty = false,
+  }) {
     final leases = <UpdatePauseLease>[];
     try {
       for (final reserve in participants) {
@@ -32,7 +33,7 @@ class UpdatePauseGroup implements UpdatePauseLease {
         }
         leases.add(lease);
       }
-      if (leases.isEmpty) return null;
+      if (leases.isEmpty && !allowEmpty) return null;
       return UpdatePauseGroup._(List.unmodifiable(leases));
     } catch (_) {
       for (final lease in leases.reversed) {

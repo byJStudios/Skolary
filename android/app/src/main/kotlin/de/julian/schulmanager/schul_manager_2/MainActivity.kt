@@ -58,6 +58,7 @@ class MainActivity : FlutterActivity() {
         if (BuildConfig.SKOLARY_OTA_INSTALL_HANDOFF) {
             val handoff = OtaAndroidHandoff(this)
             otaHandoff = handoff
+            android.util.Log.i("SkolaryOTA", "handoff_channel_registered")
             otaInstallChannel = MethodChannel(
                 flutterEngine.dartExecutor.binaryMessenger,
                 "jstudios/skolary/ota_install"

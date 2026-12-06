@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/updates/ota_install_preparation.dart';
+import '../../core/updates/ota_workspace_visibility.dart';
 
 /// Explicit, read-only rehearsal of the workspace preparation. The modal
 /// stays in place until the acquired reservations have been released.
@@ -43,12 +44,11 @@ class _OtaPreparationDialogState extends State<OtaPreparationDialog>
       !_cancelled &&
       widget.workspaceActive() &&
       ModalRoute.of(context)?.isCurrent == true &&
-      (WidgetsBinding.instance.lifecycleState == null ||
-          WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed);
+      otaWorkspaceVisible(WidgetsBinding.instance.lifecycleState);
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (_running && state != AppLifecycleState.resumed && mounted) {
+    if (_running && !otaWorkspaceVisible(state) && mounted) {
       setState(() => _cancelled = true);
     }
   }
