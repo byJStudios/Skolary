@@ -81,6 +81,34 @@ void main() {
     },
   );
 
+  test(
+    'shared silent authorization failure can be retried without a popup',
+    () async {
+      await session.signIn();
+      final pending = Completer<BrowserIdentityGrant>();
+      transport.pending = pending.future;
+      final first = session.acquireAppFolderToken(user);
+      final second = session.acquireAppFolderToken(user);
+      final results = Future.wait([
+        expectLater(
+          first,
+          throwsA(isA<BrowserAppFolderAuthorizationRequired>()),
+        ),
+        expectLater(
+          second,
+          throwsA(isA<BrowserAppFolderAuthorizationRequired>()),
+        ),
+      ]);
+      pending.completeError(const BrowserAppFolderAuthorizationRequired());
+      await results;
+      expect(transport.calls, 1);
+      expect(transport.interactive, isFalse);
+      transport.pending = null;
+      expect(await session.acquireAppFolderToken(user), 'synthetic');
+      expect(transport.calls, 2);
+    },
+  );
+
   test('verified identity acquires only requested mode', () async {
     await session.signIn();
     expect(await session.acquireAppFolderToken(user), 'synthetic');
@@ -120,22 +148,43 @@ void main() {
     },
   );
 
-  test('overlapping cloud requests and signout are rejected', () async {
-    await session.signIn();
-    final pending = Completer<BrowserIdentityGrant>();
-    transport.pending = pending.future;
-    final first = session.acquireAppFolderToken(user);
-    await expectLater(
-      session.acquireAppFolderToken(user),
-      throwsA(isA<MicrosoftSessionException>()),
-    );
-    await expectLater(
-      session.signOut(),
-      throwsA(isA<MicrosoftSessionException>()),
-    );
-    pending.complete(grant);
-    expect(await first, 'synthetic');
-    await session.signOut();
-    expect(session.verifiedUser, isNull);
-  });
+  test(
+    'silent requests coalesce; interactive and signout stay exclusive',
+    () async {
+      await session.signIn();
+      final pending = Completer<BrowserIdentityGrant>();
+      transport.pending = pending.future;
+      final first = session.acquireAppFolderToken(user);
+      final second = session.acquireAppFolderToken(user);
+      expect(transport.calls, 1);
+      expect(transport.interactive, isFalse);
+      const foreign = MicrosoftUser(
+        id: 'foreign',
+        tenantId: 'school',
+        email: '',
+        displayName: '',
+      );
+      await expectLater(
+        session.acquireAppFolderToken(foreign),
+        throwsA(isA<MicrosoftSessionException>()),
+      );
+      await expectLater(
+        session.acquireAppFolderToken(user, interactive: true),
+        throwsA(isA<MicrosoftSessionException>()),
+      );
+      await expectLater(
+        session.signOut(),
+        throwsA(isA<MicrosoftSessionException>()),
+      );
+      pending.complete(grant);
+      expect(await first, 'synthetic');
+      expect(await second, 'synthetic');
+      expect(transport.calls, 1);
+      transport.pending = null;
+      expect(await session.acquireAppFolderToken(user), 'synthetic');
+      expect(transport.calls, 2);
+      await session.signOut();
+      expect(session.verifiedUser, isNull);
+    },
+  );
 }

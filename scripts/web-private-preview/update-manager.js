@@ -36,10 +36,13 @@ export function startUpdateManager(registration, root = document.documentElement
   panel.hidden = true;
   button.hidden = true;
   document.body.append(panel);
-  let checking = false, failed = false, deferred = false;
+  let checking = false, failed = false, deferred = false, workspaceFailed = false;
   let identifiedWorker = null, target = null, opening = false;
   const watched = new WeakSet();
   const safe = () => root.dataset.updateSafe === "true";
+  const workspaceReady = () => root.dataset.updateWorkspace === "true" &&
+    typeof globalThis.skolaryWorkspaceUpdateHandler === "function";
+  const canStart = () => safe() || workspaceReady();
   // Fail closed during startup, until the app explicitly reports visibility.
   const setupVisible = () => root.dataset.setupVisible !== "false";
   const waiting = () => registration.waiting?.state === "installed";
@@ -74,10 +77,9 @@ export function startUpdateManager(registration, root = document.documentElement
       message.textContent = opening
         ? t.initial
         : failed ? t.unconfirmed
-        : safe()
-          ? t.ready
-          : t.unsafe;
-      button.hidden = !safe();
+        : workspaceFailed ? t.workspaceBlocked
+        : canStart() ? t.ready : t.unsafe;
+      button.hidden = !canStart();
       button.textContent = opening ? t.reopen : t.now;
       button.disabled = !target || opening || navigator.onLine === false;
     } else if (safe()) {
@@ -107,18 +109,47 @@ export function startUpdateManager(registration, root = document.documentElement
   }
   later.addEventListener("click",()=>{if(!opening){deferred=true;render();}});
   button.addEventListener("click", () => {
-    if (deferred || !safe() || setupVisible()) return;
-    if (!waiting()) { void check(); return; }
+    if (deferred || !canStart() || setupVisible()) return;
+    if (!waiting()) { if(safe())void check(); return; }
     if (!target || identifiedWorker !== registration.waiting || navigator.onLine === false || opening) return;
-    // Stay inside the installed app's manifest and storage scope.
-    opening = true;
+    const worker=identifiedWorker,version=target,handler=globalThis.skolaryWorkspaceUpdateHandler;
+    let verified=false,submitted=false;
+    const eligible=()=>waiting() && registration.waiting===worker && target===version &&
+      !setupVisible() && navigator.onLine!==false;
+    const handoff=()=>{
+      if(!opening||submitted||!eligible())return false;
+      submitted=true;
+      location.replace("/private-preview/update/?target="+version+"&lang="+encodeURIComponent(updateLanguage(root.lang))+(new URLSearchParams(location.search).get("view")==="signatures"?"&view=signatures":""));
+      return true;
+    };
+    workspaceFailed=false;
+    opening=true;
     render();
-    location.replace("/private-preview/update/?target="+target+"&lang="+encodeURIComponent(updateLanguage(root.lang))+(new URLSearchParams(location.search).get("view")==="signatures"?"&view=signatures":""));
+    if(safe()){
+      try { if(handoff())return; } catch {}
+      opening=false;workspaceFailed=true;render();return;
+    }
+    // A real Flutter workspace owns the pause leases until navigation.
+    // Verify the exact waiting worker again after draining all writes.
+    const verify=async()=>{
+      verified=eligible()&&globalThis.skolaryWorkspaceUpdateHandler===handler&&
+        await workerVersion(worker)===version&&eligible()&&
+        globalThis.skolaryWorkspaceUpdateHandler===handler;
+      return verified;
+    };
+    void (async()=>{
+      try{
+        await handler(verify,()=>verified&&globalThis.skolaryWorkspaceUpdateHandler===handler&&handoff());
+      }catch{}
+      // If navigation succeeded this document no longer executes. Otherwise
+      // the Flutter dialog has released all reservations and may be retried.
+      opening=false;workspaceFailed=true;render();
+    })();
   });
   registration.addEventListener("updatefound", () => { observe(registration.installing); render(); });
   observe(registration.installing);
   navigator.serviceWorker.addEventListener("controllerchange", render);
-  new MutationObserver(render).observe(root,{attributes:true,attributeFilter:["data-update-safe","data-setup-visible","lang"]});
+  new MutationObserver(render).observe(root,{attributes:true,attributeFilter:["data-update-safe","data-setup-visible","data-update-workspace","lang"]});
   addEventListener("online",()=>{render();void check();});
   addEventListener("offline",render);
   addEventListener("focus",check);

@@ -16,6 +16,7 @@ import 'signature_drawing.dart';
 import 'signature_vault_codec.dart';
 import 'signature_templates.dart';
 import 'signature_v3_controller.dart';
+import 'signature_v3_sync.dart';
 import 'signature_v3_panel.dart';
 import 'signature_sync_controller.dart';
 import 'signature_cloud_panel.dart';
@@ -477,6 +478,7 @@ class _JStudiosSignatureSettingsState extends State<JStudiosSignatureSettings> {
   String _f(ExcuseMessage message, Map<String, String> values) =>
       _strings.format(message, values);
   List<String> _labels = [];
+  Map<String, String> _reviewedDigests = {};
   bool _busy = false;
   SignatureSyncController? _sync;
   SignatureV3Controller? _v3;
@@ -516,9 +518,17 @@ class _JStudiosSignatureSettingsState extends State<JStudiosSignatureSettings> {
 
   Future<void> _reload() async {
     try {
-      final next = await _vault.labels();
+      final snapshot = await _vault.snapshot();
+      final next = snapshot.entries.keys.toList()
+        ..sort(SignatureTemplates.compareLabels);
+      final digests = SignatureTemplates.automatic
+          ? SignatureV3Document.fingerprints(snapshot)
+          : <String, String>{};
       if (mounted) {
-        setState(() => _labels = next..sort(SignatureTemplates.compareLabels));
+        setState(() {
+          _labels = next;
+          _reviewedDigests = digests;
+        });
       }
     } catch (error) {
       _notify(_f(ExcuseMessage.signatureReadError, {'error': '$error'}));
@@ -750,6 +760,11 @@ class _JStudiosSignatureSettingsState extends State<JStudiosSignatureSettings> {
   }
 
   Future<void> _delete(String label) async {
+    final expected = _reviewedDigests[label];
+    if (SignatureTemplates.automatic && expected == null) {
+      await _reload();
+      return;
+    }
     final accepted = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -784,7 +799,7 @@ class _JStudiosSignatureSettingsState extends State<JStudiosSignatureSettings> {
       return;
     }
     try {
-      await _vault.delete(label);
+      await _vault.delete(label, expectedDigest: expected);
       _requestSync();
       await _reload();
     } catch (error) {

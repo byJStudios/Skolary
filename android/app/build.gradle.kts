@@ -25,7 +25,9 @@ android {
         ?.filter { it.isNotEmpty() }
         ?.map { String(Base64.getDecoder().decode(it), Charsets.UTF_8) }
         ?: emptyList()
+    // Tester authorization and the display label are independent.
     val betaBuild = defines.contains("SKOLARY_TESTER_BUILD=true")
+    val betaBranding = betaBuild && !defines.contains("SKOLARY_STABLE_BRANDING=true")
     // Keep the native release gate aligned with SkolaryCandidateConfig and
     // OtaNativeConfiguration. Owner OTA is a distinct, authenticated channel.
     val ownerOta = !betaBuild &&
@@ -52,7 +54,7 @@ android {
         applicationId = "de.julian.schulmanager.schul_manager_2"
         // Match the Dart tester-build flag; never change applicationId or signer.
         buildConfigField("boolean", "SKOLARY_OTA_INSTALL_HANDOFF", "false")
-        manifestPlaceholders["jstudiosAppLabel"] = if (betaBuild) "Skolary (Beta)" else "Skolary"
+        manifestPlaceholders["jstudiosAppLabel"] = if (betaBranding) "Skolary (Beta)" else "Skolary"
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
         minSdk = flutter.minSdkVersion

@@ -117,13 +117,16 @@ std::string InspectWindowsFile(const std::wstring& path,
                                unsigned int major, unsigned int minor,
                                unsigned int patch, unsigned int build,
                                bool installer_copy, FileHandle* keep) {
-  if (expected_signer.empty()) return "missingPublisher";
+  const bool manifest_only = expected_signer.empty();
+#ifndef SKOLARY_WINDOWS_MANIFEST_TRUST
+  if (manifest_only) return "missingPublisher";
+#endif
   std::string pin;
   for (wchar_t c : expected_signer) {
     if (c > 127) return "invalid";
     pin.push_back(static_cast<char>(c));
   }
-  if (!Hex64(pin) || !Hex64(expected_sha256) || expected_bytes < 1 ||
+  if ((!manifest_only && !Hex64(pin)) || !Hex64(expected_sha256) || expected_bytes < 1 ||
       expected_bytes > 1024LL * 1024 * 1024 || major > 65535 ||
       minor > 65535 || patch > 65535 || build == 0 || build > 65535 ||
       path.empty() || path.size() > 32767) return "invalid";
@@ -146,6 +149,15 @@ std::string InspectWindowsFile(const std::wstring& path,
         (info.dwFileAttributes & (FILE_ATTRIBUTE_REPARSE_POINT | FILE_ATTRIBUTE_DIRECTORY)) ||
         !GetFileSizeEx(handle.get(), &bytes) || bytes.QuadPart != expected_bytes ||
         !Sha256(handle.get(), expected_bytes, expected_sha256)) return "integrityFailed";
+
+    // Dart has verified the pinned Ed25519 catalog and its current watermark.
+    // The locked handle is independently checked for exact bytes and version.
+    // Attachment Services and ShellExecute remain mandatory for execution.
+    if (manifest_only) {
+      if (!ExactVersion(path, major, minor, patch, build)) return "versionMismatch";
+      if (keep) *keep = std::move(handle);
+      return "compatible";
+    }
 
     WINTRUST_FILE_INFO subject{};
     subject.cbStruct = sizeof(subject);
@@ -241,6 +253,9 @@ std::string OtaWindowsPrepared::Launch(HWND owner) {
   info.hwnd = owner;
   info.lpVerb = L"open";
   info.lpFile = path_.c_str();
+  // Only request a normal post-install restart. The installer retains
+  // its legal review and user confirmation, and Windows retains policy.
+  info.lpParameters = L"--restart-after-update";
   const auto folder = std::filesystem::path(path_).parent_path().wstring();
   info.lpDirectory = folder.c_str();
   info.nShow = SW_SHOWNORMAL;

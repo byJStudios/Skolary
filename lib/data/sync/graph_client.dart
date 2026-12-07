@@ -465,6 +465,8 @@ class JStudiosV080GraphAppRoot {
     required String rootId,
     required JStudiosV080GraphFile? previous,
     required String json,
+    bool Function()? mayCommit,
+    void Function()? onCommitAttempt,
   }) async {
     _selectToken(token);
     if (readOnly) {
@@ -502,6 +504,9 @@ class JStudiosV080GraphAppRoot {
     final sessionBody = jsonEncode({
       'item': {'@microsoft.graph.conflictBehavior': isNew ? 'fail' : 'replace'},
     });
+    if (!(mayCommit?.call() ?? true)) {
+      throw StateError('Cloud write no longer admitted.');
+    }
     final session = await _request(
       'POST',
       _uri(target),
@@ -531,6 +536,11 @@ class JStudiosV080GraphAppRoot {
       'Content-Range': 'bytes 0-${bytes.length - 1}/${bytes.length}',
     };
     await _requireLegacyOpen(token, rootId);
+    if (!(mayCommit?.call() ?? true)) {
+      throw StateError('Cloud write no longer admitted.');
+    }
+    // Beyond this boundary a lost response may conceal a committed write.
+    onCommitAttempt?.call();
     final committed = await _request(
       'PUT',
       uploadUri,

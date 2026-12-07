@@ -31,5 +31,18 @@ try{
  try{& (Join-Path $PSScriptRoot 'Deploy-PublicBetaPages.ps1') -ArtifactDirectory $staged -ValidationDirectory $dir -ReleaseApprovalFile $path -BrowserEvidenceDirectory $dir}catch{if($_.Exception.Message -notmatch 'Not a separately built reviewed'){throw};$rejected=$true}
  if(!$rejected){throw 'Staging erroneously accepted'}
  $checks++
+ $v='1.0.0+80'
+ $record=[ordered]@{schema=2;purpose='skolary-stable-web';sourceCommit=$c;release=$v;legalSha256=$h;sourceReviewed=$true;legalReviewed=$true;authenticatedPortalAccepted=$true;authenticatedWriterAccepted=$true;sdkPhysicalAccepted=$true;localizationReviewed=$true;creditsReviewed=$true}
+ Save
+ $result=Read-SkolaryWebReleaseApproval -Path $path -Commit $c -Release $v -LegalPin $h
+ if(!$result.stable){throw 'Stable fixture not recognized'}
+ $checks++
+ foreach($field in @('authenticatedPortalAccepted','authenticatedWriterAccepted','sdkPhysicalAccepted','localizationReviewed','creditsReviewed')){
+  $record[$field]=$false;Save
+  Reject {Read-SkolaryWebReleaseApproval -Path $path -Commit $c -Release $v -LegalPin $h}
+  $record[$field]=$true
+ }
+ $record.legalSha256='93326ac31049e2767ea12dc986b11650bc8359c7c4bb889959a2a3bd2b4ec080';Save
+ Reject {Read-SkolaryWebReleaseApproval -Path $path -Commit $c -Release $v -LegalPin $record.legalSha256}
  "WEB_RELEASE_REVIEW_FIXTURES_OK | checks=$checks | no upload"
 }finally{Remove-Item -LiteralPath $dir -Recurse -Force}

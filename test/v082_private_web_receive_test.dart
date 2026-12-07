@@ -31,7 +31,11 @@ void main() {
   late MockClient client;
   late PrivateWebReceiveService service;
   String? body;
-  var version = 0, requests = 0;
+  var version = 0, requests = 0, puts = 0, posts = 0;
+  bool loseResponse = false, rejectCommit = false, fence = false;
+  bool rejectSession = false, pauseAfterSession = false;
+  String? sessionEtag;
+  bool createOnly = false;
   late String item;
   late bool active, allowed;
   Future<void> Function()? beforeRequest;
@@ -79,6 +83,15 @@ void main() {
     body = null;
     version = 0;
     requests = 0;
+    puts = 0;
+    posts = 0;
+    loseResponse = false;
+    rejectCommit = false;
+    rejectSession = false;
+    pauseAfterSession = false;
+    fence = false;
+    sessionEtag = null;
+    createOnly = false;
     beforeRequest = null;
     item = 'item';
     active = true;
@@ -86,13 +99,43 @@ void main() {
     client = MockClient((req) async {
       requests++;
       await beforeRequest?.call();
-      expect(req.method, 'GET');
       expect(req.followRedirects, isFalse);
       if (req.url.host == 'graph.microsoft.com') {
         expect(req.headers['authorization'], 'Bearer fixture');
         if (req.url.path.endsWith('/approot')) {
           return http.Response('{"id":"root"}', 200);
         }
+        if (req.url.path.contains('skolary-migration')) {
+          expect(req.method, 'GET');
+          return http.Response('', fence ? 200 : 404);
+        }
+        if (req.method == 'POST') {
+          posts++;
+          expect(service.enableWrites, isTrue);
+          expect(await store.readPendingWrite(store.scope), isNotNull);
+          expect(req.url.path, endsWith('/createUploadSession'));
+          createOnly = body == null;
+          sessionEtag = req.headers['if-match'];
+          if (!createOnly) {
+            expect(sessionEtag, '"v$version"');
+            expect(req.url.path, contains('/items/$item/'));
+          } else {
+            expect(sessionEtag, isNull);
+            expect(req.url.path, contains('school-records-v080-v1.json'));
+          }
+          final json = jsonDecode(req.body) as Map;
+          expect(
+            json['item']['@microsoft.graph.conflictBehavior'],
+            createOnly ? 'fail' : 'replace',
+          );
+          if (rejectSession) return http.Response('', 412);
+          if (pauseAfterSession) allowed = false;
+          return http.Response(
+            '{"uploadUrl":"https://fixture.files.1drv.com/upload"}',
+            200,
+          );
+        }
+        expect(req.method, 'GET');
         expect(req.url.path, contains('school-records-v080-v1.json'));
         if (body == null) return http.Response('', 404);
         final etag = '"v$version"';
@@ -110,6 +153,21 @@ void main() {
       }
       expect(req.url.host, 'fixture.files.1drv.com');
       expect(req.headers.containsKey('authorization'), isFalse);
+      if (req.method == 'PUT') {
+        puts++;
+        expect(service.enableWrites, isTrue);
+        expect(await store.readPendingWrite(store.scope), isNotNull);
+        expect(req.url.path, '/upload');
+        if (rejectCommit ||
+            (createOnly ? body != null : sessionEtag != '"v$version"')) {
+          return http.Response('', 412);
+        }
+        body = req.body;
+        version++;
+        if (loseResponse) return http.Response('', 503);
+        return http.Response('{}', 200);
+      }
+      expect(req.method, 'GET');
       return http.Response(body!, 200);
     });
     service = PrivateWebReceiveService(client: client);
@@ -218,6 +276,286 @@ void main() {
     expect((await run()).status, PrivateWebReceiveStatus.blocked);
     expect(requests, 0);
   });
+  void enableWriter() {
+    service.dispose();
+    service = PrivateWebReceiveService(client: client, enableWrites: true);
+  }
+
+  test(
+    'writer creates initial snapshot, then updates a verified existing file',
+    () async {
+      enableWriter();
+      await local.addSubject('Local');
+      expect((await run()).status, PrivateWebReceiveStatus.current);
+      expect(puts, 1);
+      expect(await store.readPendingWrite(store.scope), isNull);
+      final first = PrivateWebSyncBaseline.decode(
+        (await store.readBase(store.scope))!,
+        user,
+      );
+      expect(
+        first.document.snapshot.fingerprint,
+        (await snap(local)).fingerprint,
+      );
+      final id = (await local.subjects()).single.id;
+      await local.updateSubject(id, name: 'Local B', category: 'regular');
+      expect((await run()).status, PrivateWebReceiveStatus.current);
+      expect(puts, 2);
+      expect(posts, 2);
+      expect(await store.readPendingWrite(store.scope), isNull);
+      expect((await run()).status, PrivateWebReceiveStatus.current);
+      expect(puts, 2);
+    },
+  );
+
+  test(
+    'writer merges independent existing rows and refuses a same-row conflict',
+    () async {
+      enableWriter();
+      final a = await remote.addSubject('A');
+      final b = await remote.addSubject('B');
+      await publish();
+      expect((await run()).status, PrivateWebReceiveStatus.received);
+      await local.updateSubject(a, name: 'Local A', category: 'regular');
+      await remote.updateSubject(b, name: 'Native B', category: 'regular');
+      await publish();
+      expect((await run()).status, PrivateWebReceiveStatus.received);
+      expect(puts, 1);
+      expect(
+        (await local.subjects()).map((x) => x.name),
+        unorderedEquals(['Local A', 'Native B']),
+      );
+      expect(await store.readPendingWrite(store.scope), isNull);
+      await remote.importSyncTables(
+        (await snap(local)).tables,
+        expectedLocalFingerprint: (await snap(remote)).fingerprint,
+      );
+      await local.updateSubject(a, name: 'Local C', category: 'regular');
+      await remote.updateSubject(a, name: 'Native C', category: 'regular');
+      await publish();
+      expect((await run()).status, PrivateWebReceiveStatus.conflict);
+      expect(puts, 1);
+      expect((await local.subjects()).map((x) => x.name), contains('Local C'));
+    },
+  );
+
+  test('lost response retains durable intent and recovers exact bytes without replay', () async {
+    enableWriter();
+    await local.addSubject('Local');
+    loseResponse = true;
+    expect((await run()).status, PrivateWebReceiveStatus.blocked);
+    expect(puts, 1);
+    expect(await store.readPendingWrite(store.scope), isNotNull);
+    expect(await store.readBase(store.scope), isNull);
+    final scope = store.scope;
+    final intent = await store.readPendingWrite(scope);
+    await store.close();
+    store = await SqliteSyncStorage.open(
+      factory: ffi.databaseFactoryFfi,
+      scope: scope,
+      databasePath: path.join(root.path, 'skolary_sync_probe_v1_$scope.sqlite'),
+    );
+    expect(await store.readPendingWrite(scope), intent);
+    service.dispose();
+    service = PrivateWebReceiveService(client: client, enableWrites: true);
+    expect((await run()).status, PrivateWebReceiveStatus.current);
+    expect(puts, 1);
+    expect(posts, 1);
+    expect(await store.readPendingWrite(store.scope), isNull);
+    expect(await store.readBase(store.scope), isNotNull);
+  });
+
+  test(
+    'failed session creation clears only its proven unsent intent',
+    () async {
+      enableWriter();
+      await local.addSubject('Local');
+      rejectSession = true;
+      expect((await run()).status, PrivateWebReceiveStatus.blocked);
+      expect(posts, 1);
+      expect(puts, 0);
+      expect(await store.readPendingWrite(store.scope), isNull);
+      expect(await store.readBase(store.scope), isNull);
+      rejectSession = false;
+      expect((await run()).status, PrivateWebReceiveStatus.current);
+      expect(posts, 2);
+      expect(puts, 1);
+    },
+  );
+
+  test(
+    'closing import gate after session creation never sends payload',
+    () async {
+      enableWriter();
+      await local.addSubject('Local');
+      pauseAfterSession = true;
+      expect((await run()).status, PrivateWebReceiveStatus.blocked);
+      expect(posts, 1);
+      expect(puts, 0);
+      expect(await store.readPendingWrite(store.scope), isNull);
+      expect(await store.readBase(store.scope), isNull);
+      allowed = true;
+      pauseAfterSession = false;
+      expect((await run()).status, PrivateWebReceiveStatus.current);
+      expect(puts, 1);
+    },
+  );
+
+  test('remote changes after local merge keep the recovery journal', () async {
+    enableWriter();
+    final a = await remote.addSubject('A');
+    final b = await remote.addSubject('B');
+    await publish();
+    expect((await run()).status, PrivateWebReceiveStatus.received);
+    final oldBase = await store.readBase(store.scope);
+    await local.updateSubject(a, name: 'Local A', category: 'regular');
+    await remote.updateSubject(b, name: 'Native B', category: 'regular');
+    await publish();
+    var changed = false;
+    beforeRequest = () async {
+      if (puts == 1 &&
+          !changed &&
+          (await local.subjects()).any((x) => x.name == 'Native B')) {
+        changed = true;
+        await remote.updateSubject(
+          b,
+          name: 'Native newer',
+          category: 'regular',
+        );
+        await publish();
+      }
+    };
+    expect((await run()).status, PrivateWebReceiveStatus.conflict);
+    expect(changed, isTrue);
+    expect(puts, 1);
+    expect(await store.readBase(store.scope), oldBase);
+    expect(await store.readPendingWrite(store.scope), isNotNull);
+    expect(
+      (await local.subjects()).map((x) => x.name),
+      unorderedEquals(['Local A', 'Native B']),
+    );
+  });
+
+  test('failed commit retains intent without automatic replay or baseline advancement', () async {
+    enableWriter();
+    await local.addSubject('Local');
+    rejectCommit = true;
+    expect((await run()).status, PrivateWebReceiveStatus.blocked);
+    final intent = await store.readPendingWrite(store.scope);
+    expect(intent, isNotNull);
+    rejectCommit = false;
+    expect((await run()).status, PrivateWebReceiveStatus.blocked);
+    expect(puts, 1);
+    expect(posts, 1);
+    expect(await store.readPendingWrite(store.scope), intent);
+    expect(await store.readBase(store.scope), isNull);
+  });
+
+  test(
+    'writer refuses a revision fence and does not create a pending intent',
+    () async {
+      enableWriter();
+      await local.addSubject('Local');
+      fence = true;
+      expect((await run()).status, PrivateWebReceiveStatus.blocked);
+      expect(puts, 0);
+      expect(posts, 0);
+      expect(await store.readPendingWrite(store.scope), isNull);
+    },
+  );
+
+  test('newer local edits after uncertain upload are preserved', () async {
+    enableWriter();
+    final id = await local.addSubject('Local');
+    loseResponse = true;
+    expect((await run()).status, PrivateWebReceiveStatus.blocked);
+    await local.updateSubject(id, name: 'Newer local', category: 'regular');
+    expect((await run()).status, PrivateWebReceiveStatus.localPending);
+    expect(puts, 1);
+    expect((await local.subjects()).single.name, 'Newer local');
+    expect(await store.readPendingWrite(store.scope), isNull);
+    loseResponse = false;
+    expect((await run()).status, PrivateWebReceiveStatus.current);
+    expect(puts, 2);
+    expect((await local.subjects()).single.name, 'Newer local');
+  });
+
+  test('regular uploads do not exhaust the immutable backup quota', () async {
+    enableWriter();
+    final id = await local.addSubject('First');
+    expect((await run()).status, PrivateWebReceiveStatus.current);
+    final existing = await store.writeBackup(
+      store.scope,
+      'manual',
+      utf8.encode('keep me'),
+    );
+    for (var i = 0; i < SqliteSyncStorage.maxBackups + 2; i++) {
+      final old = body;
+      await local.updateSubject(id, name: 'Change $i', category: 'regular');
+      expect((await run()).status, PrivateWebReceiveStatus.current);
+      final saved = await store.readBrowserWriteRecovery(store.scope);
+      expect(saved.cloud, old);
+      expect(saved.local, isNotNull);
+    }
+    expect(await store.readBackup(store.scope, existing), 'keep me');
+    expect(puts, SqliteSyncStorage.maxBackups + 3);
+  });
+
+  test(
+    'repeated receives work even with full immutable backup quota',
+    () async {
+      final id = await remote.addSubject('Native');
+      await publish();
+      expect((await run()).status, PrivateWebReceiveStatus.received);
+      final existing = await store.writeBackup(
+        store.scope,
+        'manual',
+        utf8.encode('keep'),
+      );
+      for (var i = 1; i < SqliteSyncStorage.maxBackups; i++) {
+        await store.writeBackup(store.scope, 'manual', utf8.encode('keep $i'));
+      }
+      for (var i = 0; i < SqliteSyncStorage.maxBackups + 2; i++) {
+        final previous = await store.readBase(store.scope);
+        await remote.updateSubject(id, name: 'Native $i', category: 'regular');
+        await publish();
+        expect((await run()).status, PrivateWebReceiveStatus.received);
+        expect(await store.readBrowserReceiveRecovery(store.scope), previous);
+        expect(
+          (await snap(local)).fingerprint,
+          (await snap(remote)).fingerprint,
+        );
+      }
+      expect(await store.readBackup(store.scope, existing), 'keep');
+      expect(puts, 0);
+      expect(posts, 0);
+    },
+  );
+
+  test(
+    'receive interrupted after import retains ancestor until confirmation',
+    () async {
+      final id = await remote.addSubject('Native');
+      await publish();
+      expect((await run()).status, PrivateWebReceiveStatus.received);
+      final old = await store.readBase(store.scope);
+      await remote.updateSubject(id, name: 'Native next', category: 'regular');
+      await publish();
+      await local.importSyncTables(
+        (await snap(remote)).tables,
+        expectedLocalFingerprint: (await snap(local)).fingerprint,
+      );
+      // Simulate process loss after SQLite import but before baseline commit.
+      expect(await store.readBase(store.scope), old);
+      expect(await store.readBrowserReceiveRecovery(store.scope), isNull);
+      expect((await run()).status, PrivateWebReceiveStatus.current);
+      expect(await store.readBrowserReceiveRecovery(store.scope), old);
+      expect(await store.readBase(store.scope), isNot(old));
+      expect((await run()).status, PrivateWebReceiveStatus.current);
+      expect(await store.readBrowserReceiveRecovery(store.scope), old);
+    },
+  );
+
   test('missing cloud never causes upload', () async {
     expect((await run()).status, PrivateWebReceiveStatus.noCloud);
     await local.addSubject('Local');

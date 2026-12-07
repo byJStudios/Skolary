@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/widgets.dart';
 
+import '../../core/updates/update_pause_lease.dart';
 import 'private_web_receive_service.dart';
 import 'sync_drain_gate.dart';
 
@@ -43,6 +44,19 @@ class PrivateWebReceiveCoordinator extends ChangeNotifier
   bool get busy => _busy;
   PrivateWebReceiveResult? get result => _result;
   int get revision => _revision;
+
+  /// Temporarily stop new receives, let admitted work finish, and resume
+  /// normally if update preparation is cancelled. Never seal the revision lane.
+  UpdatePauseLease? pauseForUpdate() {
+    if (_closed) return null;
+    return _revisionDrain.tryPause(
+      onRelease: () {
+        if (!_closed && _enabled && _active && canImport()) {
+          unawaited(Future<void>.microtask(check));
+        }
+      },
+    );
+  }
 
   /// Stop the legacy receive scheduler and drain an in-flight import before
   /// a revision replica may use the same local school repository.

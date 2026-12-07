@@ -6,6 +6,7 @@ import 'dart:ui' as ui;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import '../../core/microsoft_user.dart';
+import '../../core/platform/browser_transaction_lock.dart';
 import '../../domain/signature_cloud_protocol.dart';
 import 'signature_vault_codec.dart';
 import '../../core/updates/update_activity_gate.dart';
@@ -44,7 +45,10 @@ class JStudiosSignatureVault {
         _tails[scope] = gate.future;
         try {
           if (previous != null) await previous;
-          return await action();
+          return await withBrowserTransactionLock(
+            browserSecureStorageLock,
+            action,
+          );
         } finally {
           if (identical(_tails[scope], gate.future)) _tails.remove(scope);
           gate.complete();

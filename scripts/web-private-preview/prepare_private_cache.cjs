@@ -72,7 +72,9 @@ self.addEventListener("message",event=>{
     const state=await self.navigator.locks.query();
     const workspace=state.held.find(lock=>lock.name==="skolary-private-preview-v1"&&lock.mode==="exclusive");
     const witness=state.held.find(lock=>lock.name==="skolary-pwa-handoff:"+proof&&lock.mode==="exclusive");
-    return Boolean(workspace?.clientId&&witness?.clientId===workspace.clientId);
+    const portal=state.held.find(lock=>lock.name==="skolary-private-signature-portal-v1");
+    return Boolean(workspace?.clientId&&witness?.clientId===workspace.clientId&&
+      (!portal||(portal.mode==="exclusive"&&portal.clientId===workspace.clientId)));
    };
    if(!(await ownsLock()))return;
    const windows=await self.clients.matchAll({type:"window",includeUncontrolled:true});

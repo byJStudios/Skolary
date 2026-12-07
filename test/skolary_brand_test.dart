@@ -21,11 +21,14 @@ void main() {
     const hostedPilot =
         bool.fromEnvironment('SKOLARY_PRIVATE_WEB_PREVIEW') &&
         bool.fromEnvironment('SKOLARY_PILOT_WEB');
-    expect(SkolaryBrand.betaBuild, tester || hostedPilot);
+    const stable = bool.fromEnvironment('SKOLARY_STABLE_BRANDING');
+    expect(SkolaryBrand.betaBuild, !stable && (tester || hostedPilot));
     expect(AccessControl.testerBuild, tester);
     expect(
       SkolaryBrand.appTitle,
-      tester || hostedPilot ? 'Skolary (Beta)' : 'Skolary by JStudios',
+      !stable && (tester || hostedPilot)
+          ? 'Skolary (Beta)'
+          : 'Skolary by JStudios',
     );
   });
 
@@ -41,7 +44,7 @@ void main() {
     expect(
       gradle,
       contains(
-        'manifestPlaceholders["jstudiosAppLabel"] = if (betaBuild) "Skolary (Beta)" else "Skolary"',
+        'manifestPlaceholders["jstudiosAppLabel"] = if (betaBranding) "Skolary (Beta)" else "Skolary"',
       ),
     );
     expect(manifest, contains('com.jstudios.schulmanager'));

@@ -19,6 +19,7 @@ async function request({sender=source,target=version,proof=nonce,locks=[lock,wit
  return {reply,skips};
 }
 test('exact inert handoff owns workspace and is sole scoped client',async()=>assert.deepEqual(await request(),{reply:true,skips:1}));
+test('new handoff also owns portal lease',async()=>assert.deepEqual(await request({locks:[lock,witness,{name:'skolary-private-signature-portal-v1',mode:'exclusive',clientId:lock.clientId}]}),{reply:true,skips:1}));
 for(const [name,opts] of [
  ['ordinary app',{sender:{...source,url:origin+scope}}],
  ['wrong target',{target:'b'.repeat(64)}],
@@ -27,6 +28,7 @@ for(const [name,opts] of [
  ['missing lock',{locks:[]}],
  ['missing witness',{locks:[lock]}],
  ['mismatched lock owner',{locks:[lock,{...witness,clientId:'other'}]}],
+ ['other portal owner',{locks:[lock,witness,{name:'skolary-private-signature-portal-v1',mode:'exclusive',clientId:'other'}]}],
  ['invalid proof',{proof:'invalid'}],
  ['different proof',{proof:'b1234567-1234-4567-8123-a123456789ab'}],
  ['other owner',{locks:[{...lock,clientId:'other'},witness]}],

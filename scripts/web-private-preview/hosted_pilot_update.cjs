@@ -139,8 +139,14 @@ async function assertMain(tab,i){
  // A second scope-controlled but lock-blocked tab must delay activation.
  const blockerTarget=await(await fetch(base+'/json/new?about:blank',{method:'PUT'})).json();
  const blocker=await connect(blockerTarget);
- await blocker.call('Page.navigate',{url});
- await until(blocker,'JSON.stringify({lock:document.documentElement?.dataset.storageLock,controlled:!!navigator.serviceWorker.controller})',s=>s.lock==='blocked'&&s.controlled,'second tab controlled but blocked');
+ const parallelPortal=fs.readFileSync(path.join(roots[0],'private-preview','entry.js'),'utf8').includes('const parallelPortalEnabled = true;');
+ await blocker.call('Page.navigate',{url:parallelPortal?url+'?view=signatures':url});
+ if(parallelPortal){
+   await blocker.call('Page.bringToFront');await waitApp(blocker);
+   if(await evaluate(blocker,'document.documentElement.dataset.storageRole')!=='signatures')throw Error('Missing live portal lease');
+   console.log('UPDATE_ACTIVE_PORTAL_BLOCKER_READY');
+ }else await until(blocker,'JSON.stringify({lock:document.documentElement?.dataset.storageLock,controlled:!!navigator.serviceWorker.controller})',s=>s.lock==='blocked'&&s.controlled,'second tab controlled but blocked');
+ await first.call('Page.bringToFront');
  const click=await first.call('Runtime.evaluate',{expression:'document.querySelector("#skolary-update-action").click();true',returnByValue:true,userGesture:true});
  if(click.exceptionDetails)throw Error('Update click failed');
  let second;

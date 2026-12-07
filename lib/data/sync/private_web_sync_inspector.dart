@@ -12,6 +12,7 @@ import 'private_web_sync_baseline.dart';
 import '../school_repository.dart';
 import 'graph_client.dart';
 import 'pending_write.dart';
+import 'private_web_write_recovery.dart';
 
 enum PrivateWebSyncComparison { absent, identical, different }
 
@@ -48,7 +49,8 @@ class PrivateWebSyncInspection {
   }) : _ticket = null,
        _exporter = null,
        _confirmer = null,
-       manualReview = null;
+       manualReview = null,
+       writeRecovery = null;
 
   const PrivateWebSyncInspection._({
     required this.comparison,
@@ -60,6 +62,7 @@ class PrivateWebSyncInspection {
     this._exporter,
     this._confirmer,
     this.manualReview,
+    this.writeRecovery,
   });
 
   final PrivateWebSyncComparison comparison;
@@ -71,6 +74,7 @@ class PrivateWebSyncInspection {
   final CloudBackupExporter? _exporter;
   final InitialBaselineConfirmer? _confirmer;
   final ManualSyncReview? manualReview;
+  final PrivateWebWriteRecoveryReview? writeRecovery;
 
   bool get canConfirmInitialBaseline =>
       _confirmer != null &&
@@ -90,6 +94,7 @@ class PrivateWebSyncInspection {
     exporter: _exporter,
     confirmer: confirmer,
     manualReview: manualReview,
+    writeRecovery: writeRecovery,
   );
 
   Future<void> confirmInitialBaseline() async {
@@ -115,6 +120,7 @@ class PrivateWebSyncInspection {
           exporter: exporter,
           confirmer: _confirmer,
           manualReview: manualReview,
+          writeRecovery: writeRecovery,
         );
 
   Future<Uint8List> createEncryptedCloudBackup(String password) async {
@@ -152,6 +158,8 @@ class PrivateWebSyncInspector {
     required Future<JStudiosV080Snapshot> Function() readLocal,
     required bool Function() sessionActive,
     Future<PrivateWebBaselineState> Function()? readBaseline,
+    PrivateWebRecoveryReader? readPendingRecovery,
+    Future<void> Function(JStudiosV080Snapshot)? validateRecovery,
   }) async {
     _requireActive(sessionActive);
     final before = await readLocal();
@@ -196,6 +204,25 @@ class PrivateWebSyncInspector {
             base != null && file != null && base.itemId != file.id,
       );
     }
+    PrivateWebWriteRecoveryReview? writeRecovery;
+    if (plan?.action == ManualSyncAction.pendingWrite &&
+        readPendingRecovery != null &&
+        validateRecovery != null) {
+      try {
+        writeRecovery = await PrivateWebWriteRecoveryReview.inspect(
+          user: user,
+          read: readPendingRecovery,
+          sessionActive: sessionActive,
+          validate: validateRecovery,
+          remoteId: file?.id,
+          remoteEtag: file?.etag,
+          remoteContent: file?.content,
+        );
+      } catch (_) {
+        // Older or damaged journals remain blocked; never invent a recovery.
+        _requireActive(sessionActive);
+      }
+    }
     final after = await readLocal();
     _requireActive(sessionActive);
     if (after.fingerprint != before.fingerprint) {
@@ -212,6 +239,7 @@ class PrivateWebSyncInspector {
       cloudWrittenAt: cloud?.writtenAt,
       checkedAt: DateTime.now(),
       manualReview: plan,
+      writeRecovery: writeRecovery,
       ticket: file == null
           ? null
           : PrivateWebCloudBackupTicket._(

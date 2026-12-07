@@ -69,6 +69,155 @@ void main() {
       }
     },
   );
+  test(
+    'browser confirmation atomically advances only matching base and intent',
+    () async {
+      var store = await open();
+      await store.writeBase(scope, utf8.encode('old'));
+      await expectLater(
+        store.prepareBrowserWrite(
+          scope,
+          expectedBase: 'wrong',
+          bytes: utf8.encode('intent'),
+          localRecovery: 'local',
+          cloudRecovery: 'cloud',
+        ),
+        throwsA(isA<SyncStorageUnavailable>()),
+      );
+      expect(await store.readPendingWrite(scope), isNull);
+      await store.prepareBrowserWrite(
+        scope,
+        expectedBase: 'old',
+        bytes: utf8.encode('intent'),
+        localRecovery: 'local',
+        cloudRecovery: 'cloud',
+      );
+      await store.close();
+      store = await open();
+      try {
+        expect(await store.readBase(scope), 'old');
+        expect(await store.readPendingWrite(scope), 'intent');
+        expect(await store.readPendingBrowserRecovery(scope, 'intent'), (
+          local: 'local',
+          cloud: 'cloud',
+        ));
+        await expectLater(
+          store.clearPendingWrite(scope, 'intent'),
+          throwsA(isA<SyncStorageUnavailable>()),
+        );
+        await expectLater(
+          store.confirmBrowserWrite(
+            scope,
+            expectedBase: 'wrong',
+            expectedPending: 'intent',
+            bytes: utf8.encode('new'),
+          ),
+          throwsA(isA<SyncStorageUnavailable>()),
+        );
+        await expectLater(
+          store.confirmBrowserWrite(
+            scope,
+            expectedBase: 'old',
+            expectedPending: 'wrong',
+            bytes: utf8.encode('new'),
+          ),
+          throwsA(isA<SyncStorageUnavailable>()),
+        );
+        await expectLater(
+          store.replaceConfirmedBase(
+            scope,
+            expected: 'old',
+            bytes: utf8.encode('other'),
+          ),
+          throwsA(isA<SyncStorageUnavailable>()),
+        );
+        expect(await store.readBase(scope), 'old');
+        expect(await store.readPendingWrite(scope), 'intent');
+        await store.confirmBrowserWrite(
+          scope,
+          expectedBase: 'old',
+          expectedPending: 'intent',
+          bytes: utf8.encode('new'),
+        );
+        expect(await store.readBase(scope), 'new');
+        expect(await store.readPendingWrite(scope), isNull);
+        expect(await store.readBrowserWriteRecovery(scope), (
+          local: 'local',
+          cloud: 'cloud',
+        ));
+        await store.prepareBrowserWrite(
+          scope,
+          expectedBase: 'new',
+          bytes: utf8.encode('second'),
+          localRecovery: 'new local',
+          cloudRecovery: 'new cloud',
+        );
+        expect(await store.readBrowserWriteRecovery(scope), (
+          local: 'local',
+          cloud: 'cloud',
+        ));
+        await store.cancelUnsentBrowserWrite(scope, 'second');
+        expect(await store.readPendingWrite(scope), isNull);
+        expect(await store.readBrowserWriteRecovery(scope), (
+          local: 'local',
+          cloud: 'cloud',
+        ));
+        await store.close();
+        store = await open();
+        expect(await store.readBase(scope), 'new');
+        expect(await store.readPendingWrite(scope), isNull);
+      } finally {
+        await store.close();
+      }
+    },
+  );
+
+  test(
+    'receive ancestor rotates only with an exact successful base replacement',
+    () async {
+      var store = await open();
+      await store.writeBase(scope, utf8.encode('first'));
+      await store.replaceConfirmedBase(
+        scope,
+        expected: 'first',
+        bytes: utf8.encode('second'),
+        preserveReceiveAncestor: true,
+      );
+      await expectLater(
+        store.replaceConfirmedBase(
+          scope,
+          expected: 'stale',
+          bytes: utf8.encode('third'),
+          preserveReceiveAncestor: true,
+        ),
+        throwsA(isA<SyncStorageUnavailable>()),
+      );
+      expect(await store.readBase(scope), 'second');
+      expect(await store.readBrowserReceiveRecovery(scope), 'first');
+      await store.close();
+      store = await open();
+      try {
+        expect(await store.readBrowserReceiveRecovery(scope), 'first');
+        await store.replaceConfirmedBase(
+          scope,
+          expected: 'second',
+          bytes: utf8.encode('third'),
+          preserveReceiveAncestor: true,
+        );
+        expect(await store.readBase(scope), 'third');
+        expect(await store.readBrowserReceiveRecovery(scope), 'second');
+        await store.replaceConfirmedBase(
+          scope,
+          expected: 'third',
+          bytes: utf8.encode('metadata'),
+        );
+        expect(await store.readBrowserReceiveRecovery(scope), 'second');
+      } finally {
+        await store.close();
+      }
+    },
+  );
+
   test('modified digest or payload rejected before use', () async {
     final store = await open();
     await store.writeBase(scope, utf8.encode('first'));

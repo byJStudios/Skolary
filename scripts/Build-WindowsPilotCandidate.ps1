@@ -27,7 +27,8 @@ $deployment=Get-SkolaryDeploymentConfig -Root $repo -RequireConfigured
 if($AdmissionApiId -and $AdmissionApiId -cne $deployment.admissionApiId){throw 'Admission API differs from configured deployment'}
 $config=Get-SkolaryCandidateConfig -Root $repo -ApprovedLegalBundleSha256 $ApprovedLegalBundleSha256 -TesterCandidate:$TesterCandidate -RequireCentralAuthority -EnableSignatureCloudPreview:$EnableSignatureCloudPreview -EnableVerifiedSignatureV3Preview:$EnableVerifiedSignatureV3Preview -EnableSignatureHdWrite:$EnableSignatureHdWrite -AdmissionApiId $AdmissionApiId -EnableDirectoryAdmission:$EnableDirectoryAdmission -EnableOta:$EnableOta -OtaChannel $OtaChannel -EnableWindowsInstallHandoff:$EnableWindowsInstallHandoff
 if($EnableWindowsInstallHandoff -and $InspectionOnly){throw 'Windows handoff not allowed in inspection builds'}
-if($EnableOta -and !$config.otaTrust.windowsPublisherSha256){throw 'Windows OTA requires an explicitly pinned Authenticode publisher'}
+if($EnableOta -and !$config.otaTrust.windowsPublisherSha256 -and
+   $config.dartDefines -notcontains '--dart-define=SKOLARY_OTA_WINDOWS_MANIFEST_TRUST=true'){throw 'Windows OTA requires an explicit publisher or manifest-trust handoff'}
 & (Join-Path $PSScriptRoot 'Verify-IconAssets.ps1')
 $key=(Get-Content (Join-Path $repo 'scripts/skolary-invitation-public-key.txt') -Raw).Trim()
 $admin=if($TesterCandidate){''}else{(Get-Content (Join-Path $repo 'config/jstudios_admin_oid.txt') -Raw).Trim()}

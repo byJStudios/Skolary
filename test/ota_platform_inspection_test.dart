@@ -70,6 +70,7 @@ void main() {
     String pin = '',
     bool install = false,
     bool winInstall = false,
+    bool manifestTrust = false,
   }) => OtaNativeController(
     transport: OtaNativeTransport(
       OtaGate(trust, store),
@@ -95,11 +96,16 @@ void main() {
         ? const OtaAndroidInstaller(channel: installChannel)
         : null,
     windowsInstaller: winInstall
-        ? OtaWindowsInstaller(channel: channel, publisherSha256: pin)
+        ? OtaWindowsInstaller(
+            channel: channel,
+            publisherSha256: pin,
+            manifestTrust: manifestTrust,
+          )
         : null,
     inspector: OtaPlatformInspector(
       channel: channel,
       windowsPublisherSha256: pin,
+      windowsManifestTrust: manifestTrust,
     ),
   );
 
@@ -148,6 +154,76 @@ void main() {
       expect(calls, isEmpty);
     },
   );
+  test('manifest-only Windows handoff verifies offer and keeps preparation separate', () async {
+    controller = make(
+      platform: OtaPlatform.windows,
+      winInstall: true,
+      manifestTrust: true,
+    );
+    await stage();
+    expect(controller.canInstall, isTrue);
+    expect(
+      await controller.inspectStagedForInstall(),
+      OtaInstallInspection.compatible,
+    );
+    expect((calls.single.arguments as Map)['publisherSha256'], '');
+    calls.clear();
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      calls.add(call);
+      return call.method == 'prepareWindowsInstall'
+          ? 'prepared:31'
+          : 'launched';
+    });
+    expect(
+      await controller.installStaged(() => true),
+      OtaInstallOutcome.launched,
+    );
+    expect(calls.map((c) => c.method), [
+      'prepareWindowsInstall',
+      'launchWindowsInstall',
+    ]);
+    expect((calls.first.arguments as Map)['sha256'], fixture.digest);
+    expect((calls.first.arguments as Map)['publisherSha256'], '');
+  });
+
+  test(
+    'manifest trust does not accept a malformed configured publisher',
+    () async {
+      controller = make(
+        platform: OtaPlatform.windows,
+        pin: 'invalid',
+        winInstall: true,
+        manifestTrust: true,
+      );
+      await stage();
+      expect(controller.canInstall, isFalse);
+      expect(
+        await controller.inspectStagedForInstall(),
+        OtaInstallInspection.missingPublisher,
+      );
+      expect(calls, isEmpty);
+    },
+  );
+
+  test(
+    'manifest trust rejects altered download before native handoff',
+    () async {
+      controller = make(
+        platform: OtaPlatform.windows,
+        winInstall: true,
+        manifestTrust: true,
+      );
+      await stage();
+      final staged = root.listSync(recursive: true).whereType<File>().single;
+      await staged.writeAsBytes([1, 2, 3]);
+      expect(
+        await controller.installStaged(() => true),
+        OtaInstallOutcome.notReady,
+      );
+      expect(calls, isEmpty);
+    },
+  );
+
   test('Windows sends exact version components and pinned publisher', () async {
     controller = make(platform: OtaPlatform.windows, pin: 'c' * 64);
     await stage();

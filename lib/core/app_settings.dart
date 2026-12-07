@@ -317,6 +317,21 @@ class AppSettingsController extends ChangeNotifier {
     return true;
   }
 
+  /// The isolated signature portal is a reader of account preferences.
+  /// It never runs school setup or rewrites normal workspace settings.
+  Future<void> loadSignaturePortalLanguage(String fallback) =>
+      _updateActivity.run(() async {
+        final stored = await _prefs.getString(_key('language'));
+        language = languages.contains(stored)
+            ? stored!
+            : stored == 'system'
+            ? 'system'
+            : languages.contains(fallback)
+            ? fallback
+            : 'system';
+        notifyListeners();
+      });
+
   Future<void> load() => _updateActivity.run(() async {
     privateWebReceiveEnabled = await _prefs.getBool(
       _key('privateWebReceiveEnabled'),

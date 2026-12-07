@@ -8,6 +8,8 @@ import '../../domain/sync/snapshot_protocol.dart';
 import '../school_repository.dart';
 import '../storage/sqlite_sync_storage.dart';
 import 'graph_client.dart';
+import 'private_web_receive_service.dart';
+import 'private_web_sync_baseline.dart';
 import 'sync_service.dart';
 
 class TenantSafeSyncProbeException implements Exception {
@@ -215,6 +217,223 @@ class TenantSafeSyncProbe {
       );
     } finally {
       sync?.dispose();
+      graph.dispose();
+      await storage?.close();
+      await repository?.close();
+    }
+  }
+
+  /// Exercises the actual browser writer on a separate fresh synthetic file.
+  /// The first successful response is discarded; subsequent writes use the
+  /// normal transport only after the durable journal has been reconciled.
+  Future<String> runBrowserWriter({
+    required String nonce,
+    required Future<String> Function() tokenProvider,
+    required bool Function() active,
+  }) async {
+    final name = JStudiosV080GraphAppRoot.probeFileName(nonce);
+    final identity = JStudiosV080SyncService.tenantProbeIdentity(nonce);
+    final fault = _SingleCommitResponseLoss(client);
+    final graph = JStudiosV080GraphAppRoot.tenantProbe(
+      nonce: nonce,
+      client: client,
+    );
+    JStudiosSchoolRepository? repository;
+    SqliteSyncStorage? storage;
+    PrivateWebReceiveService? service;
+    var phase = 'browser-writer-fresh-cloud';
+    void require(bool condition) {
+      if (!condition || !active()) throw TenantSafeSyncProbeException(phase);
+    }
+
+    Future<String> token() async {
+      require(true);
+      final value = await tokenProvider();
+      require(true);
+      return value;
+    }
+
+    Future<JStudiosV080GraphFile> remoteFile() async =>
+        (await graph.read(await token(), forceFresh: true)).file!;
+    JStudiosV080Snapshot parse(JStudiosV080GraphFile file) =>
+        JStudiosV080CloudDocument.parse(
+          file.content,
+          identity.tenantId,
+          identity.id,
+          JStudiosSchoolRepository.syncTables.toSet(),
+        ).snapshot;
+    try {
+      require((await graph.read(await token(), forceFresh: true)).file == null);
+      phase = 'browser-writer-fresh-local';
+      final repo = await JStudiosSchoolRepository.open(
+        tenantId: identity.tenantId,
+        userId: identity.id,
+        factory: factory,
+        rootDirectory: testRoot,
+      );
+      repository = repo;
+      Future<JStudiosV080Snapshot> local() async =>
+          JStudiosV080Snapshot(tables: await repo.exportSyncTables());
+      require((await local()).isEmpty);
+      final scope = RegExp(r'^school_([a-f0-9]{64})\.sqlite$')
+          .firstMatch(repo.accountScope)!
+          .group(1)!;
+      final filename = 'skolary_sync_probe_v1_$scope.sqlite';
+      Future<SqliteSyncStorage> openStore() => SqliteSyncStorage.open(
+        factory: factory,
+        scope: scope,
+        databasePath: testRoot == null
+            ? '/$filename'
+            : path.join(testRoot!, filename),
+      );
+      storage = await openStore();
+      require(
+        await storage.readBase(scope) == null &&
+            await storage.readPendingWrite(scope) == null,
+      );
+      Future<PrivateWebReceiveResult> run() => service!.run(
+        user: identity,
+        repository: repo,
+        storage: storage!,
+        tokenProvider: token,
+        sessionActive: active,
+        mayImport: active,
+      );
+      Future<void> confirmed(PrivateWebReceiveStatus status) async {
+        require((await run()).status == status);
+        final actual = await remoteFile();
+        final base = PrivateWebSyncBaseline.decode(
+          (await storage!.readBase(scope))!,
+          identity,
+        );
+        require(
+          await storage!.readPendingWrite(scope) == null &&
+              base.itemId == actual.id &&
+              base.etag == actual.etag &&
+              base.rawDocument == actual.content &&
+              (await local()).fingerprint == parse(actual).fingerprint,
+        );
+      }
+
+      Future<void> remoteEdit(int id, String value) async {
+        final grant = await token();
+        final current = await graph.read(grant, forceFresh: true);
+        final before = current.file!;
+        final tables = <String, List<Map<String, Object?>>>{
+          for (final entry in parse(before).tables.entries)
+            entry.key: [
+              for (final row in entry.value) Map<String, Object?>.from(row),
+            ],
+        };
+        tables['subjects']!.singleWhere((r) => r['id'] == id)['name'] = value;
+        final next = JStudiosV080Snapshot(tables: tables);
+        await graph.upload(
+          token: grant,
+          rootId: current.rootId,
+          previous: before,
+          json: JStudiosV080CloudDocument(
+            tenantId: identity.tenantId,
+            userId: identity.id,
+            writer: 'synthetic-other-device',
+            writtenAt: DateTime.now().toUtc(),
+            snapshot: next,
+          ).toJson(),
+          mayCommit: active,
+        );
+        final actual = await remoteFile();
+        require(
+          actual.id == before.id &&
+              actual.etag != before.etag &&
+              parse(actual).fingerprint == next.fingerprint,
+        );
+      }
+
+      phase = 'browser-writer-lost-response';
+      service = PrivateWebReceiveService.tenantProbe(
+        nonce: nonce,
+        client: fault,
+      );
+      final a = await repo.addSubject('Synthetic A');
+      final b = await repo.addSubject('Synthetic B');
+      final lost = await run();
+      require(
+        lost.status == PrivateWebReceiveStatus.blocked &&
+            fault.responseDiscarded &&
+            fault.putAttempts == 1 &&
+            await storage.readBase(scope) == null,
+      );
+      final pending = await storage.readPendingWrite(scope);
+      require(pending != null);
+      final beforeRecovery = await remoteFile();
+
+      phase = 'browser-writer-reopen-recovery';
+      service.dispose();
+      service = null;
+      await storage.close();
+      storage = null;
+      storage = await openStore();
+      require(await storage.readPendingWrite(scope) == pending);
+      service = PrivateWebReceiveService.tenantProbe(
+        nonce: nonce,
+        client: fault,
+      );
+      await confirmed(PrivateWebReceiveStatus.current);
+      final afterRecovery = await remoteFile();
+      require(
+        afterRecovery.id == beforeRecovery.id &&
+            afterRecovery.etag == beforeRecovery.etag &&
+            afterRecovery.content == beforeRecovery.content &&
+            fault.putAttempts == 1,
+      );
+
+      phase = 'browser-writer-local-upload';
+      service.dispose();
+      service = PrivateWebReceiveService.tenantProbe(
+        nonce: nonce,
+        client: client,
+      );
+      await repo.updateSubject(a, name: 'Local A', category: 'regular');
+      await confirmed(PrivateWebReceiveStatus.current);
+      phase = 'browser-writer-cloud-receive';
+      await remoteEdit(b, 'Cloud B');
+      await confirmed(PrivateWebReceiveStatus.received);
+      phase = 'browser-writer-independent-merge';
+      await repo.updateSubject(a, name: 'Local A second', category: 'regular');
+      await remoteEdit(b, 'Cloud B second');
+      await confirmed(PrivateWebReceiveStatus.received);
+      require(
+        (await repo.subjects()).map((s) => s.name).toSet().containsAll([
+          'Local A second',
+          'Cloud B second',
+        ]),
+      );
+      phase = 'browser-writer-conflict';
+      final oldBase = await storage.readBase(scope);
+      await repo.updateSubject(
+        a,
+        name: 'Local conflict A',
+        category: 'regular',
+      );
+      await remoteEdit(a, 'Cloud conflict A');
+      final localConflict = await local();
+      final cloudConflict = await remoteFile();
+      require((await run()).status == PrivateWebReceiveStatus.conflict);
+      final finalCloud = await remoteFile();
+      require(
+        finalCloud.id == cloudConflict.id &&
+            finalCloud.etag == cloudConflict.etag &&
+            finalCloud.content == cloudConflict.content &&
+            (await local()).fingerprint == localConflict.fingerprint &&
+            await storage.readBase(scope) == oldBase &&
+            await storage.readPendingWrite(scope) == null,
+      );
+      return name;
+    } catch (error) {
+      if (error is TenantSafeSyncProbeException) rethrow;
+      // Do not surface signed URLs, school records or raw provider errors.
+      throw TenantSafeSyncProbeException(phase);
+    } finally {
+      service?.dispose();
       graph.dispose();
       await storage?.close();
       await repository?.close();

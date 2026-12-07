@@ -149,9 +149,13 @@ class _JStudiosAccessGateState extends State<JStudiosAccessGate> {
   final _loginLanguageStore = LoginLanguagePreference();
   String _loginLanguage = 'system';
   int _languageSelection = 0;
-  static const _firstLanguageEnabled = bool.fromEnvironment(
-    'SKOLARY_OOBE_ENABLED',
-  );
+  bool get _isolatedSignaturePortal =>
+      kIsWeb &&
+      JStudiosAppVersion.parallelSignaturePortalPreview &&
+      SignaturePortal.requested(Uri.base);
+  bool get _firstLanguageEnabled =>
+      !_isolatedSignaturePortal &&
+      const bool.fromEnvironment('SKOLARY_OOBE_ENABLED');
   bool _chooseInitialLanguage = false;
   bool _firstRunSession = false;
   bool _chooseInitialDesign = false;
@@ -691,7 +695,7 @@ class _JStudiosAccessGateState extends State<JStudiosAccessGate> {
     );
 
     try {
-      await _offerInitialOobe(user, settings);
+      if (!_isolatedSignaturePortal) await _offerInitialOobe(user, settings);
       if (!mounted || _webExitInProgress) {
         settings.dispose();
         return;
@@ -706,6 +710,38 @@ class _JStudiosAccessGateState extends State<JStudiosAccessGate> {
           throw StateError('Private Browser-Vorschau nicht konfiguriert.');
         }
         await prepare(user);
+      }
+      if (_isolatedSignaturePortal) {
+        await settings.loadSignaturePortalLanguage(_loginLanguage);
+        if (!mounted || _webExitInProgress) {
+          settings.dispose();
+          return;
+        }
+        if (!_auth.browserIdentityMatches(user)) {
+          throw StateError('Browser identity no longer verified.');
+        }
+        // Legal and admission gates have completed. A signature-only
+        // document must never inspect or register school SQLite storage.
+        setState(() {
+          _revisionOnly = false;
+          _revisionOwner = null;
+          _signatureSigningOut = false;
+          _user = user;
+          _firstRunSession = false;
+          _earlyChoice = null;
+          _pendingUser = null;
+          _pendingReceivePreference = null;
+          _profile = LocalUserProfile(displayName: user.displayName);
+          _settings = settings;
+          _avatar = null;
+          _busy = false;
+          _restoring = false;
+          _error = null;
+          _restoreError = null;
+          _adminPanelOpen = false;
+        });
+        opening = false;
+        return;
       }
       await settings.load();
       try {
@@ -1061,6 +1097,25 @@ class _JStudiosAccessGateState extends State<JStudiosAccessGate> {
             raw: await store.readBase(store.scope),
             pending: await store.readPendingWrite(store.scope) != null,
           );
+        } finally {
+          await store.close();
+        }
+      },
+      readPendingRecovery: () async {
+        if (!active()) throw StateError('Workspace closed.');
+        final store = await SqliteSyncStorage.openPrivate(
+          JStudiosSchoolRepository.scopedFileName(user.tenantId, user.id),
+        );
+        try {
+          final intent = await store.readPendingWrite(store.scope);
+          if (!active()) throw StateError('Workspace closed.');
+          if (intent == null) return null;
+          final saved = await store.readPendingBrowserRecovery(
+            store.scope,
+            intent,
+          );
+          if (!active()) throw StateError('Workspace closed.');
+          return (intent: intent, local: saved.local, cloud: saved.cloud);
         } finally {
           await store.close();
         }

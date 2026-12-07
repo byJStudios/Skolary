@@ -10,6 +10,8 @@ const pin=crypto.createHash('sha256').update(cert.publicKey.export({type:'spki',
 const types={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.wasm':'application/wasm','.json':'application/json','.png':'image/png','.otf':'font/otf','.ttf':'font/ttf','.svg':'image/svg+xml','.bin':'application/octet-stream'};
 const evidence=JSON.parse(fs.readFileSync(process.argv[5]||path.join(root,'private-static-cache-evidence.json'),'utf8'));
 const requireSetup=process.argv[6]==='require-setup';
+const targetConfig=JSON.parse(fs.readFileSync(path.join(out,'PilotTarget.json'),'utf8'));
+const parallelPortal=targetConfig.parallelSignaturePortalPreview===true||targetConfig.stableWebRelease===true;
 let served=0,proc;const sockets=[];
 const proxy=http.createServer({pfx:fs.readFileSync(path.join(tlsDir,'fixture.p12')),passphrase:process.env.SKOLARY_TEST_TLS_PASSWORD},(req,res)=>{
  try{
@@ -59,7 +61,7 @@ async function inspect(tab){
 }
 (async()=>{
  await new Promise(r=>proxy.listen(0,'127.0.0.1',r));
- proc=spawn(chrome,['--headless=new','--disable-gpu','--no-first-run','--no-default-browser-check','--remote-debugging-port=0','--user-data-dir='+profile,'--window-size=1280,920','--no-proxy-server','--disable-background-networking','--host-resolver-rules=MAP '+host+' 127.0.0.1:'+proxy.address().port+', MAP * ~NOTFOUND, EXCLUDE localhost','--ignore-certificate-errors-spki-list='+pin,'about:blank'],{stdio:['ignore','ignore','pipe']});
+ proc=spawn(chrome,['--headless=new','--disable-background-timer-throttling','--disable-renderer-backgrounding','--disable-backgrounding-occluded-windows','--disable-gpu','--no-first-run','--no-default-browser-check','--remote-debugging-port=0','--user-data-dir='+profile,'--window-size=1280,920','--no-proxy-server','--disable-background-networking','--host-resolver-rules=MAP '+host+' 127.0.0.1:'+proxy.address().port+', MAP * ~NOTFOUND, EXCLUDE localhost','--ignore-certificate-errors-spki-list='+pin,'about:blank'],{stdio:['ignore','ignore','pipe']});
  proc.stderr.on('data',()=>{});
  const active=path.join(profile,'DevToolsActivePort');for(let i=0;i<120&&!fs.existsSync(active);i++)await sleep(250);if(!fs.existsSync(active))throw Error('Chrome not ready');
  const port=fs.readFileSync(active,'utf8').split(/\r?\n/)[0],base='http://127.0.0.1:'+port;
@@ -120,6 +122,38 @@ async function inspect(tab){
  console.log('PRIVATE_STATIC_CACHE_INVENTORY_OK | '+evidence.assetCount+' exact assets | no database or auth callback');
  const manifest=await first.call('Page.getAppManifest');
  if(!manifest.data||manifest.errors?.some(x=>x.critical))throw Error('Invalid manifest');
+ if(parallelPortal){
+  // Use only the isolated test profile; no real authentication cache.
+  await evaluate(first,'Object.keys(localStorage).filter(k=>k.startsWith("skolary-auth-explicit-exit-v1:")).forEach(k=>localStorage.removeItem(k));true');
+  const portalTarget=await(await fetch(base+'/json/new?about:blank',{method:'PUT'})).json();
+  const portal=await connect(portalTarget);
+  await portal.call('Page.navigate',{url:url+'?view=signatures'});
+  await portal.call('Page.bringToFront');await wait(portal);await inspect(portal);
+  if(await evaluate(portal,'document.documentElement.dataset.storageRole')!=='signatures'||
+     await evaluate(first,'document.documentElement.dataset.storageRole')!=='school'||
+     await evaluate(portal,'skolarySchoolStorageEvidence.inspect("school_"+"a".repeat(64)+".sqlite")')!=='unknown')throw Error('Portal school-storage isolation failed');
+  const leases=JSON.parse(await evaluate(portal,'(async()=>JSON.stringify((await navigator.locks.query()).held.filter(x=>x.name==="skolary-private-preview-v1"||x.name==="skolary-private-signature-portal-v1")))()'));
+  if(leases.length!==2||leases[0].clientId===leases[1].clientId||leases.some(x=>x.mode!=="exclusive"))throw Error('Portal role locks missing');
+  console.log('PARALLEL_PORTAL_STARTUP_OK | school and signature roles | no school storage');
+  const old=await evaluate(portal,'performance.timeOrigin');
+  await first.call('Page.bringToFront');
+  await evaluate(first,'(async()=>{await skolaryBrowserAuth.preventRestore();return true})()');
+  await portal.call('Page.bringToFront');
+  for(let i=0;i<80&&await evaluate(portal,'performance.timeOrigin')===old;i++)await sleep(250);
+  if(await evaluate(portal,'performance.timeOrigin')===old)throw Error('Cross-document exit did not revoke portal');
+  await wait(portal,true);await inspect(portal);
+  console.log('PARALLEL_PORTAL_EXIT_PROPAGATION_OK | isolated empty account cache');
+  const duplicateTarget=await(await fetch(base+'/json/new?about:blank',{method:'PUT'})).json();
+  const duplicate=await connect(duplicateTarget);
+  await duplicate.call('Page.navigate',{url:url+'?view=signatures'});
+  let role;
+  for(let i=0;i<80;i++){role=await evaluate(duplicate,'document.documentElement.dataset.storageLock');if(role==='blocked')break;await sleep(250)}
+  if(role!=='blocked'||await evaluate(duplicate,'Boolean(document.querySelector("flutter-view")||globalThis.skolaryBrowserAuth)'))throw Error('Duplicate portal not inert');
+  console.log('DUPLICATE_PORTAL_BLOCKED_OK');
+  if(!(await fetch(base+'/json/close/'+duplicateTarget.id)).ok)throw Error('Close duplicate failed');
+  if(!(await fetch(base+'/json/close/'+portalTarget.id)).ok)throw Error('Close portal failed');
+  await first.call('Page.bringToFront');await wait(first);await inspect(first);
+ }
  const blockedTarget=await(await fetch(base+'/json/new?about:blank',{method:'PUT'})).json();
  const blockedTab=await connect(blockedTarget);
  await blockedTab.call('Page.navigate',{url});

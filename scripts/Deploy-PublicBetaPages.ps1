@@ -13,24 +13,27 @@ $validation=(Resolve-Path -LiteralPath $ValidationDirectory).Path
 $target=Get-Content (Join-Path $root 'PilotTarget.json') -Raw|ConvertFrom-Json
 $project='skolary-jstudios'
 $origin='https://skolary-jstudios.pages.dev'
+$stable=$target.stableWebRelease -eq $true
 if($target.origin -cne $origin -or $target.releaseBuild -ne $true -or $target.testOnly -ne $false -or
    $target.localOnly -ne $false -or $target.revisionCutover -ne $false -or
-   $target.cloudUploads -ne $false -or $target.ownerRevisionOptIn -ne $false -or
+   $target.cloudUploads -ne $stable -or $target.ownerRevisionOptIn -ne $false -or $target.parallelSignaturePortalPreview -eq $true -or $target.schoolWriterCompilePreview -eq $true -or
    $target.adminEnabled -ne $false -or $target.centralAuthority -ne $true -or $target.directoryAdmission -ne $true -or
    $target.legalGate -ne $true -or $target.signatureV3Preview -ne $true -or $target.signatureCloudPreview -ne $true -or
-   $target.release -cnotmatch '^0\.9\.0\+[1-9][0-9]*$'){throw 'Not a separately built reviewed Public Beta release candidate'}
+   ((!$stable -and $target.release -cnotmatch '^0\.9\.0\+[1-9][0-9]*$') -or
+    ($stable -and ($target.release -cne '1.0.0+80' -or $target.candidate -cne 'Stable' -or $target.signatureHdWrite -ne $false)))){throw 'Not a separately built reviewed Public Beta or Stable release candidate'}
 $source=Get-Content (Join-Path $root 'Source.txt') -Raw
-if($source -notmatch '^Commit: ([a-f0-9]{40}) \| hosted public beta candidate, reviewed source and legal pin, receive-only, not deployed'){throw 'Invalid source evidence'}
+$sourcePattern=if($stable){'^Commit: ([a-f0-9]{40}) \| hosted stable candidate, reviewed source and legal pin, bidirectional sync and parallel portal, not deployed'}else{'^Commit: ([a-f0-9]{40}) \| hosted public beta candidate, reviewed source and legal pin, receive-only, not deployed'}
+if($source -notmatch $sourcePattern){throw 'Invalid source evidence'}
 $commit=$Matches[1]
 Import-Module (Join-Path $PSScriptRoot 'SkolaryWebReleaseApproval.psm1') -Force
 $approval=Read-SkolaryWebReleaseApproval -Path $ReleaseApprovalFile -Commit $commit -Release $target.release -LegalPin $target.legalPin
-if($approval.sha256 -cne $target.releaseApprovalSha256){throw 'Release review record changed after build'}
+if($approval.stable -ne $stable -or $approval.sha256 -cne $target.releaseApprovalSha256){throw 'Release review record changed after build'}
 $browser=(Resolve-Path -LiteralPath $BrowserEvidenceDirectory).Path
 $proof=Get-Content (Join-Path $browser 'BrowserAcceptance.json') -Raw|ConvertFrom-Json
-if($proof.schema -ne 1 -or $proof.status -cne 'HOSTED_BROWSER_PROBE_OK' -or $proof.upgradePassed -ne $true -or $proof.release -cne $target.release -or $proof.sourceSha256 -cne (Get-FileHash (Join-Path $root 'Source.txt')).Hash.ToLowerInvariant() -or $proof.targetSha256 -cne (Get-FileHash (Join-Path $root 'PilotTarget.json')).Hash.ToLowerInvariant() -or $proof.treeManifestSha256 -cne (Get-FileHash (Join-Path $root 'WebSHA256SUMS.txt')).Hash.ToLowerInvariant()){throw 'Matching browser and upgrade evidence required'}
+if($proof.schema -ne 1 -or $proof.status -cne 'HOSTED_BROWSER_PROBE_OK' -or $proof.upgradePassed -ne $true -or ($stable -and $proof.sameWindowUpgradePassed -ne $true) -or $proof.release -cne $target.release -or $proof.sourceSha256 -cne (Get-FileHash (Join-Path $root 'Source.txt')).Hash.ToLowerInvariant() -or $proof.targetSha256 -cne (Get-FileHash (Join-Path $root 'PilotTarget.json')).Hash.ToLowerInvariant() -or $proof.treeManifestSha256 -cne (Get-FileHash (Join-Path $root 'WebSHA256SUMS.txt')).Hash.ToLowerInvariant()){throw 'Matching browser and upgrade evidence required'}
 $status=(Get-Content (Join-Path $validation 'Validation_Status.txt') -Raw).Trim()
 if($status -notmatch '^VALIDATION_OK \| Tests=(\d+) \| Commit=([a-f0-9]{40}) \| No production binaries built$' -or
-   [int]$Matches[1] -lt 1161 -or $Matches[2] -cne $commit){throw 'Matching full validation required'}
+   [int]$Matches[1] -lt $(if($stable){1210}else{1161}) -or $Matches[2] -cne $commit){throw 'Matching full validation required'}
 $web=Join-Path $root 'web'
 $expected=@{}
 foreach($line in Get-Content (Join-Path $root 'WebSHA256SUMS.txt')){
@@ -69,7 +72,7 @@ try{
  & $npx --yes wrangler@4.169.0 pages deploy $web --project-name=$project --branch=main --commit-hash=$commit --commit-dirty=false
  if($LASTEXITCODE){throw 'Deployment failed or unconfirmed; inspect actual Pages status before retry'}
  & (Join-Path $PSScriptRoot 'Verify-HostedPilot.ps1') -ArtifactDirectory $root
- 'PUBLIC_BETA_DEPLOYMENT_VERIFIED'
+ if($stable){'STABLE_WEB_DEPLOYMENT_VERIFIED'}else{'PUBLIC_BETA_DEPLOYMENT_VERIFIED'}
 }finally{
  $env:CLOUDFLARE_ACCOUNT_ID=$oldAccount;$env:CI=$oldCI;$env:WRANGLER_SEND_METRICS=$oldMetrics
  Pop-Location

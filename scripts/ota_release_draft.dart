@@ -80,6 +80,54 @@ class ReleaseDraft {
     }
   }
 
+  /// Produce human-readable manual downloads from an independently verified
+  /// signed public release. The canonical OTA inventory and URL contract stay
+  /// unchanged, including for previously installed clients.
+  Future<void> stageManualAssets({
+    required Directory otaFolder,
+    required Directory manualFolder,
+    required String envelope,
+    required DateTime now,
+  }) async {
+    if (!trust.githubReleases || trust.channel == OtaChannel.owner) {
+      throw const FormatException('Public manual downloads only');
+    }
+    final manifest = await OtaManifest.verify(envelope, trust, now);
+    if (manifest.fingerprint !=
+        crypto.sha256.convert(utf8.encode(payload)).toString()) {
+      throw const FormatException('Signed release differs from draft');
+    }
+    await verifyStagedAssets(otaFolder, manifest);
+    if (await FileSystemEntity.type(manualFolder.path, followLinks: false) !=
+        FileSystemEntityType.notFound) {
+      throw const FormatException('New manual download directory required');
+    }
+    await manualFolder.create();
+    final checksums = <String>[];
+    for (final artifact in manifest.artifacts) {
+      final original = _assetFile(
+        otaFolder,
+        Uri.parse(artifact.url).pathSegments.last,
+      );
+      final prefix = 'Skolary-v${manifest.version}-b${manifest.build}';
+      final suffix = artifact.platform == OtaPlatform.android
+          ? 'Android-${artifact.architecture.name}.apk'
+          : 'Windows-${artifact.architecture.name}-Setup.exe';
+      final name = '$prefix-$suffix';
+      final destination = _assetFile(manualFolder, name);
+      await destination.create(exclusive: true);
+      await original.copy(destination.path);
+      await verifyOtaArtifact(destination.openRead(), artifact);
+      checksums.add('${artifact.sha256}  $name');
+    }
+    // A changed source inventory invalidates the run even if a copy happened
+    // to match. Never treat a partial output without the manifest as ready.
+    await verifyStagedAssets(otaFolder, manifest);
+    final checksumFile = _assetFile(manualFolder, 'SHA256SUMS.txt');
+    await checksumFile.create(exclusive: true);
+    await checksumFile.writeAsString('${checksums.join('\n')}\n', flush: true);
+  }
+
   /// Signature must be supplied by a separate offline signer. The actual
   /// application verifier independently checks the complete envelope.
   Future<String> finalize(

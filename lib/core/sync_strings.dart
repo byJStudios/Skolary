@@ -27,6 +27,10 @@ enum SyncMessage {
   writeProposed,
   writeUnchanged,
   writeDiverged,
+  writeRecoveryLocal,
+  writeRecoveryCloud,
+  writeRecoveryProposed,
+  writeRecoveryReady,
   recoveryChanged,
   recoveryLocalChanged,
   recoveryConfirmed,
@@ -250,6 +254,11 @@ enum SyncMessage {
   receiveBlocked,
   notChecked,
   receiveTitle,
+  webSyncTitle,
+  webSyncHint,
+  webSyncDisabled,
+  webSyncUnconfirmed,
+  webSyncPermissionHint,
   silentHint,
   sessionHint,
   receivePreferenceFailed,
@@ -293,6 +302,10 @@ class SyncStrings {
       call(message).replaceAll('{count}', value.toString());
   static const _values = <String, Map<SyncMessage, String>>{
     'de': {
+      SyncMessage.writeRecoveryLocal: "Lokalen Stand vor Upload sichern",
+      SyncMessage.writeRecoveryCloud: "OneDrive-Stand vor Upload sichern",
+      SyncMessage.writeRecoveryProposed: "Vorgesehenen Stand sichern",
+      SyncMessage.writeRecoveryReady: "Verschlüsselte Wiederherstellungssicherung bereit. Lade sie herunter.",
       SyncMessage.pendingRetry: "Upload einmalig wiederholen",
       SyncMessage.pendingRetryConsent: "Wähle die aktuelle verschlüsselte Sicherung. Bestätige damit einen einzigen erneuten Upload exakt derselben geprüften Revision. Bestehende Cloud-Daten werden nicht überschrieben; lokale Daten bleiben bis zum bestätigten Empfang unverändert. Ein weiterer Versuch ist danach nicht möglich.",
       SyncMessage.epochCarryReady: "Lokale und Cloud-Änderungen können konfliktfrei zusammengeführt werden.",
@@ -602,6 +615,11 @@ class SyncStrings {
       SyncMessage.receiveAuth: "OneDrive für dieses Browserfenster oder diese installierte App verbinden.",
       SyncMessage.receiveBlocked: "Empfang nicht bestätigt. Verbindung, Berechtigung oder Datenstand prüfen.",
       SyncMessage.notChecked: "Noch nicht geprüft.",
+      SyncMessage.webSyncTitle: "OneDrive-Synchronisation",
+      SyncMessage.webSyncHint: "Skolary gleicht deine Schuldaten automatisch mit OneDrive ab, sobald die Übersicht geöffnet ist. Änderungen auf mehreren Geräten werden geprüft; bei Konflikten bleiben beide Stände erhalten.",
+      SyncMessage.webSyncDisabled: "OneDrive-Synchronisation deaktiviert.",
+      SyncMessage.webSyncUnconfirmed: "OneDrive-Abgleich noch nicht bestätigt. Die Übersicht zeigt den lokalen Stand.",
+      SyncMessage.webSyncPermissionHint: "Microsoft kann eine erstmalige Zustimmung zur AppFolder-Berechtigung verlangen.",
       SyncMessage.receiveTitle: "Automatischer OneDrive-Empfang (Vorschau)",
       SyncMessage.silentHint: "Skolary prüft nach der Anmeldung automatisch. In der Übersicht werden unveränderte lokale Daten aus OneDrive aktualisiert. Eine erstmalige Berechtigung erfordert deine Bestätigung. Uploads bleiben deaktiviert.",
       SyncMessage.sessionHint: "Nach Aktivierung prüft Skolary in dieser Sitzung automatisch in der Übersicht und beim Zurückkehren zur App. Unveränderte lokale Daten können aus OneDrive aktualisiert werden. Uploads bleiben deaktiviert.",
@@ -641,6 +659,11 @@ class SyncStrings {
       SyncMessage.refreshStatus: "Status aktualisieren",
     },
     'en': {
+      SyncMessage.writeRecoveryLocal: "Back up local data before upload",
+      SyncMessage.writeRecoveryCloud: "Back up OneDrive data before upload",
+      SyncMessage.writeRecoveryProposed: "Back up proposed snapshot",
+      SyncMessage.writeRecoveryReady:
+          "Encrypted recovery backup ready. Download it.",
       SyncMessage.pendingRetry: "Retry upload once",
       SyncMessage.pendingRetryConsent: "Select the current encrypted backup to confirm one retry of the exact reviewed revision. Existing cloud data will not be overwritten. Local records remain unchanged until verified receipt. No further retry will be available.",
       SyncMessage.epochCarryReady:
@@ -954,6 +977,12 @@ class SyncStrings {
       SyncMessage.receiveBlocked:
           "Receive not confirmed. Check connection, permission or snapshot.",
       SyncMessage.notChecked: "Not checked yet.",
+      SyncMessage.webSyncTitle: "OneDrive sync",
+      SyncMessage.webSyncHint: "Skolary automatically syncs your school records with OneDrive while the dashboard is open. Changes on multiple devices are checked; conflicts preserve both versions.",
+      SyncMessage.webSyncDisabled: "OneDrive sync disabled.",
+      SyncMessage.webSyncUnconfirmed: "OneDrive sync has not been confirmed. The dashboard shows local records.",
+      SyncMessage.webSyncPermissionHint:
+          "Microsoft may request initial consent to the AppFolder permission.",
       SyncMessage.receiveTitle: "Automatic OneDrive receive (preview)",
       SyncMessage.silentHint: "Skolary checks automatically after sign-in. Unchanged local records are updated in the dashboard. Initial permission requires your confirmation. Uploads remain disabled.",
       SyncMessage.sessionHint: "After enabling, Skolary checks automatically in the dashboard and on returning to the app for this session. Unchanged local records may be updated from OneDrive. Uploads remain disabled.",
@@ -994,6 +1023,13 @@ class SyncStrings {
       SyncMessage.refreshStatus: "Refresh status",
     },
     'lb': {
+      SyncMessage.writeRecoveryLocal:
+          "Lokalen Datebestand virum Upload sécheren",
+      SyncMessage.writeRecoveryCloud:
+          "OneDrive-Datebestand virum Upload sécheren",
+      SyncMessage.writeRecoveryProposed: "Virgesinnen Datebestand sécheren",
+      SyncMessage.writeRecoveryReady:
+          "Verschlësselt Erhuelungssécherung prett. Lued se erof.",
       SyncMessage.pendingRetry: "Upload eemol widderhuelen",
       SyncMessage.pendingRetryConsent: "Wiel déi aktuell verschlësselt Sécherung. Domat bestätegs du een eenzege weideren Upload vun där selwechter exakt iwwerpréifter Revisioun. Bestoend Cloud-Date ginn net iwwerschriwwen. Lokal Date bleiwen onverännert bis den Empfang bestätegt ass. Kee weidere Versuch ass méiglech.",
       SyncMessage.epochCarryReady:
@@ -1307,6 +1343,11 @@ class SyncStrings {
           "OneDrive fir dës Browserfënster oder installéiert App verbannen.",
       SyncMessage.receiveBlocked: "Empfang net bestätegt. Préif Verbindung, Berechtegung oder Datebestand.",
       SyncMessage.notChecked: "Nach net gepréift.",
+      SyncMessage.webSyncTitle: "OneDrive-Synchronisatioun",
+      SyncMessage.webSyncHint: "Skolary synchroniséiert deng Schouldaten automatesch mat OneDrive, wann d'Iwwersiicht op ass. Ännerungen op verschiddenen Apparater gi gepréift; bei Konflikter bleiwen déi zwou Versiounen erhalen.",
+      SyncMessage.webSyncDisabled: "OneDrive-Synchronisatioun deaktivéiert.",
+      SyncMessage.webSyncUnconfirmed: "Den OneDrive-Ofgläich ass nach net confirméiert. D'Iwwersiicht weist déi lokal Donnéeën.",
+      SyncMessage.webSyncPermissionHint: "Microsoft kann eng éischt Zoustëmmung fir d'AppFolder-Berechtegung froen.",
       SyncMessage.receiveTitle: "Automateschen OneDrive-Empfang (Virschau)",
       SyncMessage.silentHint: "Skolary préift automatesch no der Umeldung. An der Iwwersiicht ginn onverännert lokal Date aus OneDrive aktualiséiert. Déi éischt Berechtegung muss du bestätegen. Uploads bleiwen deaktivéiert.",
       SyncMessage.sessionHint: "No der Aktivéierung préift Skolary an dëser Sessioun automatesch an der Iwwersiicht a beim Zeréckkommen an d'App. Onverännert lokal Date kënnen aus OneDrive aktualiséiert ginn. Uploads bleiwen deaktivéiert.",
@@ -1347,6 +1388,11 @@ class SyncStrings {
       SyncMessage.refreshStatus: "Status aktualiséieren",
     },
     'ru': {
+      SyncMessage.writeRecoveryLocal: "Сохранить локальные данные до отправки",
+      SyncMessage.writeRecoveryCloud: "Сохранить данные OneDrive до отправки",
+      SyncMessage.writeRecoveryProposed: "Сохранить подготовленную версию",
+      SyncMessage.writeRecoveryReady:
+          "Зашифрованная резервная копия готова. Скачайте её.",
       SyncMessage.pendingRetry: "Повторить отправку один раз",
       SyncMessage.pendingRetryConsent: "Выбери актуальную зашифрованную резервную копию, чтобы подтвердить одну повторную отправку именно проверенной ревизии. Существующие данные в облаке не будут перезаписаны. Локальные данные останутся неизменными до подтверждённого получения. Дальнейшие попытки недоступны.",
       SyncMessage.epochCarryReady:
@@ -1663,6 +1709,11 @@ class SyncStrings {
       SyncMessage.receiveAuth: "Подключи OneDrive для этого окна браузера или установленного приложения.",
       SyncMessage.receiveBlocked: "Получение не подтверждено. Проверь подключение, разрешения или данные.",
       SyncMessage.notChecked: "Ещё не проверено.",
+      SyncMessage.webSyncTitle: "Синхронизация OneDrive",
+      SyncMessage.webSyncHint: "Skolary автоматически синхронизирует школьные данные с OneDrive, когда открыт обзор. Изменения на разных устройствах проверяются; при конфликтах сохраняются обе версии.",
+      SyncMessage.webSyncDisabled: "Синхронизация OneDrive отключена.",
+      SyncMessage.webSyncUnconfirmed: "Синхронизация OneDrive ещё не подтверждена. В обзоре показаны локальные данные.",
+      SyncMessage.webSyncPermissionHint: "Microsoft может запросить первоначальное согласие на разрешение AppFolder.",
       SyncMessage.receiveTitle:
           "Автоматическое получение из OneDrive (предварительная версия)",
       SyncMessage.silentHint: "Skolary автоматически проверяет данные после входа. Неизменённые локальные данные обновляются из OneDrive в обзоре. Первичное разрешение требует подтверждения. Отправка остаётся отключённой.",
@@ -1705,6 +1756,11 @@ class SyncStrings {
       SyncMessage.refreshStatus: "Обновить состояние",
     },
     'pl': {
+      SyncMessage.writeRecoveryLocal: "Zapisz lokalne dane sprzed wysłania",
+      SyncMessage.writeRecoveryCloud: "Zapisz dane OneDrive sprzed wysłania",
+      SyncMessage.writeRecoveryProposed: "Zapisz proponowaną wersję",
+      SyncMessage.writeRecoveryReady:
+          "Zaszyfrowana kopia odzyskiwania jest gotowa. Pobierz ją.",
       SyncMessage.pendingRetry: "Ponów wysłanie jeden raz",
       SyncMessage.pendingRetryConsent: "Wybierz aktualną zaszyfrowaną kopię zapasową, aby potwierdzić jedno ponowne wysłanie dokładnie tej samej sprawdzonej rewizji. Istniejące dane w chmurze nie zostaną nadpisane. Dane lokalne pozostaną bez zmian do potwierdzonego odbioru. Kolejna próba nie będzie możliwa.",
       SyncMessage.epochCarryReady:
@@ -2022,6 +2078,12 @@ class SyncStrings {
       SyncMessage.receiveAuth: "Połącz OneDrive dla tego okna przeglądarki lub zainstalowanej aplikacji.",
       SyncMessage.receiveBlocked: "Odbiór niepotwierdzony. Sprawdź połączenie, uprawnienia lub stan danych.",
       SyncMessage.notChecked: "Jeszcze nie sprawdzono.",
+      SyncMessage.webSyncTitle: "Synchronizacja OneDrive",
+      SyncMessage.webSyncHint: "Skolary automatycznie synchronizuje dane szkolne z OneDrive, gdy otwarty jest ekran przeglądu. Zmiany na różnych urządzeniach są sprawdzane; w razie konfliktu obie wersje zostają zachowane.",
+      SyncMessage.webSyncDisabled: "Synchronizacja OneDrive jest wyłączona.",
+      SyncMessage.webSyncUnconfirmed: "Synchronizacja OneDrive nie została jeszcze potwierdzona. Przegląd pokazuje dane lokalne.",
+      SyncMessage.webSyncPermissionHint:
+          "Microsoft może poprosić o pierwszą zgodę na uprawnienie AppFolder.",
       SyncMessage.receiveTitle:
           "Automatyczny odbiór z OneDrive (wersja zapoznawcza)",
       SyncMessage.silentHint: "Skolary sprawdza dane automatycznie po zalogowaniu. Niezmienione dane lokalne są aktualizowane z OneDrive w przeglądzie. Pierwsze uprawnienie wymaga potwierdzenia. Wysyłanie pozostaje wyłączone.",
@@ -2065,6 +2127,11 @@ class SyncStrings {
       SyncMessage.refreshStatus: "Odśwież stan",
     },
     'tr': {
+      SyncMessage.writeRecoveryLocal: "Yükleme öncesi yerel verileri yedekle",
+      SyncMessage.writeRecoveryCloud:
+          "Yükleme öncesi OneDrive verilerini yedekle",
+      SyncMessage.writeRecoveryProposed: "Önerilen sürümü yedekle",
+      SyncMessage.writeRecoveryReady: "Şifreli kurtarma yedeği hazır. İndir.",
       SyncMessage.pendingRetry: "Yüklemeyi bir kez yeniden dene",
       SyncMessage.pendingRetryConsent: "Güncel şifreli yedeği seç ve incelenen revizyonun aynısını yalnızca bir kez daha yüklemeyi onayla. Mevcut bulut verilerinin üzerine yazılmaz. Doğrulanmış alıma kadar yerel veriler değişmez. Başka bir deneme yapılamaz.",
       SyncMessage.epochCarryReady:
@@ -2382,6 +2449,12 @@ class SyncStrings {
           "Bu tarayıcı penceresi veya yüklü uygulama için OneDrive’ı bağla.",
       SyncMessage.receiveBlocked: "Veri alma doğrulanmadı. Bağlantıyı, izni veya veri durumunu kontrol et.",
       SyncMessage.notChecked: "Henüz kontrol edilmedi.",
+      SyncMessage.webSyncTitle: "OneDrive eşitlemesi",
+      SyncMessage.webSyncHint: "Skolary, genel bakış açıkken okul kayıtlarını OneDrive ile otomatik olarak eşitler. Farklı cihazlardaki değişiklikler kontrol edilir; çakışma durumunda iki sürüm de korunur.",
+      SyncMessage.webSyncDisabled: "OneDrive eşitlemesi devre dışı.",
+      SyncMessage.webSyncUnconfirmed: "OneDrive eşitlemesi henüz doğrulanmadı. Genel bakış yerel kayıtları gösteriyor.",
+      SyncMessage.webSyncPermissionHint:
+          "Microsoft, AppFolder izni için ilk onayını isteyebilir.",
       SyncMessage.receiveTitle: "OneDrive’dan otomatik veri alma (önizleme)",
       SyncMessage.silentHint: "Skolary oturum açıldıktan sonra otomatik kontrol eder. Değişmemiş yerel kayıtlar genel bakışta OneDrive üzerinden güncellenir. İlk izin için onayın gerekir. Yüklemeler devre dışı kalır.",
       SyncMessage.sessionHint: "Etkinleştirildiğinde Skolary bu oturumda genel bakışta ve uygulamaya dönüldüğünde otomatik kontrol eder. Değişmemiş yerel kayıtlar OneDrive’dan güncellenebilir. Yüklemeler devre dışı kalır.",
@@ -2421,6 +2494,11 @@ class SyncStrings {
       SyncMessage.refreshStatus: "Durumu yenile",
     },
     'uk': {
+      SyncMessage.writeRecoveryLocal: "Зберегти локальні дані до надсилання",
+      SyncMessage.writeRecoveryCloud: "Зберегти дані OneDrive до надсилання",
+      SyncMessage.writeRecoveryProposed: "Зберегти запропоновану версію",
+      SyncMessage.writeRecoveryReady:
+          "Зашифрована резервна копія для відновлення готова. Завантажте її.",
       SyncMessage.pendingRetry: "Повторити завантаження один раз",
       SyncMessage.pendingRetryConsent: "Вибери актуальну зашифровану резервну копію, щоб підтвердити одну повторну спробу завантаження саме перевіреної версії. Наявні дані у хмарі не буде перезаписано. Локальні дані залишаться незмінними до підтвердженого отримання. Подальші спроби недоступні.",
       SyncMessage.epochCarryReady:
@@ -2730,6 +2808,12 @@ class SyncStrings {
       SyncMessage.receiveAuth: "Підключіть OneDrive для цього вікна браузера або встановленого застосунку.",
       SyncMessage.receiveBlocked: "Отримання не підтверджено. Перевірте з’єднання, дозволи або стан даних.",
       SyncMessage.notChecked: "Ще не перевірено.",
+      SyncMessage.webSyncTitle: "Синхронізація OneDrive",
+      SyncMessage.webSyncHint: "Skolary автоматично синхронізує шкільні дані з OneDrive, коли відкрито огляд. Зміни на різних пристроях перевіряються; у разі конфлікту обидві версії зберігаються.",
+      SyncMessage.webSyncDisabled: "Синхронізацію OneDrive вимкнено.",
+      SyncMessage.webSyncUnconfirmed: "Синхронізацію OneDrive ще не підтверджено. Огляд показує локальні дані.",
+      SyncMessage.webSyncPermissionHint:
+          "Microsoft може запросити початкову згоду на дозвіл AppFolder.",
       SyncMessage.receiveTitle:
           "Автоматичне отримання з OneDrive (попередня версія)",
       SyncMessage.silentHint: "Skolary автоматично перевіряє дані після входу. Незмінені локальні дані оновлюються з OneDrive в огляді. Перший дозвіл потребує підтвердження. Завантаження залишається вимкненим.",

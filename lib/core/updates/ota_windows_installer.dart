@@ -12,6 +12,9 @@ import 'ota_panel_model.dart';
 class OtaWindowsInstaller {
   const OtaWindowsInstaller({
     this.channel = const MethodChannel('jstudios/skolary/ota_inspection'),
+    this.manifestTrust = const bool.fromEnvironment(
+      'SKOLARY_OTA_WINDOWS_MANIFEST_TRUST',
+    ),
     this.publisherSha256 = const String.fromEnvironment(
       'SKOLARY_OTA_WINDOWS_SIGNER_SHA256',
     ),
@@ -19,10 +22,12 @@ class OtaWindowsInstaller {
 
   final MethodChannel channel;
   final String publisherSha256;
+  final bool manifestTrust;
 
-  bool get available =>
-      RegExp(r'^[a-f0-9]{64}$').hasMatch(publisherSha256) &&
-      publisherSha256 != List.filled(64, '0').join();
+  bool get available => publisherSha256.isEmpty
+      ? manifestTrust
+      : RegExp(r'^[a-f0-9]{64}$').hasMatch(publisherSha256) &&
+            publisherSha256 != List.filled(64, '0').join();
 
   Future<OtaInstallOutcome> install({
     required OtaStagedArtifact staged,

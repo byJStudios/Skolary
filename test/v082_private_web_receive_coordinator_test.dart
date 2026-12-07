@@ -94,6 +94,50 @@ void main() {
       center.dispose();
     }
   });
+  testWidgets(
+    'update reservation drains admitted receive and prevents new work',
+    (tester) async {
+      final gate = Completer<void>();
+      var calls = 0;
+      final center = PrivateWebReceiveCoordinator(
+        startEnabled: true,
+        canImport: () => true,
+        run:
+            ({
+              required interactive,
+              required sessionActive,
+              required mayImport,
+            }) async {
+              calls++;
+              if (calls == 1) await gate.future;
+              expect(sessionActive(), isTrue);
+              return const PrivateWebReceiveResult(
+                PrivateWebReceiveStatus.current,
+              );
+            },
+      );
+      try {
+        await tester.pump();
+        expect(calls, 1);
+        final pause = center.pauseForUpdate()!;
+        expect(pause.active, isTrue);
+        expect(pause.quiescent, isFalse);
+        await center.check(interactive: true);
+        expect(calls, 1);
+        gate.complete();
+        await tester.pump();
+        await pause.drained;
+        expect(pause.quiescent, isTrue);
+        await center.check();
+        expect(calls, 1);
+        pause.release();
+        await tester.pump();
+        expect(calls, 2);
+      } finally {
+        center.dispose();
+      }
+    },
+  );
   testWidgets('automatic startup never requests an interactive popup', (
     tester,
   ) async {

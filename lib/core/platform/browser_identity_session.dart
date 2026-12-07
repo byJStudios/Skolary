@@ -66,6 +66,7 @@ class BrowserIdentitySession {
   final Future<MicrosoftUser> Function(String) verifyGraph;
   bool _busy = false;
   MicrosoftUser? _verified;
+  Future<String>? _silentAppFolder;
 
   MicrosoftUser? get verifiedUser => _verified;
 
@@ -163,8 +164,7 @@ class BrowserIdentitySession {
   }) async {
     final current = _verified;
     final cloud = transport;
-    if (_busy ||
-        current == null ||
+    if (current == null ||
         cloud is! BrowserAppFolderTransport ||
         current.id.toLowerCase() != expected.id.toLowerCase() ||
         current.tenantId.toLowerCase() != expected.tenantId.toLowerCase()) {
@@ -172,14 +172,48 @@ class BrowserIdentitySession {
         'OneDrive-Anmeldung für dieses Konto nicht verfügbar.',
       );
     }
+    // Concurrent silent school/signature requests share one verified grant.
+    // Interactive requests must retain their own explicit user gesture.
+    final inFlight = _silentAppFolder;
+    if (!interactive && inFlight != null) {
+      final token = await inFlight;
+      if (!identical(_verified, current)) {
+        throw const MicrosoftSessionException('OneDrive session ended.');
+      }
+      return token;
+    }
+    if (_busy) {
+      throw const MicrosoftSessionException('Browser authentication busy.');
+    }
+    final operation = _acquireAppFolder(
+      cloud as BrowserAppFolderTransport,
+      current,
+      interactive: interactive,
+    );
+    if (!interactive) _silentAppFolder = operation;
+    try {
+      final token = await operation;
+      if (!identical(_verified, current)) {
+        throw const MicrosoftSessionException('OneDrive session ended.');
+      }
+      return token;
+    } finally {
+      if (identical(_silentAppFolder, operation)) _silentAppFolder = null;
+    }
+  }
+
+  Future<String> _acquireAppFolder(
+    BrowserAppFolderTransport cloud,
+    MicrosoftUser current, {
+    required bool interactive,
+  }) async {
     _busy = true;
     try {
-      final result = await (cloud as BrowserAppFolderTransport)
-          .acquireAppFolder(
-            tenantId: current.tenantId,
-            objectId: current.id,
-            interactive: interactive,
-          );
+      final result = await cloud.acquireAppFolder(
+        tenantId: current.tenantId,
+        objectId: current.id,
+        interactive: interactive,
+      );
       if (result.tenantId.toLowerCase() != current.tenantId.toLowerCase() ||
           result.objectId.toLowerCase() != current.id.toLowerCase() ||
           result.accessToken.isEmpty) {

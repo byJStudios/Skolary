@@ -6,6 +6,12 @@ import {createSchoolStorageProbe} from "./school-storage-evidence.js";
 const root = document.documentElement;
 // Generated hosted build marker; local development remains null.
 const expectedBuild = null;
+const parallelPortalEnabled = false;
+const portalOnly = parallelPortalEnabled &&
+  location.pathname === "/private-preview/" &&
+  new URLSearchParams(location.search).getAll("view").length === 1 &&
+  new URLSearchParams(location.search).get("view") === "signatures";
+const workspaceLock = portalOnly ? "skolary-private-signature-portal-v1" : "skolary-private-preview-v1";
 async function controllerMatchesBuild() {
   const controller = navigator.serviceWorker?.controller;
   if (!expectedBuild || !controller) return true;
@@ -19,6 +25,16 @@ async function controllerMatchesBuild() {
     catch { finish(false); }
   });
 }
+// Flutter registers only the current authenticated workspace. Registration
+// itself grants no restart permission; the workspace must drain on request.
+let workspaceUpdateHandler=null;
+Object.defineProperty(globalThis,"skolaryWorkspaceUpdateHandler",{
+  get:()=>workspaceUpdateHandler,
+  set:value=>{
+    workspaceUpdateHandler=typeof value==="function"?value:null;
+    root.dataset.updateWorkspace=workspaceUpdateHandler?"true":"false";
+  },configurable:false
+});
 let documentLive = true;
 addEventListener("pagehide",()=>{documentLive=false;});
 Object.defineProperty(globalThis,"skolaryLegalReceipts",{
@@ -28,7 +44,7 @@ Object.defineProperty(globalThis,"skolaryLegalReceipts",{
   configurable:false,writable:false
 });
 Object.defineProperty(globalThis,"skolarySchoolStorageEvidence",{
-  value:createSchoolStorageProbe(globalThis.indexedDB,globalThis.IDBKeyRange,()=>documentLive &&
+  value:createSchoolStorageProbe(globalThis.indexedDB,globalThis.IDBKeyRange,()=>!portalOnly && documentLive &&
     root.dataset.storageLock==="held" && isSecureContext &&
     location.pathname==="/private-preview/"),
   configurable:false,writable:false
@@ -78,7 +94,7 @@ async function tryStart() {
   starting=true;
   cancelRetry();
   try {
-    await navigator.locks.request("skolary-private-preview-v1", {mode:"exclusive", ifAvailable:true}, async lock => {
+    await navigator.locks.request(workspaceLock, {mode:"exclusive", ifAvailable:true}, async lock => {
       if(!documentLive)return;
       if (!lock) {
         showWaiting();
@@ -94,6 +110,7 @@ async function tryStart() {
       if(!documentLive)return;
       if(waitingCard){waitingCard.remove();waitingCard=null;}
       root.dataset.storageLock = "held";
+      root.dataset.storageRole = portalOnly ? "signatures" : "school";
       await import("./auth.js");
       return new Promise(() => {});
     });

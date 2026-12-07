@@ -35,6 +35,8 @@ function activate(worker,proof) {
 async function scopedUpdate(registration) {
   return navigator.locks.request(lockName,{mode:"exclusive",ifAvailable:true},async lock=>{
     if(!lock){report("waiting",t.closeSessions);return false;}
+    return navigator.locks.request("skolary-private-signature-portal-v1",{mode:"exclusive",ifAvailable:true},async portal=>{
+    if(!portal){report("waiting",t.closeSessions);return false;}
     const current=async()=>registration.active?.state==="activated" &&
       await workerVersion(registration.active)===target &&
       await workerVersion(navigator.serviceWorker.controller)===target;
@@ -54,6 +56,7 @@ async function scopedUpdate(registration) {
     }
     back.hidden=false;
     return false;
+    });
   });
 }
 async function run() {

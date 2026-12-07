@@ -31,6 +31,7 @@ class _PreviewState extends State<_Preview> {
   String? _syncProbeFile;
   String? _recoveryFile;
   String? _revisionNonce;
+  String? _browserWriterFile;
   String _status = 'Bereit - noch keine Anmeldung.';
 
   Future<void> _run(Future<void> Function() action) async {
@@ -153,6 +154,18 @@ class _PreviewState extends State<_Preview> {
       if(mounted)setState(()=>_status='Revisionstest nicht bestaetigt: ${error.phase}. Bis zu sechs neue synthetische Dateien koennen vorhanden sein.');
     }
   });
+  Future<void> _browserWriter() => _run(() async {
+    final user=_user;
+    if(user==null||!_folderVerified||!_downloadVerified||_browserWriterFile!=null)return;
+    final nonce=BrowserAppFolderFileProbe.newNonce();
+    setState(()=>_browserWriterFile=JStudiosV080GraphAppRoot.probeFileName(nonce));
+    try {
+      await _auth.runBrowserTenantWriterProbe(user,nonce,databaseFactoryFfiWeb);
+      if(mounted)setState(()=>_status='BROWSER_WRITER_PROBE_OK: Upload, Empfang, Merge, Konflikt und Journal-Recovery ohne Replay bestaetigt. Nur synthetische Testdatei.');
+    } on TenantSafeSyncProbeException catch(error) {
+      if(mounted)setState(()=>_status='Browser-Writer nicht bestaetigt: ${error.phase}. Nur neue synthetische Testdatei kann vorhanden sein.');
+    }
+  });
   Future<void> _logout() => _run(() async {
     try { await _auth.signOut(); }
     finally { if (mounted) setState(() { _user = null; _authorized = false; _folderVerified = false; _downloadVerified = false; _status = 'Lokale Sitzung beendet. Bei einem Fehler bitte den Tab schliessen.'; }); }
@@ -206,6 +219,10 @@ class _PreviewState extends State<_Preview> {
           const Text('Neuer Revisionstest: Listet AppFolder-Dateinamen und IDs, liest ausschliesslich den neuen synthetischen Namensraum. Erstellt bis zu sechs neue Testrevisionen und eine lokale Testdatenbank; keine echten Schuldaten- oder Lizenzinhalte, kein Ueberschreiben, kein Loeschen.'),
           FilledButton(onPressed: _busy || !_folderVerified || _revisionNonce != null ? null : _revision, child: const Text('8. Parallele Revisionen und Auto-Sync testen')),
           if (_revisionNonce != null) SelectableText('Test-Namensraum: $_revisionNonce'),
+          const SizedBox(height: 12),
+          const Text('Browser-Writer: Eine neue synthetische Datei und Testdatenbank. Prueft den neuen PWA-Schreibpfad mit verlorener Antwort, Wiederherstellung, Upload, Empfang, Merge und Konflikt. Keine produktive Datei.'),
+          FilledButton(onPressed: _busy || !_folderVerified || !_downloadVerified || _browserWriterFile != null ? null : _browserWriter, child: const Text('9. Neuen PWA-Schreibpfad testen')),
+          if (_browserWriterFile != null) SelectableText(_browserWriterFile!),
           const SizedBox(height: 12),
           if (_busy) const LinearProgressIndicator(),
           SelectableText(_status),

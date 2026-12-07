@@ -51,8 +51,9 @@ class SignatureTemplates {
     }
   }
 
-  Future<void> delete(String label) =>
-      automatic ? _current.delete(label) : _legacy.delete(label);
+  Future<void> delete(String label, {String? expectedDigest}) => automatic
+      ? _current.delete(label, expectedDigest: expectedDigest)
+      : _legacy.delete(label);
   Future<int> importReviewed(
     SignatureTransferReview review, {
     bool Function()? active,

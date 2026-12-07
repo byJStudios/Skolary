@@ -66,6 +66,34 @@ internal static class WindowsShortcutTests {
             try { WindowsInstaller.WriteShortcut(next,root,programs,nextRelease,"tester"); }
             catch(InvalidDataException) { rejected=true; }
             Check(rejected&&Link(beta)==unrelated&&!File.Exists(legacy),"unrelated beta shortcut remains untouched");
+            // Stable uses the existing tester identity and migrates only validated shortcuts.
+            Link(beta,next); Link(legacy,old);
+            const string stableRelease="1.0.0-b80-tester-abcdef123456";
+            string stableTarget=Path.Combine(root,"releases",stableRelease,InstallerCore.AppExe);
+            string stable=Path.Combine(programs,"Skolary.lnk");
+            Directory.CreateDirectory(Path.GetDirectoryName(stableTarget)); File.WriteAllText(stableTarget,"stable fixture");
+            Link(stable,unrelated);
+            rejected=false;
+            try { WindowsInstaller.WriteShortcut(stableTarget,root,programs,stableRelease,"tester"); }
+            catch(InvalidDataException) { rejected=true; }
+            Check(rejected&&Link(stable)==unrelated&&Link(beta)==next&&Link(legacy)==old,"unrelated stable shortcut preserved");
+            File.Delete(stable);
+            WindowsInstaller.WriteShortcut(stableTarget,root,programs,stableRelease,"tester");
+            Check(Link(stable)==stableTarget&&!File.Exists(beta)&&!File.Exists(legacy),"stable shortcut consolidates validated beta and pilot");
+            Check(Link(owner)==old&&File.ReadAllText(old)=="old fixture","stable tester preserves owner and old binaries");
+            WindowsInstaller.WriteShortcut(stableTarget,root,programs,stableRelease,"tester");
+            Check(Link(stable)==stableTarget,"stable shortcut idempotent");
+            bool restart;
+            Check(WindowsInstaller.TryRestartRequest(new string[0],out restart)&&!restart,"manual install keeps normal completion");
+            Check(WindowsInstaller.TryRestartRequest(new[]{"--restart-after-update"},out restart)&&restart,"OTA requests restart only");
+            Check(!WindowsInstaller.TryRestartRequest(new[]{"/SILENT"},out restart)&&!restart,"silent argument rejected");
+            Check(!WindowsInstaller.TryRestartRequest(new[]{"--restart-after-update","other"},out restart),"extra argument rejected");
+            Check(WindowsInstaller.RestartTarget(Path.GetDirectoryName(stableTarget),root,stableRelease,"tester")==stableTarget,"exact installed restart target");
+            rejected=false;
+            try { WindowsInstaller.RestartTarget(Path.GetDirectoryName(next),root,stableRelease,"tester"); }
+            catch(InvalidDataException) { rejected=true; }
+            Check(rejected,"older release cannot restart as new");
+            Check(WindowsInstaller.IsStableRelease("1.0.1-b81-tester-abcdef123456")&&!WindowsInstaller.IsStableRelease(nextRelease),"maintenance releases keep stable branding");
             Check(Directory.GetFiles(programs,".skolary-*").Length==0,"no temporary shortcuts remain");
             Console.WriteLine("WINDOWS_SHORTCUT_FIXTURES_OK | "+count+" checks");
             return 0;

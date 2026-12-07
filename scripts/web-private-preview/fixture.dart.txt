@@ -3,6 +3,8 @@ import 'dart:js_interop';
 import 'package:material_ui/material_ui.dart';
 import 'package:schul_manager_2/data/backup/browser_school_recovery.dart';
 import 'package:schul_manager_2/main.dart' as app;
+import 'package:schul_manager_2/core/app_version.dart';
+import 'package:schul_manager_2/features/excuses/signature_portal.dart';
 import 'package:schul_manager_2/data/school_repository.dart';
 import 'package:schul_manager_2/data/storage/school_database_location.dart';
 import 'package:sqflite_common_ffi_web/sqflite_ffi_web.dart';
@@ -18,7 +20,12 @@ Future<void> main() async {
     throw StateError('Exclusive browser storage lock required');
   }
   const preflight = bool.fromEnvironment('SKOLARY_REVISION_PREFLIGHT_ONLY');
-  final factory = preflight ? createDatabaseFactoryFfiWeb(
+  final portalOnly = JStudiosAppVersion.parallelSignaturePortalPreview &&
+      SignaturePortal.requested(Uri.base);
+  if ((root.getAttribute('data-storage-role') == 'signatures') != portalOnly) {
+    throw StateError('Browser workspace role mismatch');
+  }
+  final factory = portalOnly ? null : preflight ? createDatabaseFactoryFfiWeb(
     options: SqfliteFfiWebOptions(
       indexedDbName: 'skolary_alpha10_preflight_v1',
       sharedWorkerUri: Uri.base.resolve('sqflite_sw.js'),
@@ -28,7 +35,7 @@ Future<void> main() async {
   ) : databaseFactoryFfiWeb;
   // Separate lazy worker; only used before any ordinary workspace is opened.
   // Never reuse a possibly writable shared-worker handle for recovery.
-  final recovery = BrowserSchoolRecovery(
+  final recovery = portalOnly ? null : BrowserSchoolRecovery(
     factory: createDatabaseFactoryFfiWeb(
       options: SqfliteFfiWebOptions(
         indexedDbName: 'sqflite_databases',
@@ -43,8 +50,8 @@ Future<void> main() async {
         Uri.base.path == '/private-preview/',
   );
   runApp(app.JStudiosAccessGate(
-    confirmPrivateWebNoSchoolFiles: preflight ? null : recovery.hasNoExistingFiles,
-    openPrivateWebReadOnlySchool: preflight ? null : recovery.openExistingReadOnly,
+    confirmPrivateWebNoSchoolFiles: preflight ? null : recovery?.hasNoExistingFiles,
+    openPrivateWebReadOnlySchool: preflight ? null : recovery?.openExistingReadOnly,
     restartPrivateWebDocument: () => web.window.location.reload(),
     reportPrivateWebUpdateSafe: (safe) => root.setAttribute('data-update-safe', safe.toString()),
     reportPrivateWebSetupVisible: (visible) =>
@@ -56,8 +63,17 @@ Future<void> main() async {
       if (root.getAttribute('data-storage-lock') != 'held') {
         throw StateError('Exclusive browser storage lock required');
       }
+      if (portalOnly) {
+        if (root.getAttribute('data-storage-role') != 'signatures') {
+          throw StateError('Signature portal lease required');
+        }
+        return;
+      }
+      if (root.getAttribute('data-storage-role') == 'signatures') {
+        throw StateError('School workspace lease required');
+      }
       configurePrivateBrowserDatabase(
-        factory: factory,
+        factory: factory!,
         allowedFileName: JStudiosSchoolRepository.scopedFileName(user.tenantId, user.id),
       );
       // Open/close before rendering any workspace, so storage failures

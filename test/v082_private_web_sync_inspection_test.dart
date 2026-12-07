@@ -12,6 +12,8 @@ import 'package:schul_manager_2/core/microsoft_user.dart';
 import 'package:schul_manager_2/data/school_repository.dart';
 import 'package:schul_manager_2/data/sync/graph_client.dart';
 import 'package:schul_manager_2/data/sync/private_web_sync_inspector.dart';
+import 'package:schul_manager_2/data/sync/private_web_write_recovery.dart';
+import 'package:schul_manager_2/data/sync/pending_write.dart';
 import 'package:schul_manager_2/domain/sync/snapshot_protocol.dart';
 import 'package:schul_manager_2/domain/backup/school_backup_codec.dart';
 import 'package:schul_manager_2/features/settings/private_web_sync_inspection_panel.dart';
@@ -75,6 +77,192 @@ http.Client fixture(String? body, {void Function(http.Request)? onRequest}) =>
     });
 
 void main() {
+  ({String intent, String local, String cloud}) pendingFixture() {
+    final local = snapshot('Synthetic recovery local');
+    final cloud = document(snapshot('Synthetic recovery cloud'));
+    final scope = RegExp(r'^school_([a-f0-9]{64})\.sqlite$')
+        .firstMatch(
+          JStudiosSchoolRepository.scopedFileName(account.tenantId, account.id),
+        )!
+        .group(1)!;
+    return (
+      intent: PendingWriteIntent(
+        scope: scope,
+        proposed: document(local),
+        previousId: 'file',
+        previousEtag: '"v1"',
+        previousDigest: PendingWriteIntent.digest(cloud),
+      ).toJson(),
+      local: jsonEncode({
+        'fingerprint': local.fingerprint,
+        'tables': local.canonicalTables,
+      }),
+      cloud: cloud,
+    );
+  }
+
+  test('pending recovery exports exact account-bound encrypted snapshot without writes', () async {
+    final saved = pendingFixture();
+    final client = fixture(saved.cloud);
+    final inspector = PrivateWebSyncInspector(client: client);
+    var active = true;
+    ({String intent, String local, String cloud})? current = saved;
+    var validations = 0;
+    try {
+      final result = await inspector.inspect(
+        user: account,
+        token: 'fixture',
+        readLocal: () async => snapshot('Newer local data'),
+        sessionActive: () => active,
+        readBaseline: () async =>
+            const PrivateWebBaselineState(raw: null, pending: true),
+        readPendingRecovery: () async => current,
+        validateRecovery: (value) async {
+          validations++;
+          expect(
+            value.fingerprint,
+            snapshot('Synthetic recovery local').fingerprint,
+          );
+        },
+      );
+      final decorated = result
+          .withCloudBackupExporter((_, _) async => throw StateError('unused'))
+          .withInitialBaselineConfirmer(
+            (_) async => throw StateError('unused'),
+          );
+      expect(decorated.canConfirmInitialBaseline, isFalse);
+      final recovery = decorated.writeRecovery!;
+      expect(recovery.observation, PendingWriteObservation.unchanged);
+      expect(recovery.hasPreviousCloud, isTrue);
+      const password = 'Synthetic recovery phrase';
+      final bytes = await recovery.export(
+        PrivateWebRecoverySnapshot.localBefore,
+        password,
+      );
+      expect(validations, 1);
+      expect(utf8.decode(bytes), isNot(contains('Synthetic recovery local')));
+      final decoded = await SchoolBackupCodec().decode(
+        bytes: bytes,
+        accountScope: JStudiosSchoolRepository.scopedFileName(
+          account.tenantId,
+          account.id,
+        ),
+        password: password,
+        expectedTables: JStudiosSchoolRepository.syncTables.toSet(),
+      );
+      expect(
+        decoded.snapshot.fingerprint,
+        snapshot('Synthetic recovery local').fingerprint,
+      );
+      current = null;
+      await expectLater(
+        recovery.export(PrivateWebRecoverySnapshot.proposed, password),
+        throwsStateError,
+      );
+      current = saved;
+      active = false;
+      await expectLater(
+        recovery.export(PrivateWebRecoverySnapshot.proposed, password),
+        throwsStateError,
+      );
+      expect(validations, 1);
+    } finally {
+      inspector.dispose();
+      client.close();
+    }
+  });
+
+  test('damaged or stale recovery is never presented as exportable', () async {
+    final saved = pendingFixture();
+    final client = fixture(saved.cloud);
+    final inspector = PrivateWebSyncInspector(client: client);
+    try {
+      final result = await inspector.inspect(
+        user: account,
+        token: 'fixture',
+        readLocal: () async => snapshot(),
+        sessionActive: () => true,
+        readBaseline: () async =>
+            const PrivateWebBaselineState(raw: null, pending: true),
+        readPendingRecovery: () async =>
+            (intent: saved.intent, local: '{}', cloud: saved.cloud),
+        validateRecovery: (_) async =>
+            throw StateError('unexpected validation'),
+      );
+      expect(result.manualReview?.action, ManualSyncAction.pendingWrite);
+      expect(result.writeRecovery, isNull);
+      expect(result.canConfirmInitialBaseline, isFalse);
+    } finally {
+      inspector.dispose();
+      client.close();
+    }
+  });
+
+  testWidgets(
+    'pending recovery exposes snapshots only after explicit inspection',
+    (tester) async {
+      final saved = pendingFixture();
+      final client = fixture(saved.cloud);
+      final inspector = PrivateWebSyncInspector(client: client);
+      try {
+        final reviewed = await tester.runAsync(
+          () => inspector.inspect(
+            user: account,
+            token: 'fixture',
+            readLocal: () async => snapshot(),
+            sessionActive: () => true,
+            readBaseline: () async =>
+                const PrivateWebBaselineState(raw: null, pending: true),
+            readPendingRecovery: () async => saved,
+            validateRecovery: (_) async {},
+          ),
+        );
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: SingleChildScrollView(
+                child: PrivateWebSyncInspectionPanel(
+                  language: 'en',
+                  inspect: () async => reviewed!,
+                ),
+              ),
+            ),
+          ),
+        );
+        const localKey = ValueKey('private-web-recovery-localBefore');
+        expect(find.byKey(localKey), findsNothing);
+        await tester.tap(find.byType(OutlinedButton).first);
+        await tester.pumpAndSettle();
+        expect(find.byKey(localKey), findsOneWidget);
+        expect(
+          find.byKey(const ValueKey('private-web-recovery-cloudBefore')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey('private-web-recovery-proposed')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey('private-web-write-recovery-download')),
+          findsNothing,
+        );
+        expect(find.text('Synthetic recovery local'), findsNothing);
+        await tester.ensureVisible(find.byKey(localKey));
+        await tester.tap(find.byKey(localKey));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Cancel'));
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const ValueKey('private-web-write-recovery-download')),
+          findsNothing,
+        );
+      } finally {
+        inspector.dispose();
+        client.close();
+      }
+    },
+  );
+
   for (final state in PrivateWebSyncComparison.values) {
     test('read-only comparison returns aggregate result: $state', () async {
       final local = snapshot('Synthetic local');

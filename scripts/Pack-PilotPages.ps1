@@ -4,7 +4,7 @@ $ErrorActionPreference='Stop'
 $root=(Resolve-Path -LiteralPath $ArtifactDirectory).Path
 $target=Get-Content (Join-Path $root 'PilotTarget.json') -Raw|ConvertFrom-Json
 if($target.origin -cne 'https://skolary-jstudios.pages.dev' -or
-   $target.cloudUploads -ne ($target.ownerRevisionOptIn -eq $true) -or $target.revisionCutover -ne $false){
+   $target.cloudUploads -ne ($target.ownerRevisionOptIn -eq $true) -or $target.revisionCutover -ne $false -or $target.parallelSignaturePortalPreview -eq $true -or $target.schoolWriterCompilePreview -eq $true){
  throw 'Unexpected pilot target'
 }
 $web=Join-Path $root 'web'

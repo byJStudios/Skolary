@@ -324,7 +324,7 @@ class SqliteSyncStorage
       }
       if (!replace && key != 'pending' && key != 'base') {
         final count = await txn.rawQuery(
-          "SELECT COUNT(*) AS n FROM sync_artifacts WHERE artifact NOT IN ('base','pending','migration','migration_freeze','freeze_witness_attempt','cutover_intent','initial_legacy_attempt') AND artifact NOT GLOB 'archive_*' AND artifact NOT GLOB 'epoch_*'",
+          "SELECT COUNT(*) AS n FROM sync_artifacts WHERE artifact NOT IN ('base','pending','migration','migration_freeze','freeze_witness_attempt','cutover_intent','initial_legacy_attempt') AND artifact NOT GLOB 'archive_*' AND artifact NOT GLOB 'epoch_*' AND artifact NOT IN ('browser_pending_local','browser_pending_cloud','browser_previous_local','browser_previous_cloud','browser_previous_receive')",
         );
         if ((count.single['n'] as int) >= maxBackups) {
           throw const SyncStorageUnavailable();
@@ -1157,9 +1157,23 @@ class SqliteSyncStorage
     String scope, {
     required String? expected,
     required List<int> bytes,
+    bool preserveReceiveAncestor = false,
   }) {
     _requireLegacy();
-    return _replaceBase(scope, expected: expected, bytes: bytes);
+    return _replaceBase(
+      scope,
+      expected: expected,
+      bytes: bytes,
+      preserveReceiveAncestor: preserveReceiveAncestor,
+    );
+  }
+
+  /// Last replaced verified receive ancestor. The current base remains
+  /// durable until this slot and its successor are committed together.
+  Future<String?> readBrowserReceiveRecovery(String scope) async {
+    _requireScope(scope);
+    _requireLegacy();
+    return _read(_database, 'browser_previous_receive');
   }
 
   Future<void> replaceRevisionBase(
@@ -1175,6 +1189,7 @@ class SqliteSyncStorage
     String scope, {
     required String? expected,
     required List<int> bytes,
+    bool preserveReceiveAncestor = false,
   }) async {
     _requireScope(scope);
     final payload = _decode(bytes);
@@ -1184,6 +1199,17 @@ class SqliteSyncStorage
           await _read(txn, 'base') != expected ||
           await _read(txn, 'pending') != null) {
         throw const SyncStorageUnavailable();
+      }
+      if (preserveReceiveAncestor) {
+        if (expected == null || expected == payload) {
+          throw const SyncStorageUnavailable();
+        }
+        await _putBrowserRecovery(
+          txn,
+          'browser_previous_receive',
+          expected,
+          replace: true,
+        );
       }
       await txn.insert(_table, {
         'artifact': 'base',
@@ -1239,6 +1265,186 @@ class SqliteSyncStorage
     return _read(_database, 'pending');
   }
 
+  Future<void> _putBrowserRecovery(
+    sqlite.DatabaseExecutor txn,
+    String key,
+    String payload, {
+    required bool replace,
+  }) async {
+    final bytes = utf8.encode(payload);
+    _decode(bytes);
+    await txn.insert(
+      _table,
+      {
+        'artifact': key,
+        'scope': scope,
+        'payload': payload,
+        'digest': sha256.convert(bytes).toString(),
+      },
+      conflictAlgorithm: replace
+          ? sqlite.ConflictAlgorithm.replace
+          : sqlite.ConflictAlgorithm.abort,
+    );
+    if (await _read(txn, key) != payload) throw const SyncStorageUnavailable();
+  }
+
+  /// Last confirmed write recovery, distinct from immutable/manual backups.
+  Future<({String? local, String? cloud})> readBrowserWriteRecovery(
+    String scope,
+  ) async {
+    _requireScope(scope);
+    _requireLegacy();
+    return _database.transaction(
+      (txn) async => (
+        local: await _read(txn, 'browser_previous_local'),
+        cloud: await _read(txn, 'browser_previous_cloud'),
+      ),
+    );
+  }
+
+  Future<({String local, String cloud})> readPendingBrowserRecovery(
+    String scope,
+    String expected,
+  ) async {
+    _requireScope(scope);
+    _requireLegacy();
+    return _database.transaction((txn) async {
+      if (await _read(txn, 'pending') != expected) {
+        throw const SyncStorageUnavailable();
+      }
+      final local = await _read(txn, 'browser_pending_local');
+      final cloud = await _read(txn, 'browser_pending_cloud');
+      if (local == null || cloud == null) throw const SyncStorageUnavailable();
+      return (local: local, cloud: cloud);
+    });
+  }
+
+  /// Atomically bind a browser write to its exact verified ancestor and
+  /// original snapshots. The last confirmed recovery pair is untouched
+  /// until this intent is conclusively confirmed.
+  Future<void> prepareBrowserWrite(
+    String scope, {
+    required String? expectedBase,
+    required List<int> bytes,
+    required String localRecovery,
+    required String cloudRecovery,
+  }) async {
+    _requireScope(scope);
+    _requireLegacy();
+    final payload = _decode(bytes);
+    await _database.transaction((txn) async {
+      if (await _read(txn, 'base') != expectedBase ||
+          await _read(txn, 'pending') != null ||
+          await _read(txn, 'browser_pending_local') != null ||
+          await _read(txn, 'browser_pending_cloud') != null) {
+        throw const SyncStorageUnavailable();
+      }
+      await _putBrowserRecovery(
+        txn,
+        'browser_pending_local',
+        localRecovery,
+        replace: false,
+      );
+      await _putBrowserRecovery(
+        txn,
+        'browser_pending_cloud',
+        cloudRecovery,
+        replace: false,
+      );
+      await txn.insert(_table, {
+        'artifact': 'pending',
+        'scope': scope,
+        'payload': payload,
+        'digest': sha256.convert(bytes).toString(),
+      }, conflictAlgorithm: sqlite.ConflictAlgorithm.abort);
+      if (await _read(txn, 'pending') != payload) {
+        throw const SyncStorageUnavailable();
+      }
+    });
+    if (await _read(_database, 'pending') != payload ||
+        await _read(_database, 'browser_pending_local') != localRecovery ||
+        await _read(_database, 'browser_pending_cloud') != cloudRecovery) {
+      throw const SyncStorageUnavailable();
+    }
+  }
+
+  /// Cancel only an intent that has not attempted a cloud request.
+  Future<void> cancelUnsentBrowserWrite(String scope, String expected) async {
+    _requireScope(scope);
+    _requireLegacy();
+    await _database.transaction((txn) async {
+      if (await _read(txn, 'pending') != expected ||
+          await _read(txn, 'browser_pending_local') == null ||
+          await _read(txn, 'browser_pending_cloud') == null) {
+        throw const SyncStorageUnavailable();
+      }
+      for (final key in [
+        'pending',
+        'browser_pending_local',
+        'browser_pending_cloud',
+      ]) {
+        await txn.delete(_table, where: 'artifact = ?', whereArgs: [key]);
+      }
+    });
+  }
+
+  /// The service verifies remote bytes and local import before this commit.
+  /// A crash cannot leave a new baseline paired with the old pending intent.
+  Future<void> confirmBrowserWrite(
+    String scope, {
+    required String? expectedBase,
+    required String expectedPending,
+    required List<int> bytes,
+  }) async {
+    _requireScope(scope);
+    _requireLegacy();
+    final payload = _decode(bytes);
+    await _database.transaction((txn) async {
+      if (await _read(txn, 'base') != expectedBase ||
+          await _read(txn, 'pending') != expectedPending) {
+        throw const SyncStorageUnavailable();
+      }
+      final localRecovery = await _read(txn, 'browser_pending_local');
+      final cloudRecovery = await _read(txn, 'browser_pending_cloud');
+      if (localRecovery == null || cloudRecovery == null) {
+        throw const SyncStorageUnavailable();
+      }
+      await _putBrowserRecovery(
+        txn,
+        'browser_previous_local',
+        localRecovery,
+        replace: true,
+      );
+      await _putBrowserRecovery(
+        txn,
+        'browser_previous_cloud',
+        cloudRecovery,
+        replace: true,
+      );
+      await txn.insert(_table, {
+        'artifact': 'base',
+        'scope': scope,
+        'payload': payload,
+        'digest': sha256.convert(bytes).toString(),
+      }, conflictAlgorithm: sqlite.ConflictAlgorithm.replace);
+      for (final key in [
+        'pending',
+        'browser_pending_local',
+        'browser_pending_cloud',
+      ]) {
+        await txn.delete(_table, where: 'artifact = ?', whereArgs: [key]);
+      }
+      if (await _read(txn, 'base') != payload ||
+          await _read(txn, 'pending') != null) {
+        throw const SyncStorageUnavailable();
+      }
+    });
+    if (await _read(_database, 'base') != payload ||
+        await _read(_database, 'pending') != null) {
+      throw const SyncStorageUnavailable();
+    }
+  }
+
   @override
   Future<void> preparePendingWrite(String scope, List<int> bytes) async {
     _requireScope(scope);
@@ -1251,7 +1457,9 @@ class SqliteSyncStorage
     _requireScope(scope);
     _requireLegacy();
     await _database.transaction((txn) async {
-      if (await _read(txn, 'pending') != expected) {
+      if (await _read(txn, 'pending') != expected ||
+          await _read(txn, 'browser_pending_local') != null ||
+          await _read(txn, 'browser_pending_cloud') != null) {
         throw const SyncStorageUnavailable();
       }
       await txn.delete(_table, where: 'artifact = ?', whereArgs: ['pending']);

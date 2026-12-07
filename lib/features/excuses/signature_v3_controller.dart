@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/microsoft_user.dart';
+import '../../core/app_version.dart';
 import 'signature_v3_store.dart';
 import 'signature_v3_sync.dart';
 import '../../data/sync/sync_drain_gate.dart';
@@ -197,8 +198,10 @@ class SignatureV3Host extends StatefulWidget {
 
 class _SignatureV3HostState extends State<SignatureV3Host>
     with WidgetsBindingObserver {
+  late final _store = JStudiosSignatureV3Store.forUser(widget.user);
+  void Function()? _unwatch;
   late final _controller = SignatureV3Controller(
-    store: JStudiosSignatureV3Store.forUser(widget.user),
+    store: _store,
     openCloud: (active) => widget.openCloud(active),
     sessionActive: () => mounted && widget.sessionActive(),
   );
@@ -206,6 +209,9 @@ class _SignatureV3HostState extends State<SignatureV3Host>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    if (JStudiosAppVersion.parallelSignaturePortalPreview) {
+      _unwatch = _store.watchExternalChanges(_controller.localTemplatesChanged);
+    }
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _controller.start();
     });
@@ -219,6 +225,7 @@ class _SignatureV3HostState extends State<SignatureV3Host>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _unwatch?.call();
     _controller.dispose();
     super.dispose();
   }

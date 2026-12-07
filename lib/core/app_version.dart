@@ -1,13 +1,27 @@
 /// Central release metadata. Verified against pubspec by the release test.
 abstract final class JStudiosAppVersion {
-  static const name = '0.9.0';
-  static const build = '78';
-  static const candidate = 'Public Beta';
-  static const compactCandidate = 'Beta';
+  static const name = '1.0.0';
+  static const build = '80';
+  static const candidate = 'Stable';
+  static const compactCandidate = 'Stable';
   static const developerBadge = bool.fromEnvironment('SKOLARY_DEVELOPER_BADGE');
   static const signatureCloudEnabled = bool.fromEnvironment(
     'SKOLARY_SIGNATURE_CLOUD_ENABLED',
   );
+  static const stableWebRelease =
+      pilotWeb &&
+      bool.fromEnvironment('SKOLARY_STABLE_BRANDING') &&
+      bool.fromEnvironment('SKOLARY_LEGAL_GATE_REQUIRED') &&
+      bool.fromEnvironment('SKOLARY_ADMISSION_DIRECTORY_ENABLED') &&
+      bool.fromEnvironment('SKOLARY_STABLE_WEB_RELEASE') &&
+      !bool.fromEnvironment('SKOLARY_WEB_WRITER_COMPILE_PREVIEW') &&
+      !nativePilotInspection &&
+      !revisionAccountPreview;
+  static const parallelSignaturePortalPreview =
+      pilotWeb &&
+      signatureV3Enabled &&
+      (stableWebRelease ||
+          bool.fromEnvironment('SKOLARY_PARALLEL_SIGNATURE_PORTAL_PREVIEW'));
   static const signatureV3Enabled =
       signatureCloudEnabled &&
       bool.fromEnvironment('SKOLARY_SIGNATURE_V3_ENABLED') &&
@@ -30,6 +44,35 @@ abstract final class JStudiosAppVersion {
   static const privateWebSilentReceive =
       privateWebAutoReceive &&
       bool.fromEnvironment('SKOLARY_WEB_SILENT_RECEIVE');
+  // Compile-only integration lane. No real Microsoft account qualifies.
+  // Production activation is a separate, reviewed change.
+  static const privateWebWriterCompilePreview =
+      pilotWeb &&
+      privateWebSilentReceive &&
+      !revisionAccountPreview &&
+      !nativePilotInspection &&
+      !stableWebRelease &&
+      bool.fromEnvironment('SKOLARY_WEB_WRITER_COMPILE_PREVIEW');
+
+  static final _directoryId = RegExp(
+    r'^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$',
+  );
+
+  // The caller must additionally prove an active, verified Microsoft session.
+  // Never grant the real-account writer to compile-only synthetic fixtures.
+  static bool permitsStableWebWriter(String tenantId, String userId) =>
+      stableWebRelease &&
+      privateWebSilentReceive &&
+      !bool.fromEnvironment('SKOLARY_WEB_WRITER_COMPILE_PREVIEW') &&
+      _directoryId.hasMatch(tenantId) &&
+      _directoryId.hasMatch(userId) &&
+      tenantId != '00000000-0000-0000-0000-000000000000' &&
+      userId != '00000000-0000-0000-0000-000000000000';
+
+  static bool permitsSyntheticWebWriter(String tenantId, String userId) =>
+      privateWebWriterCompilePreview &&
+      tenantId == 'synthetic-tenant-probe' &&
+      userId == 'synthetic-app-integration';
   static const revisionAccountPreview =
       privateWebPreview &&
       bool.fromEnvironment('SKOLARY_REVISION_ACCOUNT_PREVIEW') &&

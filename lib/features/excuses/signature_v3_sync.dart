@@ -4,6 +4,7 @@ import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
 
+import '../../core/platform/browser_transaction_lock.dart';
 import 'signature_vault_codec.dart';
 
 /// Separate v3 payload. Uses the user's Microsoft AppFolder, without a
@@ -312,7 +313,17 @@ class SignatureV3Sync {
     try {
       if (before != null) await before;
       _requireActive();
-      return await action();
+      // Different documents share the same pending publication journal.
+      // Keep the entire cloud transaction exclusive, but allow independent
+      // local edits through the separate secure-storage transaction lock.
+      final accountDigest = sha256.convert(utf8.encode(store.account));
+      return await withBrowserTransactionLock(
+        'skolary-signature-v3-sync-$accountDigest',
+        () async {
+          _requireActive();
+          return action();
+        },
+      );
     } finally {
       if (identical(_syncTails[store.account], gate.future)) {
         _syncTails.remove(store.account);

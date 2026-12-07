@@ -98,6 +98,25 @@ void main() {
     },
   );
 
+  test('reviewed deletion cannot remove a replaced slot', () async {
+    final label = await store.register(a);
+    final expected = SignatureV3Document.fingerprints(
+      await store.snapshot(),
+    )[label]!;
+    await store.delete(label);
+    expect(await store.register(b), label);
+    await expectLater(
+      store.delete(label, expectedDigest: expected),
+      throwsStateError,
+    );
+    expect(await store.readSignature(label), b);
+    final actual = SignatureV3Document.fingerprints(
+      await store.snapshot(),
+    )[label]!;
+    await store.delete(label, expectedDigest: actual);
+    expect(await store.labels(), isEmpty);
+  });
+
   test('stale or inactive commit cannot overwrite a local edit', () async {
     await store.register(a);
     final before = await store.read();

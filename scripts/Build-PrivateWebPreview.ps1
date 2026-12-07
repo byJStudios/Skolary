@@ -12,6 +12,8 @@ param(
  [switch]$EnableSignatureCloudPreview,
  [switch]$EnableVerifiedSignatureV3Preview,
  [switch]$EnableSignatureHdWrite,
+ [switch]$EnableParallelSignaturePortalPreview,
+ [switch]$EnableSchoolWriterCompilePreview,
  [string]$AdmissionApiId,
  [switch]$EnableDirectoryAdmission,
  [string]$ApprovedLegalBundleSha256,
@@ -20,11 +22,15 @@ param(
 )
 $ErrorActionPreference='Stop'
 $releaseBuild=![string]::IsNullOrWhiteSpace($ReleaseApprovalFile)
+if($EnableSchoolWriterCompilePreview -and (!$HostedCompileCheck -or $releaseBuild -or $DeviceStaging -or $PilotCompileCheck -or $RevisionCompileCheck -or $ConfirmRevisionPreview -or $EnableOwnerRevisionOptIn -or !$EnableDirectoryAdmission -or !$EnableVerifiedSignatureV3Preview -or !$EnableSignatureCloudPreview)){throw 'School writer compile preview requires isolated hosted V3 fixture; no real-account writes or deployment'}
+if($EnableParallelSignaturePortalPreview -and (!$HostedCompileCheck -or $releaseBuild -or !$EnableVerifiedSignatureV3Preview -or !$EnableSignatureCloudPreview -or !$EnableDirectoryAdmission)){throw 'Parallel signature portal requires isolated hosted V3 compile fixture; production activation not authorized'}
 if($EnableSignatureHdWrite -and ($releaseBuild -or $DeviceStaging -or (!$PilotCompileCheck -and !$HostedCompileCheck))){throw 'HD signature writes are limited to local web compile checks until reader rollout is accepted'}
 & (Join-Path $PSScriptRoot 'Assert-SkolarySdk.ps1')
 # Compile-only uses an invented scope and cannot authorize a school account.
 # An account-bound preview requires an explicit separately approved build.
 $revisionArgs=@()
+if($EnableSchoolWriterCompilePreview){$revisionArgs+='--dart-define=SKOLARY_WEB_WRITER_COMPILE_PREVIEW=true'}
+if($EnableParallelSignaturePortalPreview){$revisionArgs+='--dart-define=SKOLARY_PARALLEL_SIGNATURE_PORTAL_PREVIEW=true'}
 $pilot=$PilotCompileCheck -or ![string]::IsNullOrWhiteSpace($PilotOrigin)
 if($releaseBuild -and ($PilotOrigin -cne 'https://skolary-jstudios.pages.dev' -or $HostedCompileCheck -or $PilotCompileCheck -or $DeviceStaging -or $EnableOwnerRevisionOptIn -or !$EnableDirectoryAdmission -or !$EnableVerifiedSignatureV3Preview -or !$EnableSignatureCloudPreview -or !$ApprovedLegalBundleSha256 -or !$AdmissionApiId)){throw 'Release build needs the canonical ordinary-account directory and legal configuration; no preview or owner override'}
 if($DeviceStaging){throw 'Public Beta is local compile-only; no new device staging origin or deployment authorized'}
@@ -75,10 +81,15 @@ if($LASTEXITCODE -ne 0 -or @(git -C $repo status --porcelain).Count){throw 'Clea
 Import-Module (Join-Path $PSScriptRoot 'SkolaryCandidateConfig.psm1') -Force
 $config=Get-SkolaryCandidateConfig -Root $repo -ApprovedLegalBundleSha256 $ApprovedLegalBundleSha256 -WebCandidate -RequireCentralAuthority -EnableSignatureCloudPreview:$EnableSignatureCloudPreview -EnableVerifiedSignatureV3Preview:$EnableVerifiedSignatureV3Preview -EnableSignatureHdWrite:$EnableSignatureHdWrite -AdmissionApiId $AdmissionApiId -EnableDirectoryAdmission:$EnableDirectoryAdmission
 $releaseApproval=$null
+$stableRelease=$false
 if($releaseBuild){
  if(Test-Path (Join-Path $repo 'assets/legal_review')){throw 'Private legal review assets cannot enter a hosted release'}
  Import-Module (Join-Path $PSScriptRoot 'SkolaryWebReleaseApproval.psm1') -Force
  $releaseApproval=Read-SkolaryWebReleaseApproval -Path $ReleaseApprovalFile -Commit $head -Release $config.packageVersion -LegalPin $config.legalPin
+ $stableRelease=$releaseApproval.stable
+ if($stableRelease){
+  $revisionArgs+='--dart-define=SKOLARY_STABLE_WEB_RELEASE=true'
+ }
 }
 if(($PilotOrigin -and !$HostedCompileCheck -and !$DeviceStaging -and !$releaseBuild) -or $EnableOwnerRevisionOptIn){throw 'Public Beta staging is local-only; hosted and owner revision opt-in blocked pending release approval'}
 if($PilotCompileCheck -or $HostedCompileCheck -or $DeviceStaging -or $releaseBuild){$revisionArgs+=@($config.dartDefines);if($config.adminEnabled -or $config.dartDefines -notcontains "--dart-define=SKOLARY_TESTER_BUILD=true"){throw "Hosted beta requires regular-account admission"}}
@@ -149,15 +160,21 @@ if($pilot){
  $p=Join-Path $fixture 'web/entry.js'
  $s=[IO.File]::ReadAllText($p)
  if(!$s.Contains('http://localhost:8765')){throw 'Unexpected entry origin'}
- [IO.File]::WriteAllText($p,$s.Replace('http://localhost:8765',$origin),$utf8)
+ $s=$s.Replace('http://localhost:8765',$origin)
+ if($EnableParallelSignaturePortalPreview -or $stableRelease){
+  if(!$s.Contains('const parallelPortalEnabled = false;')){throw 'Portal marker absent'}
+  $s=$s.Replace('const parallelPortalEnabled = false;','const parallelPortalEnabled = true;')
+ }
+ [IO.File]::WriteAllText($p,$s,$utf8)
  $p=Join-Path $fixture 'web/manifest.json'
  $manifest=[IO.File]::ReadAllText($p)|ConvertFrom-Json
- $manifest.name='Skolary (Beta)';$manifest.short_name='Skolary (Beta)'
+ $displayName=if($config.compactCandidate -ceq 'Stable'){'Skolary'}else{'Skolary (Beta)'}
+ $manifest.name=$displayName;$manifest.short_name=$displayName
  $manifest.description='Persönliche Schulorganisation. Anmeldung mit freigegebenem Schulkonto.'
  [IO.File]::WriteAllText($p,($manifest|ConvertTo-Json -Depth 10 -Compress),$utf8)
  $p=Join-Path $fixture 'web/index.html'
  $s=[IO.File]::ReadAllText($p)
- $s=[regex]::Replace($s,'<title>[^<]+</title>','<title>Skolary (Beta)</title>')
+ $s=[regex]::Replace($s,'<title>[^<]+</title>',('<title>'+$displayName+'</title>'))
  [IO.File]::WriteAllText($p,$s,$utf8)
 }
 if($RevisionPreflightOnly){
@@ -189,6 +206,10 @@ $s=[IO.File]::ReadAllText($p)
 if($pilot){
  if(!$s.Contains('http://localhost:8765')){throw 'Unexpected OAuth origin'}
  $s=$s.Replace('http://localhost:8765',$origin)
+}
+if($EnableParallelSignaturePortalPreview -or $stableRelease){
+ if(!$s.Contains('const sharedSessionEnabled = false;')){throw 'Shared auth marker absent'}
+ $s=$s.Replace('const sharedSessionEnabled = false;','const sharedSessionEnabled = true;')
 }
 if(!$s.Contains('bootstrap.src = "/flutter_bootstrap.js";')){throw 'Unexpected auth bridge'}
 [IO.File]::WriteAllText($p,$s.Replace('bootstrap.src = "/flutter_bootstrap.js";',('bootstrap.src = "'+$route+'flutter_bootstrap.js";')),$utf8)
@@ -253,8 +274,10 @@ if($pilot){
   origin=$origin;redirectUri="$origin/skolary-auth/redirect.html";
   testOnly=[bool]($PilotCompileCheck -or $HostedCompileCheck -or $DeviceStaging);deviceStaging=[bool]$DeviceStaging;release=$config.packageVersion;candidate=$config.candidate;
   localOnly=($config.localOnly -and !$DeviceStaging -and !$releaseBuild);releaseBuild=$releaseBuild;releaseApprovalSha256=if($releaseApproval){$releaseApproval.sha256}else{$null};centralAuthority=$config.centralAuthority;adminEnabled=$config.adminEnabled;oobe=$config.oobe;legalGate=$config.legalGate;legalPin=$config.legalPin;signatureCloudPreview=$config.signatureCloudPreview;signatureV3Preview=$config.signatureV3Preview;signatureHdWrite=$config.signatureHdWrite;admissionApiId=$config.admissionApiId;directoryAdmission=$config.directoryAdmission;
-  cloudUploads=[bool]$EnableOwnerRevisionOptIn;ownerRevisionOptIn=[bool]$EnableOwnerRevisionOptIn;
-  revisionCutover=$false;webUntis=$false;deployed=$false
+  cloudUploads=[bool]($EnableOwnerRevisionOptIn -or $EnableSchoolWriterCompilePreview -or $stableRelease);ownerRevisionOptIn=[bool]$EnableOwnerRevisionOptIn;
+  stableWebRelease=[bool]$stableRelease;
+  schoolWriterCompilePreview=[bool]$EnableSchoolWriterCompilePreview;
+  revisionCutover=$false;webUntis=$false;deployed=$false;parallelSignaturePortalPreview=[bool]$EnableParallelSignaturePortalPreview
  }|ConvertTo-Json),$utf8)
  if($releaseBuild){
   Import-Module (Join-Path $PSScriptRoot 'SkolaryInstallerLegal.psm1') -Force
@@ -278,6 +301,6 @@ if($pilot){
  [IO.File]::WriteAllLines((Join-Path $out 'WebSHA256SUMS.txt'),[string[]]$hashes,$utf8)
 }
 if((git -C $repo rev-parse HEAD).Trim() -ne $head -or @(git -C $repo status --porcelain).Count){throw 'Source changed during build'}
-$mode=if($releaseBuild){'hosted public beta candidate, reviewed source and legal pin, receive-only, not deployed'}elseif($DeviceStaging){'Public Beta device staging disabled'}elseif($HostedCompileCheck){'Public Beta hosted-origin compile fixture, local-only and not deployable'}elseif($PilotCompileCheck){'Public Beta local-only pilot compile check, no deployment'}elseif($EnableOwnerRevisionOptIn){'hosted pilot candidate, owner opt-in only, not deployed'}elseif($PilotOrigin){'hosted pilot candidate, receive-only, not deployed'}elseif($RevisionCompileCheck){'synthetic revision compile check, no real account allowed'}elseif($RevisionPreflightOnly){'explicit account-bound GET-only preflight, not deployed'}elseif($ConfirmRevisionPreview){'explicit account-bound revision preview, not deployed'}else{'legacy private preview'}
+$mode=if($stableRelease){'hosted stable candidate, reviewed source and legal pin, bidirectional sync and parallel portal, not deployed'}elseif($releaseBuild){'hosted public beta candidate, reviewed source and legal pin, receive-only, not deployed'}elseif($DeviceStaging){'Public Beta device staging disabled'}elseif($HostedCompileCheck){'Public Beta hosted-origin compile fixture, local-only and not deployable'}elseif($PilotCompileCheck){'Public Beta local-only pilot compile check, no deployment'}elseif($EnableOwnerRevisionOptIn){'hosted pilot candidate, owner opt-in only, not deployed'}elseif($PilotOrigin){'hosted pilot candidate, receive-only, not deployed'}elseif($RevisionCompileCheck){'synthetic revision compile check, no real account allowed'}elseif($RevisionPreflightOnly){'explicit account-bound GET-only preflight, not deployed'}elseif($ConfirmRevisionPreview){'explicit account-bound revision preview, not deployed'}else{'legacy private preview'}
 [IO.File]::WriteAllText((Join-Path $out 'Source.txt'),"Commit: $head | $mode | build only; no app or cloud activation",$utf8)
 Write-Host "PRIVATE_WEB_BUILD_OK | $out"

@@ -14,16 +14,16 @@ function Get-SkolaryCandidateConfig {
  }
  $name=Read-Constant 'name' '[0-9]+\.[0-9]+\.[0-9]+'
  $build=Read-Constant 'build' '[1-9][0-9]*'
- $candidate=Read-Constant 'candidate' 'Public Beta'
- $short=Read-Constant 'compactCandidate' 'Beta'
+ $candidate=Read-Constant 'candidate' 'Stable'
+ $short=Read-Constant 'compactCandidate' 'Stable'
  $package="$name+$build"
  $m=[regex]::Matches($yaml,'(?m)^version:\s*([0-9]+\.[0-9]+\.[0-9]+\+[0-9]+)\s*$')
- if($m.Count -ne 1 -or $m[0].Groups[1].Value -cne $package -or $candidate -cne "Public $short"){
+ if($m.Count -ne 1 -or $m[0].Groups[1].Value -cne $package -or $candidate -cne $short){
   throw 'Inconsistent release metadata'
  }
  # Current engineering candidate is local-only. Historical releases
  # remain frozen in their source commits. No hosted approval by inference.
- if($package -cne '0.9.0+78' -or $short -cne 'Beta'){throw 'Unknown local candidate policy'}
+ if($package -cne '1.0.0+80' -or $short -cne 'Stable'){throw 'Unknown local candidate policy'}
  $bundle=Join-Path $Root 'assets/legal/release_bundle.json'
  $pinFile=Join-Path $Root 'scripts/skolary-legal-bundle.sha256'
  if(Test-Path -LiteralPath $pinFile){
@@ -34,7 +34,7 @@ function Get-SkolaryCandidateConfig {
  $legal=$false
  $badge=if($TesterCandidate -or $WebCandidate){'false'}else{'true'}
  $testerFlag=if($TesterCandidate -or $WebCandidate){'true'}else{'false'}
- $defines=@('--dart-define=SKOLARY_OOBE_ENABLED=true',"--dart-define=SKOLARY_DEVELOPER_BADGE=$badge","--dart-define=SKOLARY_TESTER_BUILD=$testerFlag")
+ $defines=@('--dart-define=SKOLARY_OOBE_ENABLED=true','--dart-define=SKOLARY_STABLE_BRANDING=true',"--dart-define=SKOLARY_DEVELOPER_BADGE=$badge","--dart-define=SKOLARY_TESTER_BUILD=$testerFlag")
  $defines+=@($deployment.dartDefines)
  # Public Beta staging builds use a tracked, non-secret authority pin. Fail closed
  # if a caller requires it and the reviewed configuration is missing.
@@ -148,7 +148,11 @@ function Get-SkolaryCandidateConfig {
   }else{$selected=$trust.channels.PSObject.Properties[$OtaChannel].Value}
   $publisher=if($selected.PSObject.Properties['windowsPublisherSha256']){$selected.windowsPublisherSha256}else{$null}
   $ota=[ordered]@{channel=$OtaChannel;keyId=$selected.keyId;publicKey=$selected.publicKey;repository=if($ownerOta){$null}else{'byJStudios/Skolary'};windowsPublisherSha256=$publisher}
-  if($EnableWindowsInstallHandoff -and !$publisher){throw 'Windows handoff requires a pinned publisher'}
+  # Owner-approved manifest trust only for explicit public Windows handoff.
+  # A configured publisher pin is never silently ignored.
+  if($EnableWindowsInstallHandoff -and !$publisher){
+   $defines+='--dart-define=SKOLARY_OTA_WINDOWS_MANIFEST_TRUST=true'
+  }
   if($publisher){$defines+="--dart-define=SKOLARY_OTA_WINDOWS_SIGNER_SHA256=$publisher"}
   $ownerFlag=if($ownerOta){'true'}else{'false'}
   $githubFlag=if($ownerOta){'false'}else{'true'}

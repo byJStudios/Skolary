@@ -77,7 +77,7 @@ try{
  $nativeExpected=if($config.androidInstallHandoff){'Enabled'}else{'Disabled'}
  & (Join-Path $PSScriptRoot 'Verify-AndroidOtaHandoff.ps1') -Apk $apk -Expected $nativeExpected
  $arguments=@('-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-File',(Join-Path $PSScriptRoot 'Inspect-AndroidPilotUpdate.ps1'),'-CandidateApk',$apk)
- $expectedLabel=if($TesterCandidate){'Skolary (Beta)'}else{'Skolary'}
+ $expectedLabel=if($TesterCandidate -and $config.compactCandidate -cne 'Stable'){'Skolary (Beta)'}else{'Skolary'}
  $arguments+=@('-ExpectedLabel',$expectedLabel,'-ExpectedVersion',$config.name)
  if($PreviousApk){$arguments+=@('-PreviousApk',(Resolve-Path -LiteralPath $PreviousApk).Path)}
  & powershell.exe @arguments | Tee-Object -FilePath "$out\APKInspection.json"

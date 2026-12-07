@@ -16,7 +16,8 @@ try{
  Copy-Item "$repo/lib/core/app_version.dart" "$root/lib/core/app_version.dart"
  Copy-Item "$repo/pubspec.yaml" "$root/pubspec.yaml"
  $c=Get-SkolaryCandidateConfig -Root $root
- Assert ($c.packageVersion -ceq '0.9.0+78' -and $c.compactCandidate -ceq 'Beta') 'metadata matches Public Beta'
+ Assert ($c.packageVersion -ceq '1.0.0+80' -and $c.compactCandidate -ceq 'Stable') 'metadata matches stable candidate'
+ Assert ($c.dartDefines -contains '--dart-define=SKOLARY_STABLE_BRANDING=true') 'stable branding independent of authorization'
  Assert ($c.localOnly -and $c.oobe -and !$c.legalGate -and $null -eq $c.legalPin) 'local UI only without approved bundle'
  Assert ($c.dartDefines -contains '--dart-define=SKOLARY_OOBE_ENABLED=true' -and $c.dartDefines -contains '--dart-define=SKOLARY_DEVELOPER_BADGE=true' -and $c.dartDefines -contains '--dart-define=SKOLARY_LEGAL_GATE_REQUIRED=false') 'explicit flags'
  $tester=Get-SkolaryCandidateConfig -Root $root -TesterCandidate
@@ -41,7 +42,7 @@ try{
  $c=Get-SkolaryCandidateConfig -Root $root -ApprovedLegalBundleSha256 $pin
  Assert ($c.localOnly -and $c.legalGate -and $c.legalPin -ceq $pin) 'matching explicit pin enables only local legal candidate'
  Assert ($c.dartDefines -contains '--dart-define=SKOLARY_LEGAL_GATE_REQUIRED=true' -and $c.dartDefines -contains "--dart-define=SKOLARY_LEGAL_BUNDLE_SHA256=$pin") 'exact legal flags'
- $yaml=[IO.File]::ReadAllText("$root/pubspec.yaml").Replace('version: 0.9.0+78','version: 0.9.0+79')
+ $yaml=[IO.File]::ReadAllText("$root/pubspec.yaml").Replace('version: 1.0.0+80','version: 1.0.0+81')
  [IO.File]::WriteAllText("$root/pubspec.yaml",$yaml,$utf8)
  Reject {Get-SkolaryCandidateConfig -Root $root -ApprovedLegalBundleSha256 $pin} 'inconsistent pubspec rejected'
  # The real release policy is now pinned; both Android variants must use it.
@@ -123,7 +124,9 @@ try{
  $ota=Get-SkolaryCandidateConfig @parameters -TesterCandidate
  Assert ($ota.localOnly -and $ota.otaEnabled -and !$ota.adminEnabled -and $ota.otaTrust.channel -ceq 'pilot' -and $ota.dartDefines -contains '--dart-define=SKOLARY_OTA_GITHUB_RELEASES=true' -and $ota.dartDefines -contains '--dart-define=SKOLARY_OTA_KEY_ID=fixture-pilot') 'explicit pinned native tester OTA'
  Assert ($ota.otaTrust.repository -ceq 'byJStudios/Skolary') 'canonical public OTA repository'
- Reject {Get-SkolaryCandidateConfig @parameters -TesterCandidate -EnableWindowsInstallHandoff} 'Windows handoff without publisher rejected'
+ $manifestWin=Get-SkolaryCandidateConfig @parameters -TesterCandidate -EnableWindowsInstallHandoff
+ Assert ($manifestWin.windowsInstallHandoff -and !$manifestWin.otaTrust.windowsPublisherSha256 -and $manifestWin.dartDefines -contains '--dart-define=SKOLARY_OTA_WINDOWS_MANIFEST_TRUST=true') 'explicit manifest trust Windows handoff'
+ Assert ($ota.dartDefines -notcontains '--dart-define=SKOLARY_OTA_WINDOWS_MANIFEST_TRUST=true') 'manifest trust off without Windows handoff'
  $androidHandoff=Get-SkolaryCandidateConfig @parameters -TesterCandidate -EnableAndroidInstallHandoff
  Assert ($androidHandoff.androidInstallHandoff -and $androidHandoff.otaEnabled -and $androidHandoff.dartDefines -contains '--dart-define=SKOLARY_OTA_INSTALL_HANDOFF=true') 'explicit pinned Android tester handoff'
  Reject {Get-SkolaryCandidateConfig @parameters -TesterCandidate -WebCandidate -EnableAndroidInstallHandoff} 'web handoff rejected'
@@ -147,6 +150,7 @@ try{
  Assert ($withPublisher.otaTrust.windowsPublisherSha256 -ceq ('c'*64) -and $withPublisher.dartDefines -contains ('--dart-define=SKOLARY_OTA_WINDOWS_SIGNER_SHA256='+('c'*64))) 'explicit Windows publisher pin in native metadata'
  $win=Get-SkolaryCandidateConfig @parameters -TesterCandidate -EnableWindowsInstallHandoff
  Assert ($win.windowsInstallHandoff -and !$win.androidInstallHandoff -and $win.dartDefines -contains '--dart-define=SKOLARY_OTA_WINDOWS_INSTALL_HANDOFF=true') 'explicit pinned Windows handoff'
+ Assert ($win.dartDefines -notcontains '--dart-define=SKOLARY_OTA_WINDOWS_MANIFEST_TRUST=true') 'pinned publisher cannot fall back to manifest only'
  Reject {Get-SkolaryCandidateConfig @parameters -EnableWindowsInstallHandoff} 'Windows owner handoff rejected'
  Reject {Get-SkolaryCandidateConfig @parameters -TesterCandidate -WebCandidate -EnableWindowsInstallHandoff} 'Windows web handoff rejected'
  Reject {Get-SkolaryCandidateConfig @parameters -TesterCandidate -EnableAndroidInstallHandoff -EnableWindowsInstallHandoff} 'mixed native handoff rejected'

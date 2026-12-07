@@ -188,6 +188,97 @@ void main() {
       await expectLater(draft.stageAssets(folder), throwsFormatException);
     },
   );
+  test(
+    'manual download copies preserve signed OTA inventory and exact bytes',
+    () async {
+      final old = await sign(await prepare());
+      final draft = await prepare(version: '1.0.0', build: 80, sequence: 2);
+      final raw = await sign(draft, previous: old);
+      final manifest = await OtaManifest.verify(raw, trust, fixture.now);
+      final ota = Directory('${root.path}/ota');
+      final manual = Directory('${root.path}/manual');
+      await draft.stageAssets(ota);
+      await draft.stageManualAssets(
+        otaFolder: ota,
+        manualFolder: manual,
+        envelope: raw,
+        now: fixture.now,
+      );
+      expect(await ota.list().length, 2);
+      expect(await manual.list().length, 3);
+      final sums = await File('${manual.path}/SHA256SUMS.txt').readAsLines();
+      for (final a in manifest.artifacts) {
+        final name = a.platform == OtaPlatform.android
+            ? 'Skolary-v1.0.0-b80-Android-universal.apk'
+            : 'Skolary-v1.0.0-b80-Windows-x64-Setup.exe';
+        await verifyOtaArtifact(File('${manual.path}/$name').openRead(), a);
+        expect(sums, contains('${a.sha256}  $name'));
+      }
+      await draft.verifyStagedAssets(ota, manifest);
+      await expectLater(
+        draft.stageManualAssets(
+          otaFolder: ota,
+          manualFolder: manual,
+          envelope: raw,
+          now: fixture.now,
+        ),
+        throwsFormatException,
+      );
+      final bad = Directory('${root.path}/bad');
+      await expectLater(
+        draft.stageManualAssets(
+          otaFolder: ota,
+          manualFolder: bad,
+          envelope: old,
+          now: fixture.now,
+        ),
+        throwsFormatException,
+      );
+      expect(await bad.exists(), isFalse);
+      final name = Uri.parse(manifest.artifacts.first.url).pathSegments.last;
+      await File('${ota.path}/$name').writeAsString('corrupted');
+      await expectLater(
+        draft.stageManualAssets(
+          otaFolder: ota,
+          manualFolder: bad,
+          envelope: raw,
+          now: fixture.now,
+        ),
+        throwsFormatException,
+      );
+      expect(await bad.exists(), isFalse);
+    },
+  );
+  test(
+    'private owner signed artifact cannot enter manual public lane',
+    () async {
+      final owner = OtaTrust(
+        channel: OtaChannel.owner,
+        artifactOrigin: fixture.origin,
+        webOrigin: fixture.webOrigin,
+        keys: trust.keys,
+      );
+      final draft = await prepare(
+        config: owner,
+        files: [ReleaseInput(OtaPlatform.android, OtaArchitecture.arm64, apk)],
+      );
+      final raw = await sign(draft);
+      final ota = Directory('${root.path}/private');
+      final manual = Directory('${root.path}/public');
+      await draft.stageAssets(ota);
+      await expectLater(
+        draft.stageManualAssets(
+          otaFolder: ota,
+          manualFolder: manual,
+          envelope: raw,
+          now: fixture.now,
+        ),
+        throwsFormatException,
+      );
+      expect(await manual.exists(), isFalse);
+    },
+  );
+
   test('modified and unexpected staged files are rejected', () async {
     final draft = await prepare();
     final folder = Directory('${root.path}/staged');

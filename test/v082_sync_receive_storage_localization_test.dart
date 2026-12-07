@@ -17,6 +17,53 @@ void main() {
       }
     }
   });
+  testWidgets('dashboard hides routine checks and only opens auth on demand', (
+    tester,
+  ) async {
+    final calls = <bool>[];
+    var outcome = PrivateWebReceiveStatus.blocked;
+    final center = PrivateWebReceiveCoordinator(
+      startEnabled: true,
+      canImport: () => true,
+      run:
+          ({
+            required interactive,
+            required sessionActive,
+            required mayImport,
+          }) async {
+            calls.add(interactive);
+            return PrivateWebReceiveResult(outcome);
+          },
+    );
+    final t = SyncStrings('de');
+    try {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: PrivateWebReceiveNotice(center: center, language: 'de'),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(calls, [false]);
+      expect(find.text(t(SyncMessage.connect)), findsNothing);
+      await tester.tap(find.text(t(SyncMessage.refreshStatus)));
+      await tester.pumpAndSettle();
+      expect(calls, [false, false]);
+      outcome = PrivateWebReceiveStatus.authorizationRequired;
+      await center.check();
+      await tester.pumpAndSettle();
+      expect(find.text(t(SyncMessage.connect)), findsOneWidget);
+      outcome = PrivateWebReceiveStatus.current;
+      await tester.tap(find.text(t(SyncMessage.connect)));
+      await tester.pumpAndSettle();
+      expect(calls, [false, false, false, true]);
+      expect(find.byType(OutlinedButton), findsNothing);
+    } finally {
+      await tester.pumpWidget(const SizedBox.shrink());
+      center.dispose();
+    }
+  });
   for (final language in languages) {
     testWidgets(
       'receive conflict stays read-only and storage warning renders in $language',

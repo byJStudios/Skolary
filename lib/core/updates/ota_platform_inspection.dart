@@ -26,6 +26,9 @@ enum OtaInstallInspection {
 class OtaPlatformInspector {
   const OtaPlatformInspector({
     this.channel = const MethodChannel('jstudios/skolary/ota_inspection'),
+    this.windowsManifestTrust = const bool.fromEnvironment(
+      'SKOLARY_OTA_WINDOWS_MANIFEST_TRUST',
+    ),
     this.windowsPublisherSha256 = const String.fromEnvironment(
       'SKOLARY_OTA_WINDOWS_SIGNER_SHA256',
     ),
@@ -33,6 +36,7 @@ class OtaPlatformInspector {
 
   final MethodChannel channel;
   final String windowsPublisherSha256;
+  final bool windowsManifestTrust;
 
   Future<OtaInstallInspection> inspect({
     required OtaStagedArtifact staged,
@@ -51,7 +55,10 @@ class OtaPlatformInspector {
       return OtaInstallInspection.invalid;
     }
     if (platform == OtaPlatform.windows &&
-        !RegExp(r'^[a-f0-9]{64}$').hasMatch(windowsPublisherSha256)) {
+        !(windowsPublisherSha256.isEmpty
+            ? windowsManifestTrust
+            : RegExp(r'^[a-f0-9]{64}$').hasMatch(windowsPublisherSha256) &&
+                  windowsPublisherSha256 != List.filled(64, '0').join())) {
       return OtaInstallInspection.missingPublisher;
     }
     try {

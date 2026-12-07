@@ -35,6 +35,7 @@ import '../features/timetable/calendar_page.dart';
 import '../features/settings/settings_layout.dart';
 import '../features/settings/ota_update_panel.dart';
 import '../features/settings/ota_workspace_host.dart';
+import '../features/settings/web_workspace_update_host.dart';
 import '../features/excuses/signature_v3_controller.dart';
 import '../features/excuses/signature_sync_controller.dart';
 import '../features/excuses/signature_v3_store.dart';
@@ -1538,6 +1539,58 @@ class _ManagerHomeState extends State<ManagerHome> {
         ],
         stillSafe: safe,
         verifyArtifact: verify,
+      );
+    }
+
+    if (kIsWeb) {
+      final webReceive = _webReceive;
+      bool webActive() =>
+          mounted &&
+          JStudiosAppVersion.pilotWeb &&
+          user != null &&
+          identical(widget.user, user) &&
+          identical(widget.settings, settings) &&
+          selectedIndex == 0 &&
+          !_preparingRevision &&
+          !_revisionMode &&
+          webReceive != null &&
+          identical(_webReceive, webReceive) &&
+          _syncCenter == null &&
+          _revisionCenter == null &&
+          (!JStudiosAppVersion.signatureCloudEnabled ||
+              (JStudiosAppVersion.signatureV3Enabled
+                  ? signatureSync != null
+                  : legacySignatureSync != null));
+
+      return WebWorkspaceUpdateHost(
+        key: ValueKey((user?.tenantId, user?.id)),
+        enabled: user != null && JStudiosAppVersion.pilotWeb,
+        language: settings.effectiveLanguage,
+        workspaceActive: webActive,
+        prepare: (stillSafe, verify) async {
+          if (!webActive() || user == null || webReceive == null) return null;
+          return prepareOtaWorkspace(
+            syncParticipants: [
+              webReceive.pauseForUpdate,
+              if (signatureSync != null) signatureSync.pauseForUpdate,
+              if (legacySignatureSync != null)
+                legacySignatureSync.pauseForUpdate,
+            ],
+            storageParticipants: [
+              () => JStudiosSchoolRepository.pauseForUpdate(
+                user.tenantId,
+                user.id,
+              ),
+              settings.pauseForUpdate,
+              () => ProfileUpdateActivity.pauseForUpdate(user),
+              JStudiosSignatureV3Store.forUser(user).pauseForUpdate,
+              JStudiosSignatureVault.forUser(user).pauseForUpdate,
+            ],
+            stillSafe: () => webActive() && stillSafe(),
+            verifyArtifact: verify,
+          );
+        },
+        child: navigation,
       );
     }
 

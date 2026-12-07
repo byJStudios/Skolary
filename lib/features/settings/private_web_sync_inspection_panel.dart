@@ -1,3 +1,5 @@
+import '../../core/app_version.dart';
+
 import 'dart:typed_data';
 
 import 'package:file_selector/file_selector.dart';
@@ -8,6 +10,8 @@ import '../../core/backup_strings.dart';
 import '../../core/sync_strings.dart';
 
 import '../../data/sync/private_web_sync_inspector.dart';
+import '../../data/sync/private_web_write_recovery.dart';
+import '../../data/sync/pending_write.dart';
 import '../../domain/sync/manual_sync_review.dart';
 
 /// No network on mount. Only the explicit button calls the authenticated
@@ -61,7 +65,34 @@ class _PrivateWebSyncInspectionPanelState
 
   Future<void> _exportCloud() async {
     final reviewed = _result;
-    if (_busy || reviewed == null || !reviewed.canExportCloudBackup) return;
+    if (reviewed == null || !reviewed.canExportCloudBackup) return;
+    await _export(
+      reviewed,
+      reviewed.createEncryptedCloudBackup,
+      'OneDrive',
+      recovery: false,
+    );
+  }
+
+  Future<void> _exportRecovery(PrivateWebRecoverySnapshot source) async {
+    final reviewed = _result;
+    final recovery = reviewed?.writeRecovery;
+    if (reviewed == null || recovery == null) return;
+    await _export(
+      reviewed,
+      (password) => recovery.export(source, password),
+      'Recovery_${source.name}',
+      recovery: true,
+    );
+  }
+
+  Future<void> _export(
+    PrivateWebSyncInspection reviewed,
+    Future<Uint8List> Function(String) create,
+    String name, {
+    required bool recovery,
+  }) async {
+    if (_busy || !identical(reviewed, _result)) return;
     setState(() {
       _busy = true;
       _prompting = true;
@@ -73,14 +104,18 @@ class _PrivateWebSyncInspectionPanelState
       final password = await showDialog<String>(
         context: context,
         builder: (_) => BackupPasswordDialog(
-          title: BackupStrings(widget.language)(BackupMessage.cloudPassword),
+          title: BackupStrings(widget.language)(
+            recovery
+                ? BackupMessage.recoveryPassword
+                : BackupMessage.cloudPassword,
+          ),
           repeat: true,
           language: widget.language,
         ),
       );
       if (!mounted || password == null || !identical(reviewed, _result)) return;
       setState(() => _prompting = false);
-      final bytes = await reviewed.createEncryptedCloudBackup(password);
+      final bytes = await create(password);
       if (!mounted || !identical(reviewed, _result)) return;
       final stamp = DateTime.now()
           .toUtc()
@@ -89,8 +124,10 @@ class _PrivateWebSyncInspectionPanelState
           .replaceAll('.', '-');
       setState(() {
         _backup = bytes;
-        _backupName = 'Skolary_OneDrive_$stamp.skolarybackup';
-        _backupStatus = SyncMessage.cloudBackupReady;
+        _backupName = 'Skolary_${name}_$stamp.skolarybackup';
+        _backupStatus = recovery
+            ? SyncMessage.writeRecoveryReady
+            : SyncMessage.cloudBackupReady;
       });
     } catch (_) {
       if (mounted) {
@@ -243,7 +280,13 @@ class _PrivateWebSyncInspectionPanelState
         const SizedBox(height: 8),
         Text(_t(SyncMessage.preflightBody)),
         const SizedBox(height: 8),
-        Text(_t(SyncMessage.uploadDisabledHint)),
+        Text(
+          _t(
+            JStudiosAppVersion.stableWebRelease
+                ? SyncMessage.webSyncPermissionHint
+                : SyncMessage.uploadDisabledHint,
+          ),
+        ),
         const SizedBox(height: 12),
         OutlinedButton.icon(
           onPressed: _busy ? null : _check,
@@ -324,6 +367,49 @@ class _PrivateWebSyncInspectionPanelState
                 label: Text(_t(SyncMessage.confirmSharedBase)),
               ),
           ],
+          if (result.writeRecovery case final recovery?) ...[
+            const SizedBox(height: 12),
+            Text(
+              _t(SyncMessage.reviewPending),
+              style: Theme.of(context).textTheme.titleMedium,
+            ),
+            Text(
+              _t(switch (recovery.observation) {
+                PendingWriteObservation.proposedPresent =>
+                  SyncMessage.writeProposed,
+                PendingWriteObservation.unchanged => SyncMessage.writeUnchanged,
+                PendingWriteObservation.diverged => SyncMessage.writeDiverged,
+              }),
+            ),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                for (final (source, label) in [
+                  (
+                    PrivateWebRecoverySnapshot.localBefore,
+                    SyncMessage.writeRecoveryLocal,
+                  ),
+                  if (recovery.hasPreviousCloud)
+                    (
+                      PrivateWebRecoverySnapshot.cloudBefore,
+                      SyncMessage.writeRecoveryCloud,
+                    ),
+                  (
+                    PrivateWebRecoverySnapshot.proposed,
+                    SyncMessage.writeRecoveryProposed,
+                  ),
+                ])
+                  OutlinedButton.icon(
+                    key: ValueKey('private-web-recovery-${source.name}'),
+                    onPressed: _busy ? null : () => _exportRecovery(source),
+                    icon: const Icon(Icons.lock_outline),
+                    label: Text(_t(label)),
+                  ),
+              ],
+            ),
+          ],
           if (result.canExportCloudBackup) ...[
             const SizedBox(height: 12),
             Text(_t(SyncMessage.cloudBackupHint)),
@@ -338,7 +424,8 @@ class _PrivateWebSyncInspectionPanelState
                   icon: const Icon(Icons.lock_outline),
                   label: Text(_t(SyncMessage.createCloudBackup)),
                 ),
-                if (_backup != null)
+                if (_backup != null &&
+                    _backupName!.startsWith('Skolary_OneDrive_'))
                   FilledButton.icon(
                     key: const ValueKey('private-web-cloud-backup-download'),
                     onPressed: _busy ? null : _saveCloudBackup,
@@ -349,6 +436,15 @@ class _PrivateWebSyncInspectionPanelState
             ),
           ],
         ],
+        if (_backup != null && _backupName!.startsWith('Skolary_Recovery_'))
+          FilledButton.icon(
+            key: const ValueKey('private-web-write-recovery-download'),
+            onPressed: _busy ? null : _saveCloudBackup,
+            icon: const Icon(Icons.download),
+            label: Text(
+              BackupStrings(widget.language)(BackupMessage.saveBackup),
+            ),
+          ),
         if (_baseStatus != null)
           Padding(
             padding: const EdgeInsets.only(top: 8),

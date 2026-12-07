@@ -1,0 +1,91 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:typed_data';
+import 'dart:ui' as ui;
+import 'package:flutter/material.dart';
+import 'package:crypto/crypto.dart';
+import 'package:web/web.dart' as web;
+import 'package:schul_manager_2/core/platform/browser_transaction_lock.dart';
+import 'package:schul_manager_2/features/excuses/signature_v3_store.dart';
+import 'package:schul_manager_2/features/excuses/signature_vault.dart';
+
+void check(bool value) {
+  if (!value) throw StateError('Synthetic storage invariant failed');
+}
+
+Future<Uint8List> image(int index) async {
+  final recorder=ui.PictureRecorder();
+  final canvas=ui.Canvas(recorder);
+  final paint=ui.Paint()..color=Color(0xff000000 | (0x123456 + index*0x010101))..strokeWidth=4;
+  canvas.drawLine(Offset(20,10.0+index*7),Offset(640,20.0+index*7),paint);
+  final picture=recorder.endRecording();
+  try {
+    final img=await picture.toImage(680,200);
+    try { return (await img.toByteData(format:ui.ImageByteFormat.png))!.buffer.asUint8List(); }
+    finally {img.dispose();}
+  } finally {picture.dispose();}
+}
+
+Future<void> run() async {
+  final root=web.document.documentElement!;
+  final params=Uri.base.queryParameters;
+  final nonce=params['nonce']??'';
+  final mode=params['mode']??'';
+  check(RegExp(r'^[a-f0-9]{32}$').hasMatch(nonce));
+  final account='synthetic-portal-$nonce';
+  final store=JStudiosSignatureV3Store.fixture(account,account);
+  final legacy=JStudiosSignatureVault.fixture(account,account);
+  if (mode=='left'||mode=='right') {
+    final start=mode=='left'?0:7;
+    final count=mode=='left'?7:8;
+    final images=await Future.wait(List.generate(count,(i)=>image(start+i)));
+    check((await store.labels()).isEmpty);
+    root.setAttribute('data-probe-status','ready');
+    for(var i=0;root.getAttribute('data-probe-go')!='yes'&&i<600;i++){
+      await Future<void>.delayed(const Duration(milliseconds:100));
+    }
+    check(root.getAttribute('data-probe-go')=='yes');
+    // Both independent documents compete for the same record; one also
+    // touches legacy storage, sharing the underlying WebCrypto key.
+    final legacyWrite=mode=='right'?legacy.register(images.first):Future<void>.value();
+    final names=await Future.wait(images.map(store.register));
+    await legacyWrite;
+    check(names.toSet().length==count);
+    root.setAttribute('data-probe-result',jsonEncode({
+      for(var i=0;i<names.length;i++)names[i]:sha256.convert(images[i]).toString(),
+    }));
+  } else if(mode=='verify') {
+    final snapshot=await store.snapshot();
+    check(snapshot.count==15);
+    check((await legacy.labels()).length==1);
+    var rejected=false;
+    try{await store.register(await image(0));}on StateError{rejected=true;}
+    check(rejected);
+    root.setAttribute('data-probe-result',jsonEncode({
+      for(final key in snapshot.entries.keys)key:sha256.convert(snapshot.bytes(key)).toString(),
+    }));
+    // A thrown operation must release the exclusive lock and preserve its
+    // original Dart error type. A subsequent transaction must succeed.
+    try{
+      await withBrowserTransactionLock(browserSecureStorageLock,()async{
+        throw const FormatException('synthetic');
+      });
+      throw StateError('Missing exception');
+    } on FormatException catch(e){check(e.message=='synthetic');}
+    check((await store.labels()).length==15);
+  } else {
+    throw StateError('Unknown phase');
+  }
+  root.setAttribute('data-probe-status','passed');
+}
+
+void main(){
+  WidgetsFlutterBinding.ensureInitialized();
+  runApp(const MaterialApp(home:Scaffold(body:Center(child:Text('Synthetic signature concurrency probe')))));
+  WidgetsBinding.instance.addPostFrameCallback((_)async{
+    try{await run();}
+    catch(error){web.document.documentElement?.setAttribute('data-probe-status','failed');
+      web.document.documentElement?.setAttribute('data-probe-detail',error.runtimeType.toString());
+    }
+  });
+}

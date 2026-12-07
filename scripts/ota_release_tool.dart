@@ -29,14 +29,17 @@ Future<String> readSmall(File file, int maximum) async {
 
 Future<void> main(List<String> args) async {
   if (args.length != 3 && args.length != 4 ||
-      !const {'prepare', 'finalize'}.contains(args.firstOrNull) ||
+      !const {'prepare', 'finalize', 'manual'}.contains(args.firstOrNull) ||
       (args.first == 'prepare' && args.length != 3) ||
-      (args.first == 'finalize' && args.length != 4)) {
+      (args.first != 'prepare' && args.length != 4)) {
     stderr.writeln(
       'Usage: dart run scripts/ota_release_tool.dart prepare <config.json> <new-output-directory>',
     );
     stderr.writeln(
       '       dart run scripts/ota_release_tool.dart finalize <config.json> <output-directory> <signature-file>',
+    );
+    stderr.writeln(
+      '       dart run scripts/ota_release_tool.dart manual <config.json> <finalized-output-directory> <new-manual-directory>',
     );
     exitCode = 64;
     return;
@@ -139,6 +142,24 @@ Future<void> main(List<String> args) async {
       await payload.writeAsString(draft.payload, flush: true);
       await previousRecord.writeAsString(recordedPrevious, flush: true);
       stdout.writeln('PREPARED_UNSIGNED — not approved for distribution');
+    } else if (args.first == 'manual') {
+      if (await FileSystemEntity.type(out.path, followLinks: false) !=
+              FileSystemEntityType.directory ||
+          await readSmall(payload, 64 * 1024) != draft.payload ||
+          await readSmall(message, 65 * 1024) !=
+              utf8.decode(draft.signingMessage) ||
+          await readSmall(previousRecord, 256 * 1024) != recordedPrevious) {
+        throw const FormatException('Finalized draft changed');
+      }
+      await draft.stageManualAssets(
+        otaFolder: assets,
+        manualFolder: Directory(args[3]),
+        envelope: await readSmall(envelope, 128 * 1024),
+        now: now,
+      );
+      stdout.writeln(
+        'VERIFIED_MANUAL_DOWNLOADS - not approved for distribution',
+      );
     } else {
       if (await FileSystemEntity.type(out.path, followLinks: false) !=
               FileSystemEntityType.directory ||

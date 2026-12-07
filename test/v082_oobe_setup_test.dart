@@ -37,6 +37,24 @@ void main() {
     noExistingFiles: () async => filesAbsent,
     sessionActive: () => active,
   );
+  test('signature portal language loading never writes normal workspace preferences', () async {
+    final c = controller();
+    addTearDown(c.dispose);
+    final prefs = SharedPreferencesAsync();
+    const prefix = 'schoolmanager.v02.fixture.';
+    await prefs.setString('${prefix}excuseShareText', 'preserve');
+    await c.loadSignaturePortalLanguage('en');
+    expect(c.language, 'en');
+    expect(await prefs.getString('${prefix}language'), isNull);
+    expect(await prefs.getString('${prefix}excuseShareText'), 'preserve');
+    await prefs.setString('${prefix}language', 'system');
+    await c.loadSignaturePortalLanguage('en');
+    expect(c.language, 'system');
+    await prefs.setString('${prefix}language', 'de');
+    await c.loadSignaturePortalLanguage('en');
+    expect(c.language, 'de');
+  });
+
   test('versioned choice only accepts complete valid schema', () {
     expect(
       OobeChoice.decode(const OobeChoice(preset: 16).encode())?.preset,

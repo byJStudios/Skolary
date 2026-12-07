@@ -6,6 +6,7 @@ import 'dart:ui' as ui;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import '../../core/microsoft_user.dart';
+import '../../core/platform/browser_transaction_lock.dart';
 import '../../core/updates/update_activity_gate.dart';
 import '../../core/updates/update_pause_lease.dart';
 import 'signature_v3_sync.dart';
@@ -32,6 +33,12 @@ class JStudiosSignatureV3Store implements SignatureV3Store {
 
   String get _key => 'jstudios.signature.v3.record.$_storageScope';
 
+  void Function() watchExternalChanges(void Function() changed) =>
+      watchBrowserStorageRecord(
+        '${WebOptions.defaultOptions.publicKey}.$_key',
+        changed,
+      );
+
   Future<T> _serial<T>(Future<T> Function() action) =>
       _updateActivity.run(_key, () async {
         final key = _key;
@@ -40,7 +47,10 @@ class JStudiosSignatureV3Store implements SignatureV3Store {
         _tails[key] = gate.future;
         try {
           if (previous != null) await previous;
-          return await action();
+          return await withBrowserTransactionLock(
+            browserSecureStorageLock,
+            action,
+          );
         } finally {
           if (identical(_tails[key], gate.future)) _tails.remove(key);
           gate.complete();
@@ -211,12 +221,21 @@ class JStudiosSignatureV3Store implements SignatureV3Store {
         return label;
       });
 
-  Future<void> delete(String label, {bool Function()? active}) =>
-      _serial(() async {
-        final current = await _read();
-        final entries = Map<String, String>.of(current.snapshot.entries)
-          ..remove(label);
-        if (entries.length == current.snapshot.count) return;
-        await _edit(current, entries, active ?? () => true);
-      });
+  Future<void> delete(
+    String label, {
+    bool Function()? active,
+    String? expectedDigest,
+  }) => _serial(() async {
+    final current = await _read();
+    if (expectedDigest != null &&
+        current.snapshot.entries.containsKey(label) &&
+        SignatureV3Document.fingerprints(current.snapshot)[label] !=
+            expectedDigest) {
+      throw StateError('Signature changed; review again');
+    }
+    final entries = Map<String, String>.of(current.snapshot.entries)
+      ..remove(label);
+    if (entries.length == current.snapshot.count) return;
+    await _edit(current, entries, active ?? () => true);
+  });
 }

@@ -27,7 +27,11 @@ class PrivateWebReceivePanel extends StatelessWidget {
         PrivateWebReceiveStatus.current => t(SyncMessage.snapshotConfirmed),
         PrivateWebReceiveStatus.received => t(SyncMessage.cloudReceived),
         PrivateWebReceiveStatus.noCloud => t(SyncMessage.noCloud),
-        PrivateWebReceiveStatus.localPending => t(SyncMessage.localPending),
+        PrivateWebReceiveStatus.localPending => t(
+          JStudiosAppVersion.stableWebRelease
+              ? SyncMessage.nativeAwaitUpload
+              : SyncMessage.localPending,
+        ),
         PrivateWebReceiveStatus.conflict => t(SyncMessage.receiveConflict),
         PrivateWebReceiveStatus.paused => t(SyncMessage.receivePaused),
         PrivateWebReceiveStatus.authorizationRequired => t(
@@ -40,13 +44,19 @@ class PrivateWebReceivePanel extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            t(SyncMessage.receiveTitle),
+            t(
+              JStudiosAppVersion.stableWebRelease
+                  ? SyncMessage.webSyncTitle
+                  : SyncMessage.receiveTitle,
+            ),
             style: Theme.of(context).textTheme.titleMedium,
           ),
           const SizedBox(height: 8),
           Text(
             t(
-              JStudiosAppVersion.privateWebSilentReceive
+              JStudiosAppVersion.stableWebRelease
+                  ? SyncMessage.webSyncHint
+                  : JStudiosAppVersion.privateWebSilentReceive
                   ? SyncMessage.silentHint
                   : SyncMessage.sessionHint,
             ),
@@ -76,18 +86,42 @@ class PrivateWebReceivePanel extends StatelessWidget {
                       }
                     }
                   },
-            title: Text(t(SyncMessage.enableReceive)),
+            title: Text(
+              t(
+                JStudiosAppVersion.stableWebRelease
+                    ? SyncMessage.nativeSyncAction
+                    : SyncMessage.enableReceive,
+              ),
+            ),
           ),
           if (center.busy) const LinearProgressIndicator(),
-          Text(center.enabled ? text : t(SyncMessage.receiveDisabled)),
+          Text(
+            center.enabled
+                ? text
+                : t(
+                    JStudiosAppVersion.stableWebRelease
+                        ? SyncMessage.webSyncDisabled
+                        : SyncMessage.receiveDisabled,
+                  ),
+          ),
           if (center.enabled &&
               (status == PrivateWebReceiveStatus.blocked ||
                   status == PrivateWebReceiveStatus.authorizationRequired))
             OutlinedButton(
               onPressed: center.busy
                   ? null
-                  : () => center.check(interactive: true),
-              child: Text(t(SyncMessage.recheckPermission)),
+                  : () => center.check(
+                      interactive:
+                          status ==
+                          PrivateWebReceiveStatus.authorizationRequired,
+                    ),
+              child: Text(
+                t(
+                  status == PrivateWebReceiveStatus.authorizationRequired
+                      ? SyncMessage.recheckPermission
+                      : SyncMessage.refreshStatus,
+                ),
+              ),
             ),
           const Divider(),
         ],
@@ -124,7 +158,11 @@ class PrivateWebReceiveBadge extends StatelessWidget {
               ),
               PrivateWebReceiveStatus.localPending => (
                 Icons.cloud_upload_outlined,
-                t(SyncMessage.badgePending),
+                t(
+                  JStudiosAppVersion.stableWebRelease
+                      ? SyncMessage.nativeLocalPending
+                      : SyncMessage.badgePending,
+                ),
               ),
               PrivateWebReceiveStatus.conflict ||
               PrivateWebReceiveStatus.authorizationRequired ||
@@ -132,7 +170,14 @@ class PrivateWebReceiveBadge extends StatelessWidget {
                 Icons.warning_amber_outlined,
                 t(SyncMessage.badgeCheck),
               ),
-              _ => (Icons.cloud_outlined, t(SyncMessage.badgeReceive)),
+              _ => (
+                Icons.cloud_outlined,
+                t(
+                  JStudiosAppVersion.stableWebRelease
+                      ? SyncMessage.nativeUnchecked
+                      : SyncMessage.badgeReceive,
+                ),
+              ),
             };
       return IconButton(tooltip: text, onPressed: onPressed, icon: Icon(icon));
     },
@@ -154,23 +199,33 @@ class PrivateWebReceiveNotice extends StatelessWidget {
     builder: (context, _) {
       if (!center.enabled) return const SizedBox.shrink();
       final status = center.result?.status;
-      if (!center.busy &&
-          (status == PrivateWebReceiveStatus.current ||
-              status == PrivateWebReceiveStatus.received ||
-              status == PrivateWebReceiveStatus.noCloud)) {
+      // Normal startup and background checks belong to the header badge.
+      // Keep actionable authorization/conflict/local-only states visible.
+      if (center.busy ||
+          status == null ||
+          status == PrivateWebReceiveStatus.paused ||
+          status == PrivateWebReceiveStatus.current ||
+          status == PrivateWebReceiveStatus.received ||
+          status == PrivateWebReceiveStatus.noCloud) {
         return const SizedBox.shrink();
       }
       final t = SyncStrings(language);
       final auth = status == PrivateWebReceiveStatus.authorizationRequired;
-      final text = center.busy
-          ? (t(SyncMessage.noticeChecking))
-          : auth
+      final text = auth
           ? (t(SyncMessage.noticeAuth))
           : status == PrivateWebReceiveStatus.conflict
           ? (t(SyncMessage.noticeConflict))
           : status == PrivateWebReceiveStatus.localPending
-          ? (t(SyncMessage.noticePending))
-          : (t(SyncMessage.noticeUnconfirmed));
+          ? (t(
+              JStudiosAppVersion.stableWebRelease
+                  ? SyncMessage.nativeAwaitUpload
+                  : SyncMessage.noticePending,
+            ))
+          : (t(
+              JStudiosAppVersion.stableWebRelease
+                  ? SyncMessage.webSyncUnconfirmed
+                  : SyncMessage.noticeUnconfirmed,
+            ));
       return Padding(
         padding: const EdgeInsets.only(bottom: 12),
         child: Column(
@@ -181,9 +236,11 @@ class PrivateWebReceiveNotice extends StatelessWidget {
             if (!center.busy &&
                 (auth || status == PrivateWebReceiveStatus.blocked))
               OutlinedButton.icon(
-                onPressed: () => center.check(interactive: true),
+                onPressed: () => center.check(interactive: auth),
                 icon: const Icon(Icons.cloud_sync_outlined),
-                label: Text(t(SyncMessage.connect)),
+                label: Text(
+                  t(auth ? SyncMessage.connect : SyncMessage.refreshStatus),
+                ),
               ),
           ],
         ),

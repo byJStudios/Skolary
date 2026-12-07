@@ -3,10 +3,12 @@ abstract final class SkolaryBrand {
   static const productName = 'Skolary';
   // Branding is not an authorization decision. Hosted pilot builds must
   // match the PWA manifest without changing the existing account policy.
+  static const stableBranding = bool.fromEnvironment('SKOLARY_STABLE_BRANDING');
   static const betaBuild =
-      bool.fromEnvironment('SKOLARY_TESTER_BUILD') ||
-      (bool.fromEnvironment('SKOLARY_PRIVATE_WEB_PREVIEW') &&
-          bool.fromEnvironment('SKOLARY_PILOT_WEB'));
+      !stableBranding &&
+      (bool.fromEnvironment('SKOLARY_TESTER_BUILD') ||
+          (bool.fromEnvironment('SKOLARY_PRIVATE_WEB_PREVIEW') &&
+              bool.fromEnvironment('SKOLARY_PILOT_WEB')));
   static const displayName = betaBuild ? 'Skolary (Beta)' : productName;
   static const studioName = 'JStudios';
   static const brandSuffix = ' by $studioName';

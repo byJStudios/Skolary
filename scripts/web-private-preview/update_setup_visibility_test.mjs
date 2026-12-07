@@ -70,6 +70,41 @@ test('setup signal hides waiting update without relaxing restart safety', async 
     root.dataset.updateSafe='true';mutation();
     assert.equal(fresh.hidden,true);
     freshAction.click();assert.equal(opened,1);
+    // Signed-in workspace must verify before handoff; reject stale worker,
+    // preparation failure, and duplicate clicks without navigation.
+    root.dataset.updateSafe='false';
+    root.dataset.updateWorkspace='true';
+    let requests=0;
+    let mode='deny';
+    installGlobal('skolaryWorkspaceUpdateHandler',async (verify,commit)=>{
+      requests++;
+      assert.equal(commit(),false);
+      if(mode==='deny')return false;
+      assert.equal(await verify(),true);
+      if(mode==='stale'){
+        registration.waiting={...worker};
+        assert.equal(commit(),false);
+        registration.waiting=worker;
+        return false;
+      }
+      assert.equal(commit(),true);
+      assert.equal(commit(),false);
+      return false;
+    });
+    startUpdateManager(registration,root);
+    const signed=nodes[2], action=signed.children[1];
+    for(let i=0;i<100&&action.disabled;i++)await new Promise(r=>setTimeout(r,5));
+    assert.equal(signed.hidden,false);
+    assert.equal(action.hidden,false);
+    const settle=async()=>{for(let i=0;i<100&&action.disabled;i++)await new Promise(r=>setTimeout(r,5));assert.equal(action.disabled,false);};
+    action.click();await settle();
+    assert.equal(requests,1);assert.equal(opened,1);
+    mode='stale';action.click();await settle();
+    assert.equal(requests,2);assert.equal(opened,1);
+    mode='allow';action.click();action.click();await settle();
+    assert.equal(requests,3);assert.equal(opened,2);
+    root.dataset.setupVisible='true';mutation();action.click();
+    assert.equal(requests,3);
   } finally {
     for(const [key,descriptor] of saved) {
       if(descriptor)Object.defineProperty(globalThis,key,descriptor);

@@ -16,6 +16,7 @@ import 'microsoft_user.dart';
 import 'pilot_directory_lookup.dart';
 import 'app_version.dart';
 import '../data/sync/private_web_sync_inspector.dart';
+import '../data/sync/private_web_write_recovery.dart';
 import '../data/sync/private_web_sync_baseline.dart';
 import '../data/sync/private_web_receive_service.dart';
 import '../data/storage/sqlite_sync_storage.dart';
@@ -522,8 +523,9 @@ class MicrosoftAuthService {
         .verifyExistingRace(token, nonce: nonce);
   }
 
-  /// Only the access gate's explicit read-only preview callback uses this.
-  /// The verified session is reused, not a second account or auth instance.
+  /// The access gate reuses the verified session. Stable writes require
+  /// the reviewed canonical-origin configuration; the compile-only lane
+  /// admits exclusively the synthetic integration identity.
   Future<PrivateWebReceiveResult> receivePrivateWebSync(
     MicrosoftUser expected, {
     required bool interactive,
@@ -564,6 +566,18 @@ class MicrosoftAuthService {
     final service = PrivateWebReceiveService(
       client: _client,
       respectRevisionFence: true,
+      enableWrites:
+          JStudiosAppVersion.permitsSyntheticWebWriter(
+            expected.tenantId,
+            expected.id,
+          ) ||
+          (Uri.base.origin == 'https://skolary-jstudios.pages.dev' &&
+              Uri.base.path == '/private-preview/' &&
+              active() &&
+              JStudiosAppVersion.permitsStableWebWriter(
+                expected.tenantId,
+                expected.id,
+              )),
     );
     try {
       repository = await JStudiosSchoolRepository.open(
@@ -594,6 +608,7 @@ class MicrosoftAuthService {
     required Future<JStudiosV080Snapshot> Function() readLocal,
     Future<void> Function(JStudiosV080Snapshot)? validateCloudSnapshot,
     Future<PrivateWebBaselineState> Function()? readBaseline,
+    PrivateWebRecoveryReader? readPendingRecovery,
     Future<void> Function(List<int>)? persistInitialBaseline,
     required bool Function() workspaceActive,
   }) async {
@@ -637,6 +652,10 @@ class MicrosoftAuthService {
         readBaseline: JStudiosAppVersion.privateWebManualSyncReview
             ? readBaseline
             : null,
+        readPendingRecovery: JStudiosAppVersion.privateWebManualSyncReview
+            ? readPendingRecovery
+            : null,
+        validateRecovery: validateCloudSnapshot,
       );
       if (!JStudiosAppVersion.privateWebCloudBackup ||
           validateCloudSnapshot == null) {
@@ -712,6 +731,30 @@ class MicrosoftAuthService {
       client: _client,
       factory: factory,
     ).run(nonce: nonce, tokenProvider: token);
+  }
+
+  Future<String> runBrowserTenantWriterProbe(
+    MicrosoftUser expected,
+    String nonce,
+    sqlite.DatabaseFactory factory,
+  ) async {
+    _requireAppFolderProbe();
+    final session = _requireBrowserSession();
+    bool active() {
+      final verified = session.verifiedUser;
+      return verified != null &&
+          verified.id.toLowerCase() == expected.id.toLowerCase() &&
+          verified.tenantId.toLowerCase() == expected.tenantId.toLowerCase();
+    }
+
+    return TenantSafeSyncProbe(
+      client: _client,
+      factory: factory,
+    ).runBrowserWriter(
+      nonce: nonce,
+      tokenProvider: () => session.acquireAppFolderToken(expected),
+      active: active,
+    );
   }
 
   Future<String> runBrowserTenantRecoveryProbe(

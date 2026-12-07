@@ -136,6 +136,62 @@ void main() {
       await local.close();
     }
   });
+  test(
+    'new browser writer probe roundtrip, restart recovery and conflicts',
+    () async {
+      final result = await runner().runBrowserWriter(
+        nonce: nonce,
+        tokenProvider: () async => 'bound-fixture',
+        active: () => true,
+      );
+      expect(result, name);
+      expect(cloud.writes, 6);
+      final finalCloud = JStudiosV080CloudDocument.parse(
+        cloud.content!,
+        identity.tenantId,
+        identity.id,
+        JStudiosSchoolRepository.syncTables.toSet(),
+      );
+      expect(
+        finalCloud.snapshot.tables['subjects']!.map((r) => r['name']).toSet(),
+        {'Cloud conflict A', 'Cloud B second'},
+      );
+    },
+  );
+  test(
+    'browser writer probe refuses occupied namespace and inactive session',
+    () async {
+      cloud.content = '{"existing":true}';
+      await expectLater(
+        runner().runBrowserWriter(
+          nonce: nonce,
+          tokenProvider: () async => 'bound-fixture',
+          active: () => true,
+        ),
+        throwsA(
+          isA<TenantSafeSyncProbeException>().having(
+            (e) => e.phase,
+            'phase',
+            'browser-writer-fresh-cloud',
+          ),
+        ),
+      );
+      expect(cloud.writes, 0);
+      expect(cloud.content, '{"existing":true}');
+      final requests = cloud.requests;
+      await expectLater(
+        runner().runBrowserWriter(
+          nonce: nonce,
+          tokenProvider: () async =>
+              throw StateError('Unexpected token request'),
+          active: () => false,
+        ),
+        throwsA(isA<TenantSafeSyncProbeException>()),
+      );
+      expect(cloud.requests, requests);
+    },
+  );
+
   test('existing synthetic namespace refuses all writes', () async {
     cloud.content = '{"existing":true}';
     await expectLater(

@@ -13,19 +13,45 @@ let initialized = false;
 let busy = false;
 let binding = null;
 const exitGuard = createExitGuard(localStorage,'skolary-auth-explicit-exit-v1:' + clientId);
+const sharedSessionEnabled = false;
+const epochKey = 'skolary-auth-session-epoch-v1:' + clientId;
+let revoked = false;
+if(sharedSessionEnabled){
+  // A logout or explicit account switch must end all previous document
+  // identities, not merely remove their cache. No tokens cross this channel.
+  addEventListener("storage",event=>{
+    if(event.storageArea!==localStorage)return;
+    const exited=event.key==='skolary-auth-explicit-exit-v1:' + clientId && event.newValue==='1';
+    const switched=event.key===epochKey && event.newValue!==null;
+    if(!exited&&!switched)return;
+    revoked=true;binding=null;
+    document.body.style.visibility="hidden";
+    location.reload();
+  });
+}
 
 Object.defineProperty(globalThis, "skolaryBrowserAuth", {
   configurable: false, writable: false,
   value: Object.freeze({
     async signIn(connectOneDrive = false) {
-      if (!initialized || busy) throw new Error("auth_unavailable");
+      if (!initialized || busy || revoked) throw new Error("auth_unavailable");
       busy = true;
       binding = null;
       try {
-        const signedIn = await interactiveIdentity(pca,tenantId,connectOneDrive);
-        binding = signedIn.binding;
-        exitGuard.allow();
-        return signedIn.grant;
+        const signIn=async()=>{
+          const signedIn = await interactiveIdentity(pca,tenantId,connectOneDrive);
+          if(revoked)throw Error('session_ended');
+          binding = signedIn.binding;
+          exitGuard.allow();
+          if(sharedSessionEnabled)localStorage.setItem(epochKey,crypto.randomUUID());
+          return signedIn.grant;
+        };
+        return sharedSessionEnabled
+          ? await navigator.locks.request('skolary-auth-interactive-v1',{mode:'exclusive',ifAvailable:true},lock=>{
+              if(!lock)throw Error('auth_busy');
+              return signIn();
+            })
+          : await signIn();
       } catch {
         throw new Error("browser_auth_failed");
       } finally {
@@ -39,7 +65,7 @@ Object.defineProperty(globalThis, "skolaryBrowserAuth", {
       try {
         if(exitGuard.blocked()) return null;
         const restored = await restoreIdentity(pca,tenantId);
-        if (!restored) return null;
+        if (!restored || revoked || exitGuard.blocked()) return null;
         binding = restored.binding;
         return restored.grant;
       } catch {
@@ -48,10 +74,12 @@ Object.defineProperty(globalThis, "skolaryBrowserAuth", {
       } finally { busy = false; }
     },
     async acquireAppFolderToken(tenantId, objectId, interactive) {
-      if (!initialized || busy || !binding) throw new Error("auth_unavailable");
+      if (!initialized || busy || !binding || revoked || (sharedSessionEnabled&&exitGuard.blocked())) throw new Error("auth_unavailable");
       busy = true;
       try {
-        return await acquireAppFolder(pca, binding, {tenantId, objectId, interactive});
+        const result=await acquireAppFolder(pca, binding, {tenantId, objectId, interactive});
+        if(revoked||(sharedSessionEnabled&&exitGuard.blocked()))throw Error('session_ended');
+        return result;
       } catch (error) {
         if (error instanceof InteractionRequiredAuthError) return null;
         throw new Error("appfolder_auth_failed");
@@ -60,14 +88,22 @@ Object.defineProperty(globalThis, "skolaryBrowserAuth", {
       }
     },
     async acquireAdmissionToken(tenantId,objectId,scope) {
-      if(!initialized||busy||!binding||!config.admissionScope||scope!==config.admissionScope) throw Error('auth_unavailable');
+      if(!initialized||busy||!binding||revoked||(sharedSessionEnabled&&exitGuard.blocked())||!config.admissionScope||scope!==config.admissionScope) throw Error('auth_unavailable');
       busy=true;
-      try{return await acquireAdmission(pca,binding,{tenantId,objectId,scope});}
+      try{
+        const result=await acquireAdmission(pca,binding,{tenantId,objectId,scope});
+        if(revoked||(sharedSessionEnabled&&exitGuard.blocked()))throw Error('session_ended');
+        return result;
+      }
       catch{throw Error('admission_auth_failed');}
       finally{busy=false;}
     },
     async preventRestore() { exitGuard.block(); },
     async clear() {
+      // A failed login in an unbound second document is not a request to
+      // revoke another document's session. Explicit logout sets the guard
+      // through preventRestore before calling clear.
+      if(sharedSessionEnabled&&!binding&&!exitGuard.blocked())return;
       exitGuard.block();
       if (busy) throw new Error("auth_busy");
       binding = null;
