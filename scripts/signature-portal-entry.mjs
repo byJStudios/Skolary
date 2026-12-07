@@ -1,6 +1,6 @@
 // Separate public entrypoint; no authentication or school data on this origin.
 // Switch only after the canonical, V3-enabled portal has passed acceptance.
-export const portalReleased=false;
+export const portalReleased=true;
 export const canonical='https://skolary-jstudios.pages.dev/private-preview/?view=signatures';
 const origin='https://skolary-signatures.pages.dev';
 const headers={
