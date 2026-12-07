@@ -1,7 +1,7 @@
 /// Central release metadata. Verified against pubspec by the release test.
 abstract final class JStudiosAppVersion {
   static const name = '0.9.0';
-  static const build = '77';
+  static const build = '78';
   static const candidate = 'Public Beta';
   static const compactCandidate = 'Beta';
   static const developerBadge = bool.fromEnvironment('SKOLARY_DEVELOPER_BADGE');
@@ -62,9 +62,7 @@ abstract final class JStudiosAppVersion {
   static const release = nativePilotInspection
       ? 'Version $name $candidate b$build (sync disabled for inspection)'
       : pilotWeb
-      ? (bool.fromEnvironment('SKOLARY_REVISION_OPT_IN')
-            ? 'v$name Web $candidate (owner revision opt-in)'
-            : 'v$name Web $candidate (receive only)')
+      ? 'v$name Web $candidate'
       : revisionAccountPreview
       ? 'v0.8.2 Private Web Alpha 10 Revision Preview'
       : privateWebSilentReceive

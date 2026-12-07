@@ -111,6 +111,23 @@ async function assertMain(tab,i){
  // Simulate the app gate's authenticated/busy state without real login.
  await evaluate(first,'document.documentElement.dataset.updateSafe="false";true');
  await until(first,uiState,s=>s.state==='waiting'&&s.visible&&!s.button,'restart hidden in busy workspace');
+ if(await evaluate(first,'!!document.querySelector("#skolary-update-later")')){
+   await first.call('Emulation.setDeviceMetricsOverride',{width:375,height:812,deviceScaleFactor:1,mobile:true});
+   const box=JSON.parse(await evaluate(first,'JSON.stringify((()=>{const p=document.querySelector("#skolary-update-notice"),b=p.getBoundingClientRect();return {top:b.top,bottom:b.bottom,width:innerWidth,height:innerHeight,later:!document.querySelector("#skolary-update-later").hidden}})())'));
+   if(!box.later||box.top<0||box.bottom>=box.height-100||box.width!==375)throw Error('Mobile update notice overlaps navigation '+JSON.stringify(box));
+   const shot=await first.call('Page.captureScreenshot',{format:'png'});
+   fs.writeFileSync(path.join(out,'MobileUpdateNotice_375x812.png'),Buffer.from(shot.data,'base64'));
+   await evaluate(first,'document.querySelector("#skolary-update-later").click();true');
+   await until(first,uiState,s=>s.state==='waiting'&&!s.visible&&!s.button,'later dismisses update notice');
+   await evaluate(first,'document.documentElement.dataset.updateSafe="true";window.dispatchEvent(new Event("focus"));true');
+   await until(first,uiState,s=>s.state==='waiting'&&!s.visible&&!s.button,'later persists during current document');
+   await first.call('Emulation.clearDeviceMetricsOverride');
+   await first.call('Page.reload',{ignoreCache:false});
+   await waitApp(first);await assertMain(first,0);
+   await evaluate(first,'document.documentElement.dataset.setupVisible="false";true');
+   await until(first,uiState,s=>s.state==='waiting'&&s.safe==='true'&&s.visible&&s.button&&!s.disabled,'later resets on next document');
+   console.log('MOBILE_UPDATE_NAVIGATION_CLEAR_AND_LATER_OK');
+ }
  await evaluate(first,'document.documentElement.dataset.updateSafe="true";true');
  await until(first,uiState,s=>s.state==='waiting'&&s.button&&!s.disabled,'restart available at idle login');
  console.log('UPDATE_MANAGER_AUTO_DISCOVERY_AND_IDLE_GATE_OK');

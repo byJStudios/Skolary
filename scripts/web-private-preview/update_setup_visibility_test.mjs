@@ -30,7 +30,9 @@ test('setup signal hides waiting update without relaxing restart safety', async 
     const worker={state:'installed',postMessage(_,ports){ports[0].postMessage({version:'a'.repeat(64)});ports[0].close()}};
     const registration={waiting:worker,active:{},addEventListener(){},async update(){}};
     startUpdateManager(registration,root);
-    const panel=nodes[0],button=panel.children[1];
+    const panel=nodes[0],button=panel.children[1],later=panel.children[2];
+    assert.match(panel.style.cssText,/top:max/);
+    assert.ok(!panel.style.cssText.includes("bottom:"));
     assert.equal(root.dataset.updateState,'waiting');
     assert.equal(panel.hidden,true);
     assert.equal(button.hidden,true);
@@ -44,7 +46,7 @@ test('setup signal hides waiting update without relaxing restart safety', async 
     assert.equal(panel.hidden,true);assert.equal(button.hidden,true);
     button.click();assert.equal(opened,0);
     root.dataset.setupVisible='false';root.dataset.updateSafe='false';mutation();
-    assert.equal(panel.hidden,false);assert.equal(button.hidden,true);
+    assert.equal(panel.hidden,false);assert.equal(button.hidden,true);assert.equal(later.hidden,false);
     button.click();assert.equal(opened,0);
     root.dataset.updateSafe='true';mutation();
     assert.equal(panel.hidden,false);assert.equal(button.hidden,false);
@@ -55,7 +57,19 @@ test('setup signal hides waiting update without relaxing restart safety', async 
     button.click();assert.equal(opened,1);
     assert.equal(button.disabled,true);
     button.click();assert.equal(opened,1);
+    later.click();assert.equal(panel.hidden,false); // Cannot dismiss while navigation is in progress.
     assert.equal(openedHref,'/private-preview/update/?target='+'a'.repeat(64)+'&lang=de&view=signatures');
+    // A fresh document has a fresh Later state. Dismiss even when signed in.
+    root.dataset.updateSafe='false';
+    startUpdateManager(registration,root);
+    const fresh=nodes[1],freshAction=fresh.children[1],freshLater=fresh.children[2];
+    assert.equal(fresh.hidden,false);
+    assert.equal(freshLater.hidden,false);
+    freshLater.click();
+    assert.equal(fresh.hidden,true);
+    root.dataset.updateSafe='true';mutation();
+    assert.equal(fresh.hidden,true);
+    freshAction.click();assert.equal(opened,1);
   } finally {
     for(const [key,descriptor] of saved) {
       if(descriptor)Object.defineProperty(globalThis,key,descriptor);

@@ -21,18 +21,22 @@ export function startUpdateManager(registration, root = document.documentElement
   panel.id = "skolary-update-notice";
   panel.setAttribute("role","region");
   panel.setAttribute("aria-label","Skolary-Updates");
-  panel.style.cssText = "position:fixed;bottom:16px;right:16px;z-index:2147483647;max-width:min(360px,calc(100vw - 32px));box-sizing:border-box;padding:12px 16px;border:1px solid #536a90;border-radius:14px;background:#171c27;color:#eef3ff;font:14px/1.45 system-ui,sans-serif;box-shadow:0 6px 24px #0005;";
+  panel.style.cssText = "position:fixed;top:max(12px,env(safe-area-inset-top));right:12px;z-index:2147483647;max-width:min(360px,calc(100vw - 24px));max-height:calc(100dvh - 48px);overflow:auto;box-sizing:border-box;padding:12px 16px;border:1px solid #35353e;border-radius:14px;background:#131317;color:#f1f1f7;font:14px/1.45 system-ui,sans-serif;box-shadow:0 6px 24px #0005;";
   const message = document.createElement("div");
   message.setAttribute("role","status");
   const button = document.createElement("button");
   button.type = "button";
   button.id = "skolary-update-action";
   button.style.cssText = "margin-top:8px;padding:8px 14px;border:0;border-radius:20px;background:#b8cbff;color:#142340;font:inherit;font-weight:600;cursor:pointer;";
-  panel.append(message,button);
+  const later = document.createElement("button");
+  later.type="button";
+  later.id="skolary-update-later";
+  later.style.cssText="margin:8px 0 0 8px;padding:8px 12px;border:0;border-radius:20px;background:transparent;color:#aab8ff;font:inherit;font-weight:600;cursor:pointer;";
+  panel.append(message,button,later);
   panel.hidden = true;
   button.hidden = true;
   document.body.append(panel);
-  let checking = false, failed = false;
+  let checking = false, failed = false, deferred = false;
   let identifiedWorker = null, target = null, opening = false;
   const watched = new WeakSet();
   const safe = () => root.dataset.updateSafe === "true";
@@ -57,13 +61,16 @@ export function startUpdateManager(registration, root = document.documentElement
     const ready = waiting();
     root.dataset.updateState = ready ? "waiting" : registration.installing && registration.active ? "installing" : failed ? "failed" : "idle";
     if (ready) identify();
-    if (setupVisible()) {
+    later.textContent=t.later;
+    if (setupVisible() || deferred) {
       panel.hidden = true;
       button.hidden = true;
+      later.hidden = true;
       return;
     }
     if (ready) {
       panel.hidden = false;
+      later.hidden = opening;
       message.textContent = opening
         ? t.initial
         : failed ? t.unconfirmed
@@ -75,12 +82,13 @@ export function startUpdateManager(registration, root = document.documentElement
       button.disabled = !target || opening || navigator.onLine === false;
     } else if (safe()) {
       panel.hidden = false;
+      later.hidden = false;
       message.textContent = registration.installing && registration.active ? t.preparing :
         failed ? t.failed : t.label;
       button.hidden = false;
       button.textContent = checking ? t.checking : t.check;
       button.disabled = checking;
-    } else { panel.hidden = true; }
+    } else { panel.hidden = true; button.hidden=true; later.hidden=true; }
   }
   function observe(worker) {
     if (!worker || watched.has(worker)) return;
@@ -97,8 +105,9 @@ export function startUpdateManager(registration, root = document.documentElement
     catch { failed = true; }
     finally { checking = false; render(); }
   }
+  later.addEventListener("click",()=>{if(!opening){deferred=true;render();}});
   button.addEventListener("click", () => {
-    if (!safe() || setupVisible()) return;
+    if (deferred || !safe() || setupVisible()) return;
     if (!waiting()) { void check(); return; }
     if (!target || identifiedWorker !== registration.waiting || navigator.onLine === false || opening) return;
     // Stay inside the installed app's manifest and storage scope.

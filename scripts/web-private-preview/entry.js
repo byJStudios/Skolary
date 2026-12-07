@@ -1,4 +1,5 @@
 import {createStorageStatus} from "./storage-status.js";
+import {updateStrings} from "./update-strings.js";
 import {createLegalReceipts} from "./legal-receipts.js";
 import {createSchoolStorageProbe} from "./school-storage-evidence.js";
 
@@ -43,23 +44,68 @@ const blocked = message => {
   root.dataset.storageLock = "blocked";
   document.body.textContent = message;
 };
+const lockText=updateStrings(navigator.language || root.lang);
+let retryTimer=null, starting=false, waitingCard=null;
+function showWaiting() {
+  root.dataset.storageLock = "blocked";
+  if(waitingCard)return;
+  const page=document.createElement("main");
+  page.style.cssText="min-height:100dvh;box-sizing:border-box;display:grid;place-items:center;padding:24px;background:#000;color:#f1f1f7;font:16px/1.5 system-ui,sans-serif";
+  const card=document.createElement("section");
+  card.style.cssText="width:min(100%,440px);box-sizing:border-box;padding:24px;border:1px solid #25252d;border-radius:20px;background:#131317";
+  card.setAttribute("role","status");
+  const brand=document.createElement("div");
+  brand.textContent="Skolary";brand.style.cssText="color:#aab8ff;font-weight:600";
+  const heading=document.createElement("h1");heading.textContent=lockText.lockTitle;heading.style.cssText="font-size:22px;line-height:1.25;margin:16px 0 8px";
+  const text=document.createElement("p");text.textContent=lockText.lockWait;text.style.cssText="color:#b6b6c0;margin:0";
+  card.append(brand,heading,text);page.append(card);
+  document.body.style.margin="0";
+  document.body.replaceChildren(page);waitingCard=page;
+}
+function restartNotice(message) {
+  blocked(message);
+  const retry=document.createElement("button");
+  retry.type="button";retry.textContent=lockText.lockRetry;
+  retry.addEventListener("click",()=>location.reload());
+  document.body.append(retry);
+}
+function cancelRetry() {
+  if(retryTimer!==null){clearTimeout(retryTimer);retryTimer=null;}
+}
+addEventListener("pagehide",cancelRetry);
+async function tryStart() {
+  if(starting||!documentLive||root.dataset.storageLock==="held")return;
+  starting=true;
+  cancelRetry();
+  try {
+    await navigator.locks.request("skolary-private-preview-v1", {mode:"exclusive", ifAvailable:true}, async lock => {
+      if(!documentLive)return;
+      if (!lock) {
+        showWaiting();
+        retryTimer=setTimeout(()=>{retryTimer=null;void tryStart();},1000);
+        return;
+      }
+      // Never start Flutter/SQLite with an obsolete entry and new controller.
+      if (!(await controllerMatchesBuild())) {
+        waitingCard=null;
+        restartNotice(lockText.unconfirmed);
+        return;
+      }
+      if(!documentLive)return;
+      if(waitingCard){waitingCard.remove();waitingCard=null;}
+      root.dataset.storageLock = "held";
+      await import("./auth.js");
+      return new Promise(() => {});
+    });
+  } catch (_) {
+    if(documentLive)restartNotice("Skolary konnte nicht gestartet werden.");
+  } finally { starting=false; }
+}
 if (location.origin !== "http://localhost:8765" ||
     location.pathname !== "/private-preview/" ||
     !navigator.locks || !isSecureContext) {
   blocked("Private Skolary-Vorschau nur am vorgesehenen lokalen Entwicklungsstandort verfügbar.");
 } else {
-  navigator.locks.request("skolary-private-preview-v1", {mode:"exclusive", ifAvailable:true}, async lock => {
-    if (!lock) {
-      blocked("Skolary ist bereits in einem anderen Tab geöffnet. Schließe ihn und lade diese Seite neu.");
-      return;
-    }
-    // Never start Flutter/SQLite with an obsolete entry and new controller.
-    if (!(await controllerMatchesBuild())) {
-      blocked("Skolary wurde aktualisiert. Bitte erneut öffnen.");
-      return;
-    }
-    root.dataset.storageLock = "held";
-    await import("./auth.js");
-    return new Promise(() => {});
-  }).catch(() => blocked("Private Vorschau konnte nicht gestartet werden."));
+  // A non-queued retry cannot starve the update handoff with a pending lock.
+  void tryStart();
 }

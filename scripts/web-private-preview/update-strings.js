@@ -1,5 +1,9 @@
 const strings = {
   "de": {
+    "later": "Später",
+    "lockTitle": "Skolary ist noch geöffnet",
+    "lockWait": "Schließe die andere Skolary-Instanz. Hier geht es dann automatisch weiter.",
+    "lockRetry": "Erneut öffnen",
     "label": "Skolary-Updates",
     "opened": "Update-Fenster geöffnet. Schließe dieses Skolary-Fenster, damit die neue Version aktiviert werden kann.",
     "unconfirmed": "Die Update-Version konnte nicht bestätigt werden. Schließe alle Skolary-Fenster und öffne die App erneut.",
@@ -23,6 +27,10 @@ const strings = {
     "legacyReopen": "Schließe Skolary vollständig über die App-Übersicht und öffne es erneut über das Startbildschirm-Icon. Lösche keine App-Daten."
   },
   "en": {
+    "later": "Later",
+    "lockTitle": "Skolary is still open",
+    "lockWait": "Close the other Skolary instance. This one will continue automatically.",
+    "lockRetry": "Reopen",
     "label": "Skolary updates",
     "opened": "Update window opened. Close this Skolary window to activate the new version.",
     "unconfirmed": "The update version could not be verified. Close all Skolary windows and reopen the app.",
@@ -46,6 +54,10 @@ const strings = {
     "legacyReopen": "Close Skolary completely in the app switcher and reopen it from the home screen icon. Do not delete app data."
   },
   "lb": {
+    "later": "Méi spéit",
+    "lockTitle": "Skolary ass nach op",
+    "lockWait": "Maach déi aner Skolary-Instanz zou. Hei geet et dann automatesch weider.",
+    "lockRetry": "Nees opmaachen",
     "label": "Skolary-Updates",
     "opened": "D’Update-Fënster ass op. Maach dës Skolary-Fënster zou, fir déi nei Versioun ze aktivéieren.",
     "unconfirmed": "D’Update-Versioun konnt net bestätegt ginn. Maach all Skolary-Fënsteren zou an öffne d’App nei.",
@@ -69,6 +81,10 @@ const strings = {
     "legacyReopen": "Maach Skolary komplett an der App-Iwwersiicht zou an öffne se nees iwwer d’Startbildschierm-Ikon. Läscht keng App-Daten."
   },
   "ru": {
+    "later": "Позже",
+    "lockTitle": "Skolary уже открыт",
+    "lockWait": "Закрой другое окно Skolary. Здесь работа продолжится автоматически.",
+    "lockRetry": "Открыть снова",
     "label": "Обновления Skolary",
     "opened": "Окно обновления открыто. Закройте это окно Skolary, чтобы активировать новую версию.",
     "unconfirmed": "Не удалось подтвердить версию обновления. Закройте все окна Skolary и снова откройте приложение.",
@@ -92,6 +108,10 @@ const strings = {
     "legacyReopen": "Полностью закройте Skolary в списке приложений и снова откройте с главного экрана. Не удаляйте данные приложения."
   },
   "pl": {
+    "later": "Później",
+    "lockTitle": "Skolary jest już otwarte",
+    "lockWait": "Zamknij drugie okno Skolary. Tutaj aplikacja uruchomi się automatycznie.",
+    "lockRetry": "Otwórz ponownie",
     "label": "Aktualizacje Skolary",
     "opened": "Otwarto okno aktualizacji. Zamknij to okno Skolary, aby aktywować nową wersję.",
     "unconfirmed": "Nie udało się potwierdzić wersji aktualizacji. Zamknij wszystkie okna Skolary i otwórz aplikację ponownie.",
@@ -115,6 +135,10 @@ const strings = {
     "legacyReopen": "Zamknij całkowicie Skolary w przełączniku aplikacji i otwórz ponownie z ekranu głównego. Nie usuwaj danych aplikacji."
   },
   "tr": {
+    "later": "Daha sonra",
+    "lockTitle": "Skolary zaten açık",
+    "lockWait": "Diğer Skolary oturumunu kapat. Burada otomatik olarak devam edeceksin.",
+    "lockRetry": "Yeniden aç",
     "label": "Skolary güncellemeleri",
     "opened": "Güncelleme penceresi açıldı. Yeni sürümü etkinleştirmek için bu Skolary penceresini kapat.",
     "unconfirmed": "Güncelleme sürümü doğrulanamadı. Tüm Skolary pencerelerini kapat ve uygulamayı yeniden aç.",
@@ -138,6 +162,10 @@ const strings = {
     "legacyReopen": "Skolary uygulamasını uygulama değiştiricisinden tamamen kapatıp ana ekran simgesinden tekrar aç. Uygulama verilerini silme."
   },
   "uk": {
+    "later": "Пізніше",
+    "lockTitle": "Skolary вже відкрито",
+    "lockWait": "Закрий інше вікно Skolary. Тут застосунок продовжить роботу автоматично.",
+    "lockRetry": "Відкрити знову",
     "label": "Оновлення Skolary",
     "opened": "Вікно оновлення відкрито. Закрийте це вікно Skolary, щоб активувати нову версію.",
     "unconfirmed": "Не вдалося підтвердити версію оновлення. Закрийте всі вікна Skolary та знову відкрийте застосунок.",

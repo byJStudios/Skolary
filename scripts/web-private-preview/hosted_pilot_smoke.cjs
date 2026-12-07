@@ -40,12 +40,12 @@ async function connect(target){
  return {call,errors,requests};
 }
 async function evaluate(tab,expression){const v=await tab.call('Runtime.evaluate',{expression,returnByValue:true,awaitPromise:true});if(v.exceptionDetails)throw Error('Evaluation failed');return v.result.value}
-async function wait(tab){
+async function wait(tab,allowWaiting=false){
  let s;
  for(let i=0;i<240;i++){
   await sleep(500);
   s=JSON.parse(await evaluate(tab,'JSON.stringify({pwa:document.documentElement?.dataset.pwaStatus,bridge:document.documentElement?.dataset.authBridge,lock:document.documentElement?.dataset.storageLock,view:!!document.querySelector("flutter-view"),controlled:!!navigator.serviceWorker?.controller})'));
-  if(s.pwa==='failed'||s.bridge==='failed'||s.lock==='blocked')throw Error('Preview failed '+JSON.stringify(s));
+  if(s.pwa==='failed'||s.bridge==='failed'||(!allowWaiting&&s.lock==='blocked'))throw Error('Preview failed '+JSON.stringify(s));
   if(s.pwa==='ready'&&s.bridge==='ready'&&s.lock==='held'&&s.view&&s.controlled)return;
  }
  throw Error('Startup timeout '+JSON.stringify(s));
@@ -120,8 +120,23 @@ async function inspect(tab){
  console.log('PRIVATE_STATIC_CACHE_INVENTORY_OK | '+evidence.assetCount+' exact assets | no database or auth callback');
  const manifest=await first.call('Page.getAppManifest');
  if(!manifest.data||manifest.errors?.some(x=>x.critical))throw Error('Invalid manifest');
- const spare=await(await fetch(base+'/json/new?about:blank',{method:'PUT'})).json();
+ const blockedTarget=await(await fetch(base+'/json/new?about:blank',{method:'PUT'})).json();
+ const blockedTab=await connect(blockedTarget);
+ await blockedTab.call('Page.navigate',{url});
+ let blocked;
+ for(let i=0;i<80;i++){
+   await sleep(250);
+   blocked=JSON.parse(await evaluate(blockedTab,'JSON.stringify({lock:document.documentElement.dataset.storageLock,bridge:document.documentElement.dataset.authBridge,view:!!document.querySelector("flutter-view"),waiting:!!document.querySelector("main section h1")})'));
+   if(blocked.lock==='blocked')break;
+ }
+ if(blocked?.lock!=='blocked'||blocked.bridge||blocked.view||!blocked.waiting)throw Error('Waiting instance not inert '+JSON.stringify(blocked));
+ const blockedTime=await evaluate(blockedTab,'performance.timeOrigin');
  if(!(await fetch(base+'/json/close/'+target.id)).ok)throw Error('Close failed');
+ await wait(blockedTab,true);await inspect(blockedTab);
+ if(await evaluate(blockedTab,'performance.timeOrigin')!==blockedTime)throw Error('Waiting instance required manual reload');
+ console.log('SECOND_WINDOW_AUTOMATIC_LOCK_RESUME_OK');
+ const spare=await(await fetch(base+'/json/new?about:blank',{method:'PUT'})).json();
+ if(!(await fetch(base+'/json/close/'+blockedTarget.id)).ok)throw Error('Close resumed window failed');
  await sleep(800);proxy.closeAllConnections();await new Promise(r=>proxy.close(r));
  const second=await connect(spare);
  await second.call('Page.navigate',{url:url+'?utm_source=chatgpt.com'});
