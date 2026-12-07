@@ -83,7 +83,10 @@ try {
             'scripts/signature-cas-probe/signature-cas.test.mjs',
             'scripts/signature-portal-entry.test.mjs',
             'scripts/web-auth-preview/appfolder-auth.test.mjs',
-            'scripts/web-private-preview/update_setup_visibility_test.mjs'
+            'scripts/web-private-preview/update_setup_visibility_test.mjs',
+            'scripts/web-private-preview/update_strings_test.mjs',
+            'scripts/web-private-preview/worker_version_test.mjs',
+            'scripts/web-private-preview/worker_activation_test.mjs'
         )
         Run-Native '00i_AuthBridgeSyntax' $node @('--check','scripts/web-auth-preview/auth.mjs')
         Run-Native '00j_NativeProbeClosure' $node @('scripts/Test-NativeProbeSourceClosure.mjs')

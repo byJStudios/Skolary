@@ -3,6 +3,21 @@ import {createLegalReceipts} from "./legal-receipts.js";
 import {createSchoolStorageProbe} from "./school-storage-evidence.js";
 
 const root = document.documentElement;
+// Generated hosted build marker; local development remains null.
+const expectedBuild = null;
+async function controllerMatchesBuild() {
+  const controller = navigator.serviceWorker?.controller;
+  if (!expectedBuild || !controller) return true;
+  return new Promise(resolve => {
+    const channel = new MessageChannel();
+    const finish = value => { clearTimeout(timer); channel.port1.close(); resolve(value); };
+    const timer = setTimeout(()=>finish(false),2500);
+    channel.port1.onmessage = event => finish(
+      navigator.serviceWorker.controller === controller && event.data?.build === expectedBuild);
+    try { controller.postMessage({type:"SKOLARY_STATIC_VERSION"},[channel.port2]); }
+    catch { finish(false); }
+  });
+}
 let documentLive = true;
 addEventListener("pagehide",()=>{documentLive=false;});
 Object.defineProperty(globalThis,"skolaryLegalReceipts",{
@@ -36,6 +51,11 @@ if (location.origin !== "http://localhost:8765" ||
   navigator.locks.request("skolary-private-preview-v1", {mode:"exclusive", ifAvailable:true}, async lock => {
     if (!lock) {
       blocked("Skolary ist bereits in einem anderen Tab geöffnet. Schließe ihn und lade diese Seite neu.");
+      return;
+    }
+    // Never start Flutter/SQLite with an obsolete entry and new controller.
+    if (!(await controllerMatchesBuild())) {
+      blocked("Skolary wurde aktualisiert. Bitte erneut öffnen.");
       return;
     }
     root.dataset.storageLock = "held";

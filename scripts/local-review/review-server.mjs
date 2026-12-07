@@ -13,7 +13,7 @@ const types = {
   '.css':'text/css',
 };
 const shared = new Set(['/redirect.js','/skolary-auth/redirect.html']);
-const updates = new Set(['/skolary-update/','/skolary-update/handoff.js','/skolary-update/worker-version.js']);
+const updates = new Set(['/skolary-update/','/skolary-update/handoff.js','/skolary-update/worker-version.js','/skolary-update/update-strings.js']);
 
 function contains(root,file){return file.startsWith(root+path.sep);}
 async function inside(root,name) {
@@ -57,7 +57,7 @@ export function reviewRoute(pathname,roots){
   if(pathname==='/')return [roots.probe,'/index.html'];
   if(pathname.startsWith('/alpha10-preflight/'))return roots.preflightRoot?[roots.preflightRoot,pathname==='/alpha10-preflight/'?'/alpha10-preflight/index.html':pathname]:null;
   if(pathname.startsWith('/private-preview/')){
-    return [roots.privateRoot,pathname==='/private-preview/'?'/private-preview/index.html':pathname];
+    return [roots.privateRoot,pathname==='/private-preview/'?'/private-preview/index.html':pathname==='/private-preview/update/'?'/private-preview/update/index.html':pathname];
   }
   if(shared.has(pathname))return [roots.privateRoot,pathname];
   if(updates.has(pathname))return [roots.privateRoot,pathname==='/skolary-update/'?'/skolary-update/index.html':pathname];

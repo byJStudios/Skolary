@@ -23,7 +23,7 @@ test('setup signal hides waiting update without relaxing restart safety', async 
   try {
     installGlobal('document',{documentElement:root,createElement:element,body:{append(...els){nodes.push(...els)}},addEventListener(){},hidden:false});
     installGlobal('navigator',{onLine:true,serviceWorker:{addEventListener(){}}});
-    installGlobal('location',{search:'?view=signatures'});
+    installGlobal('location',{search:'?view=signatures',replace(href){opened++;openedHref=href}});
     installGlobal('MutationObserver',class {constructor(fn){mutation=fn}observe(){}});
     installGlobal('addEventListener',()=>{});
     installGlobal('setInterval',()=>{});
@@ -48,8 +48,14 @@ test('setup signal hides waiting update without relaxing restart safety', async 
     button.click();assert.equal(opened,0);
     root.dataset.updateSafe='true';mutation();
     assert.equal(panel.hidden,false);assert.equal(button.hidden,false);
+    navigator.onLine=false;mutation();
+    assert.equal(button.disabled,true);
+    button.click();assert.equal(opened,0);
+    navigator.onLine=true;mutation();
     button.click();assert.equal(opened,1);
-    assert.equal(openedHref,'/skolary-update/?target='+'a'.repeat(64)+'&lang=de&view=signatures');
+    assert.equal(button.disabled,true);
+    button.click();assert.equal(opened,1);
+    assert.equal(openedHref,'/private-preview/update/?target='+'a'.repeat(64)+'&lang=de&view=signatures');
   } finally {
     for(const [key,descriptor] of saved) {
       if(descriptor)Object.defineProperty(globalThis,key,descriptor);

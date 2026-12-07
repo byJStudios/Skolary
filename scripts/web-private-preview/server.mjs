@@ -10,7 +10,7 @@ http.createServer(async(req,res)=>{
    const p=decodeURIComponent(url.pathname);
    if(p==="/"){res.writeHead(302,{Location:"/private-preview/","Cache-Control":"no-store"});res.end();return}
    if(!p.startsWith("/private-preview/")&&p!=="/skolary-auth/redirect.html"&&p!=="/redirect.js"&&!["/skolary-update/","/skolary-update/handoff.js","/skolary-update/worker-version.js","/skolary-update/update-strings.js"].includes(p)){res.writeHead(404);res.end();return}
-   const name=p==="/private-preview/"?"/private-preview/index.html":p==="/skolary-update/"?"/skolary-update/index.html":p;
+   const name=p==="/private-preview/"?"/private-preview/index.html":p==="/private-preview/update/"?"/private-preview/update/index.html":p==="/skolary-update/"?"/skolary-update/index.html":p;
    const file=path.resolve(root,"."+name);
    if(!file.startsWith(root+path.sep)||!(await stat(file)).isFile()){res.writeHead(404);res.end();return}
    const data=await readFile(file);

@@ -29,6 +29,12 @@ Copy-Item -LiteralPath (Join-Path $updateAssets 'update-handoff.html') -Destinat
 Copy-Item -LiteralPath (Join-Path $updateAssets 'update-handoff.js') -Destination (Join-Path $web 'skolary-update/handoff.js') -Force
 Copy-Item -LiteralPath (Join-Path $updateAssets 'worker-version.js') -Destination (Join-Path $web 'skolary-update/worker-version.js') -Force
 Copy-Item -LiteralPath (Join-Path $updateAssets 'update-strings.js') -Destination (Join-Path $web 'skolary-update/update-strings.js') -Force
+Copy-Item -LiteralPath (Join-Path $updateAssets 'entry.js') -Destination (Join-Path $web 'private-preview/entry.js') -Force
+$scoped=Join-Path $web 'private-preview/update'
+New-Item -ItemType Directory -Path $scoped -Force | Out-Null
+Copy-Item (Join-Path $updateAssets 'update-handoff.html') (Join-Path $scoped 'index.html')
+Copy-Item (Join-Path $updateAssets 'update-handoff.js') (Join-Path $scoped 'handoff.js')
+Copy-Item (Join-Path $updateAssets 'worker-version.js'),(Join-Path $updateAssets 'update-strings.js') $scoped
 Copy-Item (Join-Path $PSScriptRoot 'web-private-preview/server.mjs') (Join-Path $out 'server.mjs')
 $utf8=New-Object System.Text.UTF8Encoding($false)
 [IO.File]::WriteAllText((Join-Path $out 'Source.txt'),"App commit: $sourceCommit | Static-cache tools: $head | local private preview; online authentication required",$utf8)

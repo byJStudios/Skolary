@@ -28,6 +28,12 @@ foreach($gen in @('A','B','Bad')){
     Copy-Item (Join-Path $assets 'update-handoff.js') (Join-Path $dist 'skolary-update/handoff.js') -Force
     Copy-Item (Join-Path $assets 'worker-version.js') (Join-Path $dist 'skolary-update/worker-version.js') -Force
     Copy-Item (Join-Path $assets 'update-strings.js') (Join-Path $dist 'skolary-update/update-strings.js') -Force
+    Copy-Item (Join-Path $assets 'entry.js') (Join-Path $dist 'private-preview/entry.js') -Force
+    $scoped=Join-Path $dist 'private-preview/update'
+    New-Item -ItemType Directory -Path $scoped -Force | Out-Null
+    Copy-Item (Join-Path $assets 'update-handoff.html') (Join-Path $scoped 'index.html')
+    Copy-Item (Join-Path $assets 'update-handoff.js') (Join-Path $scoped 'handoff.js')
+    Copy-Item (Join-Path $assets 'worker-version.js'),(Join-Path $assets 'update-strings.js') $scoped
     $version=Join-Path $dist 'private-preview/version.json'
     $v=Get-Content $version -Raw|ConvertFrom-Json
     $v|Add-Member -NotePropertyName 'syntheticUpdateProbe' -NotePropertyValue $gen

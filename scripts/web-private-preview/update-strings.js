@@ -3,7 +3,7 @@ const strings = {
     "label": "Skolary-Updates",
     "opened": "Update-Fenster geöffnet. Schließe dieses Skolary-Fenster, damit die neue Version aktiviert werden kann.",
     "unconfirmed": "Die Update-Version konnte nicht bestätigt werden. Schließe alle Skolary-Fenster und öffne die App erneut.",
-    "ready": "Eine neue Skolary-Version ist bereit. Öffne das Update-Fenster, ohne Schuldaten zu löschen.",
+    "ready": "Eine neue Skolary-Version ist bereit. Jetzt aktualisieren.",
     "unsafe": "Eine neue Skolary-Version ist bereit. Beende offene Eingaben und melde dich zum Aktualisieren ab.",
     "reopen": "Update-Fenster erneut öffnen",
     "now": "Jetzt aktualisieren",
@@ -19,13 +19,14 @@ const strings = {
     "handoffFailed": "Update konnte nicht sicher gestartet werden. Kehre zur Anwendung zurück.",
     "closeSessions": "Schließe noch geöffnete Skolary-Sitzungen.",
     "wait": "Schließe das bisherige Skolary-Fenster und alle weiteren Skolary-Tabs. Lass dieses Update-Fenster geöffnet. Die neue Version wird aktiviert, sobald die bisherige nicht mehr verwendet wird.",
-    "timeout": "Die Aktivierung dauert länger. Schließe weitere Skolary-Fenster oder kehre zur Anwendung zurück und versuche es erneut."
+    "timeout": "Die Aktivierung dauert länger. Schließe weitere Skolary-Fenster oder kehre zur Anwendung zurück und versuche es erneut.",
+    "legacyReopen": "Schließe Skolary vollständig über die App-Übersicht und öffne es erneut über das Startbildschirm-Icon. Lösche keine App-Daten."
   },
   "en": {
     "label": "Skolary updates",
     "opened": "Update window opened. Close this Skolary window to activate the new version.",
     "unconfirmed": "The update version could not be verified. Close all Skolary windows and reopen the app.",
-    "ready": "A new version is ready. Open the update window without deleting school data.",
+    "ready": "A new Skolary version is ready. Update now.",
     "unsafe": "A new version is ready. Finish any open edits and sign out to update.",
     "reopen": "Reopen update window",
     "now": "Update now",
@@ -41,13 +42,14 @@ const strings = {
     "handoffFailed": "The update could not be started safely. Return to the app.",
     "closeSessions": "Close any remaining Skolary sessions.",
     "wait": "Close the previous Skolary window and all other Skolary tabs. Keep this update window open. The new version activates when the previous version is no longer in use.",
-    "timeout": "Activation is taking longer. Close other Skolary windows or return to the app and try again."
+    "timeout": "Activation is taking longer. Close other Skolary windows or return to the app and try again.",
+    "legacyReopen": "Close Skolary completely in the app switcher and reopen it from the home screen icon. Do not delete app data."
   },
   "lb": {
     "label": "Skolary-Updates",
     "opened": "D’Update-Fënster ass op. Maach dës Skolary-Fënster zou, fir déi nei Versioun ze aktivéieren.",
     "unconfirmed": "D’Update-Versioun konnt net bestätegt ginn. Maach all Skolary-Fënsteren zou an öffne d’App nei.",
-    "ready": "Eng nei Versioun ass prett. Öffne d’Update-Fënster, ouni Schouldaten ze läschen.",
+    "ready": "Eng nei Skolary-Versioun ass prett. Elo aktualiséieren.",
     "unsafe": "Eng nei Versioun ass prett. Schléiss oppen Ännerungen of a mell dech of, fir ze aktualiséieren.",
     "reopen": "Update-Fënster nei opmaachen",
     "now": "Elo aktualiséieren",
@@ -63,13 +65,14 @@ const strings = {
     "handoffFailed": "Den Update konnt net sécher gestart ginn. Géi zeréck an d’App.",
     "closeSessions": "Maach nach oppe Skolary-Sessiounen zou.",
     "wait": "Maach déi bis elo benotzt Skolary-Fënster an all aner Skolary-Tabs zou. Looss dës Update-Fënster op. Déi nei Versioun gëtt aktivéiert, soubal déi al net méi benotzt gëtt.",
-    "timeout": "D’Aktivatioun dauert méi laang. Maach aner Skolary-Fënsteren zou oder géi zeréck an d’App a probéier nach eng Kéier."
+    "timeout": "D’Aktivatioun dauert méi laang. Maach aner Skolary-Fënsteren zou oder géi zeréck an d’App a probéier nach eng Kéier.",
+    "legacyReopen": "Maach Skolary komplett an der App-Iwwersiicht zou an öffne se nees iwwer d’Startbildschierm-Ikon. Läscht keng App-Daten."
   },
   "ru": {
     "label": "Обновления Skolary",
     "opened": "Окно обновления открыто. Закройте это окно Skolary, чтобы активировать новую версию.",
     "unconfirmed": "Не удалось подтвердить версию обновления. Закройте все окна Skolary и снова откройте приложение.",
-    "ready": "Новая версия готова. Откройте окно обновления, не удаляя школьные данные.",
+    "ready": "Новая версия Skolary готова. Обновить сейчас.",
     "unsafe": "Новая версия готова. Завершите редактирование и выйдите из аккаунта для обновления.",
     "reopen": "Снова открыть окно обновления",
     "now": "Обновить сейчас",
@@ -85,13 +88,14 @@ const strings = {
     "handoffFailed": "Не удалось безопасно начать обновление. Вернитесь в приложение.",
     "closeSessions": "Закройте оставшиеся сеансы Skolary.",
     "wait": "Закройте прежнее окно Skolary и все остальные вкладки Skolary. Оставьте это окно обновления открытым. Новая версия активируется, когда прежняя больше не используется.",
-    "timeout": "Активация занимает больше времени. Закройте другие окна Skolary или вернитесь в приложение и повторите попытку."
+    "timeout": "Активация занимает больше времени. Закройте другие окна Skolary или вернитесь в приложение и повторите попытку.",
+    "legacyReopen": "Полностью закройте Skolary в списке приложений и снова откройте с главного экрана. Не удаляйте данные приложения."
   },
   "pl": {
     "label": "Aktualizacje Skolary",
     "opened": "Otwarto okno aktualizacji. Zamknij to okno Skolary, aby aktywować nową wersję.",
     "unconfirmed": "Nie udało się potwierdzić wersji aktualizacji. Zamknij wszystkie okna Skolary i otwórz aplikację ponownie.",
-    "ready": "Nowa wersja jest gotowa. Otwórz okno aktualizacji bez usuwania danych szkolnych.",
+    "ready": "Nowa wersja Skolary jest gotowa. Aktualizuj teraz.",
     "unsafe": "Nowa wersja jest gotowa. Zakończ edycję i wyloguj się, aby zaktualizować aplikację.",
     "reopen": "Otwórz ponownie okno aktualizacji",
     "now": "Aktualizuj teraz",
@@ -107,13 +111,14 @@ const strings = {
     "handoffFailed": "Nie udało się bezpiecznie rozpocząć aktualizacji. Wróć do aplikacji.",
     "closeSessions": "Zamknij pozostałe sesje Skolary.",
     "wait": "Zamknij dotychczasowe okno Skolary i wszystkie pozostałe karty Skolary. Pozostaw to okno aktualizacji otwarte. Nowa wersja zostanie aktywowana, gdy poprzednia nie będzie już używana.",
-    "timeout": "Aktywacja trwa dłużej. Zamknij inne okna Skolary lub wróć do aplikacji i spróbuj ponownie."
+    "timeout": "Aktywacja trwa dłużej. Zamknij inne okna Skolary lub wróć do aplikacji i spróbuj ponownie.",
+    "legacyReopen": "Zamknij całkowicie Skolary w przełączniku aplikacji i otwórz ponownie z ekranu głównego. Nie usuwaj danych aplikacji."
   },
   "tr": {
     "label": "Skolary güncellemeleri",
     "opened": "Güncelleme penceresi açıldı. Yeni sürümü etkinleştirmek için bu Skolary penceresini kapat.",
     "unconfirmed": "Güncelleme sürümü doğrulanamadı. Tüm Skolary pencerelerini kapat ve uygulamayı yeniden aç.",
-    "ready": "Yeni sürüm hazır. Okul verilerini silmeden güncelleme penceresini aç.",
+    "ready": "Yeni Skolary sürümü hazır. Şimdi güncelle.",
     "unsafe": "Yeni sürüm hazır. Açık düzenlemelerini tamamla ve güncellemek için oturumu kapat.",
     "reopen": "Güncelleme penceresini yeniden aç",
     "now": "Şimdi güncelle",
@@ -129,13 +134,14 @@ const strings = {
     "handoffFailed": "Güncelleme güvenli bir şekilde başlatılamadı. Uygulamaya dön.",
     "closeSessions": "Açık kalan Skolary oturumlarını kapat.",
     "wait": "Önceki Skolary penceresini ve diğer tüm Skolary sekmelerini kapat. Bu güncelleme penceresini açık bırak. Önceki sürüm artık kullanılmadığında yeni sürüm etkinleşir.",
-    "timeout": "Etkinleştirme daha uzun sürüyor. Diğer Skolary pencerelerini kapat veya uygulamaya dönüp tekrar dene."
+    "timeout": "Etkinleştirme daha uzun sürüyor. Diğer Skolary pencerelerini kapat veya uygulamaya dönüp tekrar dene.",
+    "legacyReopen": "Skolary uygulamasını uygulama değiştiricisinden tamamen kapatıp ana ekran simgesinden tekrar aç. Uygulama verilerini silme."
   },
   "uk": {
     "label": "Оновлення Skolary",
     "opened": "Вікно оновлення відкрито. Закрийте це вікно Skolary, щоб активувати нову версію.",
     "unconfirmed": "Не вдалося підтвердити версію оновлення. Закрийте всі вікна Skolary та знову відкрийте застосунок.",
-    "ready": "Нова версія готова. Відкрийте вікно оновлення без видалення шкільних даних.",
+    "ready": "Нова версія Skolary готова. Оновити зараз.",
     "unsafe": "Нова версія готова. Завершіть редагування та вийдіть з облікового запису для оновлення.",
     "reopen": "Знову відкрити вікно оновлення",
     "now": "Оновити зараз",
@@ -151,7 +157,8 @@ const strings = {
     "handoffFailed": "Не вдалося безпечно розпочати оновлення. Поверніться до застосунку.",
     "closeSessions": "Закрийте решту сеансів Skolary.",
     "wait": "Закрийте попереднє вікно Skolary та всі інші вкладки Skolary. Залиште це вікно оновлення відкритим. Нова версія активується, коли попередня більше не використовується.",
-    "timeout": "Активація триває довше. Закрийте інші вікна Skolary або поверніться до застосунку та спробуйте ще раз."
+    "timeout": "Активація триває довше. Закрийте інші вікна Skolary або поверніться до застосунку та спробуйте ще раз.",
+    "legacyReopen": "Повністю закрийте Skolary у перемикачі застосунків і знову відкрийте з головного екрана. Не видаляйте дані застосунку."
   }
 };
 export function updateLanguage(value) {

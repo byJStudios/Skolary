@@ -3,6 +3,7 @@ const {spawn}=require('node:child_process');
 const roots=[path.resolve(process.argv[2]),path.resolve(process.argv[3]),path.resolve(process.argv[4])],chrome=process.argv[5],out=process.argv[6];
 const evidences=roots.map(r=>JSON.parse(fs.readFileSync(path.join(r,'private-static-cache-evidence.json'),'utf8')));
 const requireSetup=process.argv[7]==='require-setup';
+const sameWindow=process.argv[8]==='same-window';
 let generation=0,proc;const sockets=[];
 const profile=fs.mkdtempSync(path.join(os.tmpdir(),'skolary-private-update-'));
 const origin='https://skolary-jstudios.pages.dev',url=origin+'/private-preview/';
@@ -16,7 +17,7 @@ const proxy=http.createServer({pfx:fs.readFileSync(path.join(tlsDir,'fixture.p12
   const u=new URL(req.url,origin),root=roots[generation];
   if(u.origin!==origin||req.headers.host!==host||req.method!=='GET'){res.writeHead(403);res.end();return}
   if(u.pathname==='/private-preview/index.html'){res.writeHead(308,{Location:'/private-preview/'});res.end();return}
-  const name=u.pathname==='/private-preview/'?'/private-preview/index.html':u.pathname==='/skolary-update/'?'/skolary-update/index.html':decodeURIComponent(u.pathname);
+  const name=u.pathname==='/private-preview/'?'/private-preview/index.html':u.pathname==='/skolary-update/'?'/skolary-update/index.html':u.pathname==='/private-preview/update/'?'/private-preview/update/index.html':decodeURIComponent(u.pathname);
   const file=path.resolve(root,'.'+name);
   if(!file.startsWith(root+path.sep)||!fs.existsSync(file)||!fs.statSync(file).isFile()){res.writeHead(404);res.end();return}
   res.writeHead(200,{'Content-Type':types[path.extname(file)]||'application/octet-stream','Cache-Control':'no-store','Cross-Origin-Resource-Policy':'same-origin','X-Content-Type-Options':'nosniff'});
@@ -72,6 +73,7 @@ async function assertMain(tab,i){
  await waitApp(first);await assertMain(first,0);
  await until(first,workerState,s=>s.caches.length===1&&s.caches[0]===cache(0),'old cache');
  await evaluate(first,'localStorage.setItem("skolary-synthetic-update-marker","preserved");true');
+ await evaluate(first,'new Promise((resolve,reject)=>{const r=indexedDB.open("skolary-synthetic-update-db",1);r.onupgradeneeded=()=>r.result.createObjectStore("records");r.onerror=()=>reject(r.error);r.onsuccess=()=>{const db=r.result,tx=db.transaction("records","readwrite");tx.objectStore("records").put("preserved","marker");tx.oncomplete=()=>{db.close();resolve(true)};tx.onerror=()=>reject(tx.error)}})');
  const uiState='JSON.stringify({state:document.documentElement?.dataset.updateState,safe:document.documentElement?.dataset.updateSafe,visible:document.querySelector("#skolary-update-notice")?.hidden===false,button:document.querySelector("#skolary-update-action")?.hidden===false,disabled:document.querySelector("#skolary-update-action")?.disabled,text:document.querySelector("#skolary-update-action")?.textContent})';
  // A previously staged RC9+ build may start inside actual first-run setup.
  // Assert its real setup gate before explicitly simulating a returning user's
@@ -112,6 +114,11 @@ async function assertMain(tab,i){
  await evaluate(first,'document.documentElement.dataset.updateSafe="true";true');
  await until(first,uiState,s=>s.state==='waiting'&&s.button&&!s.disabled,'restart available at idle login');
  console.log('UPDATE_MANAGER_AUTO_DISCOVERY_AND_IDLE_GATE_OK');
+ // A regular app document cannot activate a waiting worker even if it owns
+ // the storage lock. Only the inert scoped handoff is eligible.
+ const rejected=await evaluate(first,'(async()=>{const r=await navigator.serviceWorker.getRegistration();const target='+JSON.stringify(evidences[1].version)+';return new Promise(resolve=>{const c=new MessageChannel();const timer=setTimeout(()=>resolve(null),3000);c.port1.onmessage=e=>{clearTimeout(timer);c.port1.close();resolve(e.data?.accepted)};r.waiting.postMessage({type:"SKOLARY_ACTIVATE_QUIESCENT",target},[c.port2]);})})()');
+ if(rejected!==false)throw Error('Unsafe activation request from live app not rejected');
+ console.log('UPDATE_MANAGER_LIVE_APP_ACTIVATION_REJECTED');
  // A second scope-controlled but lock-blocked tab must delay activation.
  const blockerTarget=await(await fetch(base+'/json/new?about:blank',{method:'PUT'})).json();
  const blocker=await connect(blockerTarget);
@@ -119,6 +126,18 @@ async function assertMain(tab,i){
  await until(blocker,'JSON.stringify({lock:document.documentElement?.dataset.storageLock,controlled:!!navigator.serviceWorker.controller})',s=>s.lock==='blocked'&&s.controlled,'second tab controlled but blocked');
  const click=await first.call('Runtime.evaluate',{expression:'document.querySelector("#skolary-update-action").click();true',returnByValue:true,userGesture:true});
  if(click.exceptionDetails)throw Error('Update click failed');
+ let second;
+ if(sameWindow){
+ const handoff=first;
+ await until(handoff,'JSON.stringify({path:location.pathname,handoff:document.documentElement?.dataset.handoff,controlled:!!navigator.serviceWorker.controller})',s=>s.path==='/private-preview/update/'&&s.handoff==='waiting'&&s.controlled,'same-window handoff waits for other client');
+ const openPages=(await(await fetch(base+'/json/list')).json()).filter(p=>p.type==='page');
+ if(openPages.length!==2||!openPages.some(p=>p.id===target.id&&p.url.startsWith(origin+'/private-preview/update/')))throw Error('Unexpected extra window or changed app context');
+ await sleep(1200);
+ await until(handoff,workerState,s=>s.waiting==='installed'&&s.caches.includes(cache(0))&&s.caches.includes(cache(1)),'old cache retained until other client closes');
+ console.log('UPDATE_MANAGER_SAME_WINDOW_BLOCKER_OK');
+ if(!(await fetch(base+'/json/close/'+blockerTarget.id)).ok)throw Error('Close blocker failed');
+ second=handoff;
+ }else{
  let handoffTarget;
  for(let i=0;i<60&&!handoffTarget;i++){
    await sleep(250);
@@ -132,7 +151,8 @@ async function assertMain(tab,i){
  await until(handoff,workerState.replace('getRegistration()','getRegistration("/private-preview/")'),s=>s.waiting==='installed'&&s.caches.includes(cache(0))&&s.caches.includes(cache(1)),'old cache retained until other client closes');
  console.log('UPDATE_MANAGER_HANDOFF_WAITS_FOR_OTHER_TAB');
  if(!(await fetch(base+'/json/close/'+blockerTarget.id)).ok)throw Error('Close blocker failed');
- const second=handoff;
+ second=handoff;
+ }
  await waitApp(second);
  await until(second,workerState,s=>s.caches.length===1&&s.caches[0]===cache(1),'new private cache active');
  await assertMain(second,1);
@@ -143,11 +163,13 @@ async function assertMain(tab,i){
  const version=await evaluate(second,'(async()=>{const r=await fetch("/private-preview/version.json");const b=new Uint8Array(await crypto.subtle.digest("SHA-256",await r.arrayBuffer()));return "sha256-"+btoa(String.fromCharCode(...b))})()');
  if(version!==evidences[1].assets.find(x=>x.url==='/private-preview/version.json').integrity)throw Error('New version asset mismatch');
  if(await evaluate(second,'localStorage.getItem("skolary-synthetic-update-marker")')!=='preserved')throw Error('Origin storage lost');
+ if(await evaluate(second,'new Promise((resolve,reject)=>{const r=indexedDB.open("skolary-synthetic-update-db",1);r.onerror=()=>reject(r.error);r.onsuccess=()=>{const db=r.result,q=db.transaction("records","readonly").objectStore("records").get("marker");q.onsuccess=()=>{db.close();resolve(q.result)};q.onerror=()=>reject(q.error)}})')!=='preserved')throw Error('Synthetic IndexedDB record lost');
+ console.log('UPDATE_MANAGER_INDEXEDDB_SENTINEL_PRESERVED');
  console.log('UPDATE_MANAGER_CONTROLLED_RESTART_OK | new cache verified | origin sentinel preserved');
  if(first.errors.length||second.errors.length)throw Error('Unexpected browser exception');
  if([...first.requests,...second.requests].some(x=>x.includes('graph.microsoft.com')||x.includes('/skolary-auth/redirect.html')))throw Error('Unexpected real account access');
  const shot=await second.call('Page.captureScreenshot',{format:'png'});
  fs.writeFileSync(path.join(out,'UpdatedPrivateLogin.png'),Buffer.from(shot.data,'base64'));
- console.log('PRIVATE_UPDATE_ACTIVATED_AFTER_LAST_CLIENT_CLOSE | exact main.dart.js hash verified | origin sentinel preserved');
+ console.log((sameWindow?'PRIVATE_UPDATE_ACTIVATED_IN_SAME_WINDOW':'PRIVATE_UPDATE_ACTIVATED_AFTER_LAST_CLIENT_CLOSE')+' | exact main.dart.js hash verified | origin sentinel preserved');
  console.log('PRIVATE_UPDATE_MANAGER_PROBE_OK');
 })().catch(e=>{console.error(e);process.exitCode=1;}).finally(()=>{for(const ws of sockets){try{ws.close()}catch{}}if(proc)proc.kill();if(proxy.listening){proxy.closeAllConnections();proxy.close()}});

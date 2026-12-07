@@ -219,6 +219,11 @@ Copy-Item (Join-Path $assets 'update-handoff.html') (Join-Path $web 'skolary-upd
 Copy-Item (Join-Path $assets 'update-handoff.js') (Join-Path $web 'skolary-update/handoff.js')
 Copy-Item (Join-Path $assets 'worker-version.js') (Join-Path $web 'skolary-update/worker-version.js')
 Copy-Item (Join-Path $assets 'update-strings.js') (Join-Path $web 'skolary-update/update-strings.js')
+$scopedUpdate=Join-Path $dist 'update'
+New-Item -ItemType Directory -Path $scopedUpdate | Out-Null
+Copy-Item (Join-Path $assets 'update-handoff.html') (Join-Path $scopedUpdate 'index.html')
+Copy-Item (Join-Path $assets 'update-handoff.js') (Join-Path $scopedUpdate 'handoff.js')
+Copy-Item (Join-Path $assets 'worker-version.js'),(Join-Path $assets 'update-strings.js') $scopedUpdate
 # Do not install the generated Flutter service worker for real-account
 # preview. Offline reauthentication is not validated. No cache of auth data.
 $p=Join-Path $dist 'flutter_bootstrap.js'

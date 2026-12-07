@@ -60,13 +60,39 @@ try{
    Copy-Item (Join-Path $src 'private-static-cache-evidence.json') $dest
   }
   Add-Content -LiteralPath (Join-Path $out 'Bad/private-preview/version.json') -Value 'synthetic corruption after manifest generation'
-  & $node (Join-Path $assets 'hosted_pilot_update.cjs') (Join-Path $out 'A') (Join-Path $out 'B') (Join-Path $out 'Bad') $Chrome $out $setupArg | Tee-Object -FilePath (Join-Path $out 'Update.txt')
+  $oldManager=[IO.File]::ReadAllText((Join-Path $out 'A/private-preview/update-manager.js'))
+  $oldFlow=if($oldManager.Contains('/private-preview/update/?target=')){'same-window'}else{'legacy'}
+  & $node (Join-Path $assets 'hosted_pilot_update.cjs') (Join-Path $out 'A') (Join-Path $out 'B') (Join-Path $out 'Bad') $Chrome $out $setupArg $oldFlow | Tee-Object -FilePath (Join-Path $out 'Update.txt')
   if($LASTEXITCODE){throw 'Hosted update failed'}
+  # Exercise the new one-window protocol against a distinct synthetic future
+  # generation. Never alter the real release artifact.
+  $next=Join-Path $out 'Next'
+  Copy-Item (Join-Path $root 'web') $next -Recurse
+  $utf8=[Text.UTF8Encoding]::new($false)
+  $entry=Join-Path $next 'private-preview/entry.js'
+  $entryText=[IO.File]::ReadAllText($entry)
+  $entryText=[regex]::Replace($entryText,'const expectedBuild = "[0-9]+";','const expectedBuild = null;')
+  $entryText=[regex]::Replace($entryText,'\r?\n    await import\("\./pwa-register\.js"\);','')
+  [IO.File]::WriteAllText($entry,$entryText,$utf8)
+  $version=Join-Path $next 'private-preview/version.json'
+  $nextVersion=Get-Content $version -Raw|ConvertFrom-Json
+  $nextVersion.build_number=[string]([int]$nextVersion.build_number+1)
+  [IO.File]::WriteAllText($version,($nextVersion|ConvertTo-Json -Compress),$utf8)
+  $main=Join-Path $next 'private-preview/main.dart.js'
+  [IO.File]::AppendAllText($main,([string][char]10+'/* synthetic future cache generation, never deployed */'),$utf8)
+  & $node (Join-Path $assets 'prepare_private_cache.cjs') $next
+  if($LASTEXITCODE){throw 'Synthetic future generation failed'}
+  $badNext=Join-Path $out 'BadNext'
+  Copy-Item $next $badNext -Recurse
+  Add-Content -LiteralPath (Join-Path $badNext 'private-preview/version.json') -Value 'synthetic corruption after manifest generation'
+  & $node (Join-Path $assets 'hosted_pilot_update.cjs') (Join-Path $out 'B') $next $badNext $Chrome $out $setupArg 'same-window' | Tee-Object -FilePath (Join-Path $out 'SameWindowUpdate.txt')
+  if($LASTEXITCODE){throw 'Hosted same-window update failed'}
+  if(!(Select-String -Path (Join-Path $out 'SameWindowUpdate.txt') -SimpleMatch 'PRIVATE_UPDATE_ACTIVATED_IN_SAME_WINDOW' -Quiet)){throw 'Missing same-window evidence'}
  }
  # Evidence only after both requested browser probes complete successfully.
  $target=Get-Content (Join-Path $root 'PilotTarget.json') -Raw|ConvertFrom-Json
  [ordered]@{
-  schema=1;status='HOSTED_BROWSER_PROBE_OK';release=$target.release;upgradePassed=[bool]$previous
+  schema=1;status='HOSTED_BROWSER_PROBE_OK';release=$target.release;upgradePassed=[bool]$previous;sameWindowUpgradePassed=[bool]$previous
   sourceSha256=(Get-FileHash (Join-Path $root 'Source.txt')).Hash.ToLowerInvariant()
   targetSha256=(Get-FileHash (Join-Path $root 'PilotTarget.json')).Hash.ToLowerInvariant()
   treeManifestSha256=(Get-FileHash (Join-Path $root 'WebSHA256SUMS.txt')).Hash.ToLowerInvariant()

@@ -65,14 +65,14 @@ export function startUpdateManager(registration, root = document.documentElement
     if (ready) {
       panel.hidden = false;
       message.textContent = opening
-        ? t.opened
+        ? t.initial
         : failed ? t.unconfirmed
         : safe()
           ? t.ready
           : t.unsafe;
       button.hidden = !safe();
       button.textContent = opening ? t.reopen : t.now;
-      button.disabled = !target;
+      button.disabled = !target || opening || navigator.onLine === false;
     } else if (safe()) {
       panel.hidden = false;
       message.textContent = registration.installing && registration.active ? t.preparing :
@@ -100,24 +100,18 @@ export function startUpdateManager(registration, root = document.documentElement
   button.addEventListener("click", () => {
     if (!safe() || setupVisible()) return;
     if (!waiting()) { void check(); return; }
-    if (!target || identifiedWorker !== registration.waiting) return;
-    // Open synchronously from the user gesture. Keep this old tab visible
-    // until the user closes it; same-tab navigation can leave stale clients.
-    const link = document.createElement("a");
-    link.href = "/skolary-update/?target="+target+"&lang="+encodeURIComponent(updateLanguage(root.lang))+(new URLSearchParams(location.search).get("view")==="signatures"?"&view=signatures":"");
-    link.target = "_blank";
-    link.rel = "noopener noreferrer";
-    document.body.append(link);
-    link.click();
-    link.remove();
+    if (!target || identifiedWorker !== registration.waiting || navigator.onLine === false || opening) return;
+    // Stay inside the installed app's manifest and storage scope.
     opening = true;
     render();
+    location.replace("/private-preview/update/?target="+target+"&lang="+encodeURIComponent(updateLanguage(root.lang))+(new URLSearchParams(location.search).get("view")==="signatures"?"&view=signatures":""));
   });
   registration.addEventListener("updatefound", () => { observe(registration.installing); render(); });
   observe(registration.installing);
   navigator.serviceWorker.addEventListener("controllerchange", render);
   new MutationObserver(render).observe(root,{attributes:true,attributeFilter:["data-update-safe","data-setup-visible","lang"]});
-  addEventListener("online",check);
+  addEventListener("online",()=>{render();void check();});
+  addEventListener("offline",render);
   addEventListener("focus",check);
   document.addEventListener("visibilitychange",()=>{if(!document.hidden)check();});
   setInterval(()=>{if(!document.hidden)check();},300000);
