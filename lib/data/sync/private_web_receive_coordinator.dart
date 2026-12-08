@@ -12,8 +12,12 @@ typedef PrivateWebReceiveRunner = Future<PrivateWebReceiveResult> Function({
   required bool Function() mayImport,
 });
 
-/// Preview-only receive scheduler. Startup is silent; permission prompts
-/// require user interaction. Imports defer while a module is edited.
+/// The overview and settings have no inline school-record editor. A modal
+/// route must still be closed before applying a snapshot.
+bool privateWebSyncSafeModule(int index) => index == 0 || index == 5;
+
+/// School-data sync scheduler. Startup is silent; permission prompts
+/// require user interaction. Imports defer while a school module is edited.
 class PrivateWebReceiveCoordinator extends ChangeNotifier
     with WidgetsBindingObserver {
   PrivateWebReceiveCoordinator({

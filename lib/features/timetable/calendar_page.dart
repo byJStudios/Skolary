@@ -1,3 +1,5 @@
+import '../../shared/widgets/floating_modal_sheet.dart';
+
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
@@ -366,14 +368,10 @@ class _JStudiosV070CalendarState extends State<JStudiosV070Calendar> {
     if (store == null) {
       return;
     }
-    final selection = await showModalBottomSheet<String>(
+    final selection = await showSkolaryFloatingSheet<String>(
       context: context,
       showDragHandle: true,
       isScrollControlled: true,
-      backgroundColor: Theme.of(context).colorScheme.surfaceContainerLow,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(34)),
-      ),
       builder: (ctx) => SafeArea(
         child: Padding(
           padding: const EdgeInsets.fromLTRB(20, 4, 20, 20),
@@ -479,14 +477,10 @@ class _JStudiosV070CalendarState extends State<JStudiosV070Calendar> {
       }
       final monday = _monday(date);
       final weekStart = _date(monday);
-      final accepted = await showModalBottomSheet<bool>(
+      final accepted = await showSkolaryFloatingSheet<bool>(
         context: context,
         isScrollControlled: true,
         showDragHandle: true,
-        backgroundColor: Theme.of(context).colorScheme.surfaceContainerLow,
-        shape: const RoundedRectangleBorder(
-          borderRadius: BorderRadius.vertical(top: Radius.circular(34)),
-        ),
         builder: (sheetContext) => StatefulBuilder(
           builder: (ctx, update) => SafeArea(
             child: Padding(
@@ -696,10 +690,9 @@ class _JStudiosV070CalendarState extends State<JStudiosV070Calendar> {
       return;
     }
     final emptyBlock = slots.every((slot) => slot.subjectId == null);
-    final choice = await showModalBottomSheet<int>(
+    final choice = await showSkolaryFloatingSheet<int>(
       context: context,
       showDragHandle: true,
-      backgroundColor: Theme.of(context).colorScheme.surfaceContainerLow,
       builder: (ctx) => SafeArea(
         child: Padding(
           padding: const EdgeInsets.all(16),
@@ -804,11 +797,10 @@ class _JStudiosV070CalendarState extends State<JStudiosV070Calendar> {
     var onlyDate = true;
     final weekStart = _date(_monday(day));
     try {
-      final accepted = await showModalBottomSheet<bool>(
+      final accepted = await showSkolaryFloatingSheet<bool>(
         context: context,
         isScrollControlled: true,
         showDragHandle: true,
-        backgroundColor: Theme.of(context).colorScheme.surfaceContainerLow,
         builder: (context) => StatefulBuilder(
           builder: (ctx, update) => SafeArea(
             child: Padding(
@@ -1011,14 +1003,10 @@ class _JStudiosV070CalendarState extends State<JStudiosV070Calendar> {
         start = all.first.startMinute;
         end = all.last.endMinute;
       }
-      final accepted = await showModalBottomSheet<bool>(
+      final accepted = await showSkolaryFloatingSheet<bool>(
         context: context,
         isScrollControlled: true,
         showDragHandle: true,
-        backgroundColor: Theme.of(context).colorScheme.surfaceContainerLow,
-        shape: const RoundedRectangleBorder(
-          borderRadius: BorderRadius.vertical(top: Radius.circular(34)),
-        ),
         builder: (sheetContext) => StatefulBuilder(
           builder: (ctx, update) {
             final begin = mode == 'lesson' && slot != null
@@ -1622,7 +1610,7 @@ class _JStudiosV070CalendarState extends State<JStudiosV070Calendar> {
     final subject = _subject(first.subjectId);
     final start = slots.first.startMinute;
     final end = slots.last.endMinute;
-    final action = await showModalBottomSheet<String>(
+    final action = await showSkolaryFloatingSheet<String>(
       context: context,
       showDragHandle: true,
       builder: (ctx) => SafeArea(
@@ -2093,7 +2081,7 @@ class _JStudiosV070CalendarState extends State<JStudiosV070Calendar> {
       await _changeStatus(item);
       return;
     }
-    final action = await showModalBottomSheet<String>(
+    final action = await showSkolaryFloatingSheet<String>(
       context: context,
       showDragHandle: true,
       builder: (ctx) => SafeArea(
@@ -2152,12 +2140,9 @@ class _JStudiosV070CalendarState extends State<JStudiosV070Calendar> {
   }
 
   Future<void> _changeStatus(JStudiosV070TimedAbsence item) async {
-    final selected = await showModalBottomSheet<String>(
+    final selected = await showSkolaryFloatingSheet<String>(
       context: context,
       showDragHandle: true,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(34)),
-      ),
       builder: (ctx) => SafeArea(
         child: Padding(
           padding: const EdgeInsets.all(20),

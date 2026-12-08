@@ -1,3 +1,5 @@
+import 'floating_modal_sheet.dart';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../../data/school_repository.dart';
@@ -33,7 +35,7 @@ class JStudiosV075SubjectPicker extends StatefulWidget {
     int? selected,
     bool allowUnassigned = false,
     String language = 'de',
-  }) => showModalBottomSheet<JStudiosV075SubjectSelection>(
+  }) => showSkolaryFloatingSheet<JStudiosV075SubjectSelection>(
     context: context,
     showDragHandle: true,
     isScrollControlled: true,

@@ -45,6 +45,17 @@ void main() {
         150,
       );
       expect(find.text('Flutter · Dart · Material 3'), findsOneWidget);
+      await tester.scrollUntilVisible(
+        find.byKey(const ValueKey('skolary-beta-tester-credits')),
+        150,
+      );
+      for (final name in const [
+        'Maximilian Makarow',
+        'Maksim Schneider',
+        'Leon Bossert',
+      ]) {
+        expect(find.text(name), findsOneWidget);
+      }
       expect(tester.takeException(), isNull);
     });
   }

@@ -75,6 +75,10 @@ ThemeData firstRunTheme(JStudiosV073GlassTheme palette) {
     dialogTheme: DialogThemeData(
       backgroundColor: palette.low,
       surfaceTintColor: Colors.transparent,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(28),
+        side: BorderSide(color: palette.outline),
+      ),
     ),
   );
   if (_firstRunThemes.length >= 24) _firstRunThemes.clear();

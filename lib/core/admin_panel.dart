@@ -87,7 +87,7 @@ class JStudiosV075AdminTheme {
       dialogTheme: DialogThemeData(
         backgroundColor: glass,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(26),
+          borderRadius: BorderRadius.circular(28),
           side: BorderSide(color: outline),
         ),
       ),

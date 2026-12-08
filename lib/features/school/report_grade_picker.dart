@@ -1,3 +1,5 @@
+import '../../shared/widgets/floating_modal_sheet.dart';
+
 import 'package:material_ui/material_ui.dart';
 
 /// Compact official grade chooser: six large numeric targets rather than
@@ -12,11 +14,10 @@ class JStudiosV075ReportGradePicker {
     required String gradeLabel,
     required String cancelLabel,
     int? current,
-  }) => showModalBottomSheet<int>(
+  }) => showSkolaryFloatingSheet<int>(
     context: context,
     showDragHandle: true,
     isScrollControlled: true,
-    backgroundColor: Theme.of(context).colorScheme.surfaceContainerLow,
     builder: (sheetContext) => SafeArea(
       child: Padding(
         padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),

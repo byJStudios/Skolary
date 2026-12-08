@@ -28,8 +28,8 @@ void main() {
       bytes.buffer.asUint8List(bytes.offsetInBytes, bytes.lengthInBytes),
       pin,
     );
-    expect(docs.terms.version, '2026-12-04-public-beta-terms');
-    expect(docs.privacy.version, '2026-12-04-public-beta-privacy');
+    expect(docs.terms.version, '2026-12-08-stable-terms');
+    expect(docs.privacy.version, '2026-12-08-stable-privacy');
     expect(docs.privacy.text, contains('Zentrale Pilotfreigabe'));
     expect(docs.terms.text, contains('Skolary'));
     expect(docs.privacy.text, contains('UTC'));

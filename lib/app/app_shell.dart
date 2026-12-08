@@ -1,3 +1,5 @@
+import '../core/sync_strings.dart';
+import '../shared/widgets/floating_modal_sheet.dart';
 import '../shared/widgets/skolary_wordmark.dart';
 import '../core/app_brand.dart';
 import '../core/app_version.dart';
@@ -545,12 +547,12 @@ class SchulManagerApp extends StatelessWidget {
       ),
       dialogTheme: DialogThemeData(
         backgroundColor: oled ? glassTokens.low : null,
-        shape: oled
-            ? RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(18),
-                side: BorderSide(color: glassTokens.outline),
-              )
-            : null,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(28),
+          side: BorderSide(
+            color: oled ? glassTokens.outline : colors.outlineVariant,
+          ),
+        ),
       ),
       bottomSheetTheme: BottomSheetThemeData(
         backgroundColor: oled ? glassTokens.low : null,
@@ -805,7 +807,7 @@ class _ManagerHomeState extends State<ManagerHome> {
                 JStudiosAppVersion.privateWebSilentReceive,
             canImport: () =>
                 mounted &&
-                selectedIndex == 0 &&
+                privateWebSyncSafeModule(selectedIndex) &&
                 ModalRoute.of(context)?.isCurrent == true,
           );
     _lastWebRevision = 0;
@@ -1014,13 +1016,15 @@ class _ManagerHomeState extends State<ManagerHome> {
         _calendarRecordsFilter = 'all';
       }
     });
-    // The overview is read-only: a safe opportunity to apply a remote
-    // snapshot that was deferred while an editor was visible.
-    if (index == 0) {
+    // Apply deferred web snapshots on either non-editing module. Native and
+    // revision coordinators retain their established overview-only policy.
+    if (privateWebSyncSafeModule(index)) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted && selectedIndex == 0) {
-          _revisionCenter?.onOverviewEntered();
-          _syncCenter?.onOverviewEntered();
+        if (mounted && selectedIndex == index) {
+          if (index == 0) {
+            _revisionCenter?.onOverviewEntered();
+            _syncCenter?.onOverviewEntered();
+          }
           _webReceive?.check();
         }
       });
@@ -1230,7 +1234,7 @@ class _ManagerHomeState extends State<ManagerHome> {
       return;
     }
 
-    final action = await showModalBottomSheet<String>(
+    final action = await showSkolaryFloatingSheet<String>(
       context: context,
       showDragHandle: true,
       builder: (context) => SafeArea(
@@ -2508,13 +2512,33 @@ class SettingsPanel extends StatelessWidget {
               JStudiosAppVersion.privateWebSyncInspection &&
               user != null &&
               privateWebSyncInspect != null)
-            PrivateWebSyncInspectionPanel(
-              key: ValueKey(
-                'private-web-inspection-${user!.tenantId}-${user!.id}',
-              ),
-              language: settings.effectiveLanguage,
-              inspect: privateWebSyncInspect!,
-            )
+            if (JStudiosAppVersion.stableWebRelease)
+              ExpansionTile(
+                key: const ValueKey('stable-web-sync-diagnostics'),
+                tilePadding: EdgeInsets.zero,
+                title: Text(
+                  SyncStrings(settings.effectiveLanguage)(
+                    SyncMessage.compareCategories,
+                  ),
+                ),
+                children: [
+                  PrivateWebSyncInspectionPanel(
+                    key: ValueKey(
+                      'private-web-inspection-${user!.tenantId}-${user!.id}',
+                    ),
+                    language: settings.effectiveLanguage,
+                    inspect: privateWebSyncInspect!,
+                  ),
+                ],
+              )
+            else
+              PrivateWebSyncInspectionPanel(
+                key: ValueKey(
+                  'private-web-inspection-${user!.tenantId}-${user!.id}',
+                ),
+                language: settings.effectiveLanguage,
+                inspect: privateWebSyncInspect!,
+              )
           else if (kIsWeb)
             ListTile(
               contentPadding: EdgeInsets.zero,
@@ -2555,7 +2579,9 @@ class SettingsPanel extends StatelessWidget {
           subtitle: Text(
             JStudiosAppVersion.signatureV3Enabled
                 ? texts(
-                    kIsWeb && JStudiosAppVersion.privateWebPreview
+                    kIsWeb &&
+                            JStudiosAppVersion.privateWebPreview &&
+                            !JStudiosAppVersion.stableWebRelease
                         ? 'privateWebHintV3'
                         : 'privateHintV3',
                   )
@@ -2584,7 +2610,21 @@ class SettingsPanel extends StatelessWidget {
             language: settings.effectiveLanguage,
           ),
         if (kIsWeb && JStudiosAppVersion.privateWebPreview && user != null)
-          PrivateWebStoragePanel(language: settings.effectiveLanguage),
+          if (JStudiosAppVersion.stableWebRelease)
+            ExpansionTile(
+              key: const ValueKey('stable-web-storage-details'),
+              tilePadding: EdgeInsets.zero,
+              title: Text(
+                SyncStrings(settings.effectiveLanguage)(
+                  SyncMessage.browserStorage,
+                ),
+              ),
+              children: [
+                PrivateWebStoragePanel(language: settings.effectiveLanguage),
+              ],
+            )
+          else
+            PrivateWebStoragePanel(language: settings.effectiveLanguage),
         const SizedBox(height: 12),
         OutlinedButton.icon(
           onPressed: () => _confirmReset(context),

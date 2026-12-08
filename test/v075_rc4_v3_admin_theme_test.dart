@@ -15,5 +15,8 @@ void main() {
     expect(theme.cardTheme.color, const Color(0xFF253342));
     expect(theme.colorScheme.onSurface.computeLuminance(), greaterThan(0.6));
     expect(theme.appBarTheme.foregroundColor, theme.colorScheme.onSurface);
+    final dialog = theme.dialogTheme.shape! as RoundedRectangleBorder;
+    expect(dialog.borderRadius, BorderRadius.circular(28));
+    expect(dialog.side.style, BorderStyle.solid);
   });
 }

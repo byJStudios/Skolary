@@ -161,8 +161,13 @@ class _OtaUpdatePanelState extends State<OtaUpdatePanel> {
         ),
         if (_opening ||
             (workspace?.checking ?? false) ||
-            phase == OtaPhase.checking)
-          const LinearProgressIndicator(),
+            phase == OtaPhase.checking) ...[
+          const SizedBox(height: 12),
+          const LinearProgressIndicator(
+            borderRadius: BorderRadius.all(Radius.circular(4)),
+          ),
+          const SizedBox(height: 4),
+        ],
         if (message.isNotEmpty) ...[const SizedBox(height: 8), Text(message)],
         if (manifest != null &&
             (phase == OtaPhase.available ||
@@ -224,10 +229,12 @@ class _OtaUpdatePanelState extends State<OtaUpdatePanel> {
         if (phase == OtaPhase.downloading) ...[
           const SizedBox(height: 8),
           LinearProgressIndicator(
+            borderRadius: const BorderRadius.all(Radius.circular(4)),
             value: c!.total > 0
                 ? (c.received / c.total).clamp(0, 1).toDouble()
                 : null,
           ),
+          const SizedBox(height: 8),
           Text(
             '${(c.received / 1048576).toStringAsFixed(1)} / ${(c.total / 1048576).toStringAsFixed(1)} MiB',
           ),

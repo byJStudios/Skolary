@@ -198,6 +198,26 @@ class SkolaryAcknowledgementsPage extends StatelessWidget {
                     ],
                   ),
                 ),
+                section(
+                  copy.betaTesters,
+                  Column(
+                    key: const ValueKey('skolary-beta-tester-credits'),
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(copy.betaThanks),
+                      const SizedBox(height: 12),
+                      for (final name in const [
+                        'Maximilian Makarow',
+                        'Maksim Schneider',
+                        'Leon Bossert',
+                      ])
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 4),
+                          child: Text(name, style: theme.textTheme.titleSmall),
+                        ),
+                    ],
+                  ),
+                ),
               ],
             ),
           ),
@@ -213,12 +233,16 @@ typedef _CreditsCopy = ({
   String schmidt,
   String thanks,
   String technology,
+  String betaTesters,
+  String betaThanks,
   String licenses,
   String linkError,
 });
 
 _CreditsCopy _copy(String language) => switch (language) {
   'de' => (
+    betaTesters: 'Beta-Tester',
+    betaThanks: 'Vielen Dank für eure Zeit, eure Tests und euer Feedback während der Entwicklung von Skolary!',
     title: 'Danksagungen & Mitwirkende',
     development: 'Entwicklung',
     schmidt: 'Entwicklung der ursprünglichen Lerntoolbox durch Sebastian Schmidt. Vielen Dank für die Grundlage des Entschuldigungsmoduls. Integration in Skolary: Julian Schmitz, JStudios.',
@@ -228,6 +252,8 @@ _CreditsCopy _copy(String language) => switch (language) {
     linkError: 'GitHub konnte nicht geöffnet werden.',
   ),
   'lb' => (
+    betaTesters: 'Beta-Tester',
+    betaThanks: 'Villmools Merci fir är Zäit, är Tester an äre Feedback wärend der Entwécklung vu Skolary!',
     title: 'Merci & Matwierkender',
     development: 'Entwécklung',
     schmidt: 'Entwécklung vun der ursprénglecher Lerntoolbox duerch de Sebastian Schmidt. Merci fir d’Grondlag vum Entschëllegungsmodul. Integratioun a Skolary: Julian Schmitz, JStudios.',
@@ -237,6 +263,8 @@ _CreditsCopy _copy(String language) => switch (language) {
     linkError: 'GitHub konnt net opgemaach ginn.',
   ),
   'ru' => (
+    betaTesters: 'Бета-тестировщики',
+    betaThanks: 'Спасибо за ваше время, тестирование и обратную связь в процессе разработки Skolary!',
     title: 'Благодарности и участники',
     development: 'Разработка',
     schmidt: 'Себастьян Шмидт разработал оригинальную Lerntoolbox. Спасибо за основу модуля объяснительных записок. Интеграция в Skolary: Julian Schmitz, JStudios.',
@@ -246,6 +274,8 @@ _CreditsCopy _copy(String language) => switch (language) {
     linkError: 'Не удалось открыть GitHub.',
   ),
   'pl' => (
+    betaTesters: 'Beta-testerzy',
+    betaThanks: 'Dziękujemy za poświęcony czas, testowanie i uwagi podczas tworzenia Skolary!',
     title: 'Podziękowania i twórcy',
     development: 'Rozwój',
     schmidt: 'Sebastian Schmidt stworzył oryginalną Lerntoolbox. Dziękuję za podstawę modułu usprawiedliwień. Integracja ze Skolary: Julian Schmitz, JStudios.',
@@ -255,6 +285,8 @@ _CreditsCopy _copy(String language) => switch (language) {
     linkError: 'Nie udało się otworzyć GitHuba.',
   ),
   'tr' => (
+    betaTesters: 'Beta test kullanıcıları',
+    betaThanks: 'Skolary\'nin geliştirilmesi sırasında ayırdığınız zaman, testleriniz ve geri bildirimleriniz için teşekkür ederiz!',
     title: 'Teşekkürler ve katkıda bulunanlar',
     development: 'Geliştirme',
     schmidt: 'Orijinal Lerntoolbox, Sebastian Schmidt tarafından geliştirildi. Mazeret modülünün temelini sağladığı için teşekkür ederim. Skolary entegrasyonu: Julian Schmitz, JStudios.',
@@ -264,6 +296,9 @@ _CreditsCopy _copy(String language) => switch (language) {
     linkError: 'GitHub açılamadı.',
   ),
   'uk' => (
+    betaTesters: 'Бета-тестувальники',
+    betaThanks:
+        'Дякуємо за ваш час, тестування та відгуки під час розробки Skolary!',
     title: 'Подяки та учасники',
     development: 'Розробка',
     schmidt: 'Себастьян Шмідт розробив оригінальну Lerntoolbox. Дякую за основу модуля пояснювальних записок. Інтеграція в Skolary: Julian Schmitz, JStudios.',
@@ -274,6 +309,8 @@ _CreditsCopy _copy(String language) => switch (language) {
   ),
   _ => (
     title: 'Acknowledgements & contributors',
+    betaTesters: 'Beta testers',
+    betaThanks: 'Thank you for your time, testing and feedback throughout the development of Skolary!',
     development: 'Development',
     schmidt: 'Sebastian Schmidt developed the original Lerntoolbox. Thank you for the foundation of the excuse-note module. Integration into Skolary: Julian Schmitz, JStudios.',
     thanks: 'A special thank you to the Morphe team. I had the opportunity to work with you shortly before starting development of what was then called Schul-Manager. Your work and your open approach to the community are an important inspiration for Skolary. Thank you!',

@@ -156,6 +156,36 @@ void main() {
       expect(session.closed, isTrue);
     },
   );
+  testWidgets('checking progress has breathing room below the button', (
+    tester,
+  ) async {
+    final pending = Completer<OtaUpdatePanelSession>();
+    final session = FakeSession(FakeController(manifest));
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: OtaUpdatePanel(
+            language: 'de',
+            openSession: () => pending.future,
+          ),
+        ),
+      ),
+    );
+    final check = find.byKey(const ValueKey('ota-check'));
+    await tester.tap(check);
+    await tester.pump();
+    final progress = find.byType(LinearProgressIndicator);
+    expect(progress, findsOneWidget);
+    expect(
+      tester.getTopLeft(progress).dy - tester.getBottomLeft(check).dy,
+      greaterThanOrEqualTo(12),
+    );
+    pending.complete(session);
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
   testWidgets('default build has no update panel', (tester) async {
     if (OtaNativeConfiguration.fromBuild() != null) return;
     await tester.pumpWidget(

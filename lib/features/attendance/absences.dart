@@ -1,3 +1,5 @@
+import '../../shared/widgets/floating_modal_sheet.dart';
+
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
@@ -136,12 +138,9 @@ class _JStudiosV060AbsencesState extends State<JStudiosV060Absences> {
     required String title,
     required String current,
     required List<(String, String)> options,
-  }) => showModalBottomSheet<String>(
+  }) => showSkolaryFloatingSheet<String>(
     context: parent,
     showDragHandle: true,
-    shape: const RoundedRectangleBorder(
-      borderRadius: BorderRadius.vertical(top: Radius.circular(30)),
-    ),
     builder: (sheetContext) => SafeArea(
       child: Padding(
         padding: const EdgeInsets.fromLTRB(16, 4, 16, 20),
@@ -195,9 +194,6 @@ class _JStudiosV060AbsencesState extends State<JStudiosV060Absences> {
       context: context,
       builder: (context) => StatefulBuilder(
         builder: (context, setLocal) => AlertDialog(
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(28),
-          ),
           title: Text(
             original == null
                 ? _word('Fehlzeit hinzufügen', 'Add attendance record')

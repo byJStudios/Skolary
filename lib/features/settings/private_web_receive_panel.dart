@@ -24,7 +24,11 @@ class PrivateWebReceivePanel extends StatelessWidget {
     builder: (context, _) {
       final status = center.result?.status;
       final text = switch (status) {
-        PrivateWebReceiveStatus.current => t(SyncMessage.snapshotConfirmed),
+        PrivateWebReceiveStatus.current => t(
+          JStudiosAppVersion.stableWebRelease
+              ? SyncMessage.nativeCurrent
+              : SyncMessage.snapshotConfirmed,
+        ),
         PrivateWebReceiveStatus.received => t(SyncMessage.cloudReceived),
         PrivateWebReceiveStatus.noCloud => t(SyncMessage.noCloud),
         PrivateWebReceiveStatus.localPending => t(
@@ -33,7 +37,11 @@ class PrivateWebReceivePanel extends StatelessWidget {
               : SyncMessage.localPending,
         ),
         PrivateWebReceiveStatus.conflict => t(SyncMessage.receiveConflict),
-        PrivateWebReceiveStatus.paused => t(SyncMessage.receivePaused),
+        PrivateWebReceiveStatus.paused => t(
+          JStudiosAppVersion.stableWebRelease
+              ? SyncMessage.webSyncPaused
+              : SyncMessage.receivePaused,
+        ),
         PrivateWebReceiveStatus.authorizationRequired => t(
           SyncMessage.receiveAuth,
         ),
@@ -89,7 +97,7 @@ class PrivateWebReceivePanel extends StatelessWidget {
             title: Text(
               t(
                 JStudiosAppVersion.stableWebRelease
-                    ? SyncMessage.nativeSyncAction
+                    ? SyncMessage.webSyncAuto
                     : SyncMessage.enableReceive,
               ),
             ),
@@ -105,7 +113,9 @@ class PrivateWebReceivePanel extends StatelessWidget {
                   ),
           ),
           if (center.enabled &&
-              (status == PrivateWebReceiveStatus.blocked ||
+              (JStudiosAppVersion.stableWebRelease ||
+                  status == PrivateWebReceiveStatus.paused ||
+                  status == PrivateWebReceiveStatus.blocked ||
                   status == PrivateWebReceiveStatus.authorizationRequired))
             OutlinedButton(
               onPressed: center.busy
@@ -119,6 +129,8 @@ class PrivateWebReceivePanel extends StatelessWidget {
                 t(
                   status == PrivateWebReceiveStatus.authorizationRequired
                       ? SyncMessage.recheckPermission
+                      : JStudiosAppVersion.stableWebRelease
+                      ? SyncMessage.syncNow
                       : SyncMessage.refreshStatus,
                 ),
               ),
@@ -147,14 +159,25 @@ class PrivateWebReceiveBadge extends StatelessWidget {
     builder: (context, _) {
       final t = SyncStrings(language);
       final (icon, text) = !center.enabled
-          ? (Icons.cloud_off_outlined, t(SyncMessage.badgeOff))
+          ? (
+              Icons.cloud_off_outlined,
+              t(
+                JStudiosAppVersion.stableWebRelease
+                    ? SyncMessage.webSyncDisabled
+                    : SyncMessage.badgeOff,
+              ),
+            )
           : center.busy
           ? (Icons.sync, t(SyncMessage.badgeChecking))
           : switch (center.result?.status) {
               PrivateWebReceiveStatus.current ||
               PrivateWebReceiveStatus.received => (
                 Icons.cloud_done_outlined,
-                t(SyncMessage.badgeConfirmed),
+                t(
+                  JStudiosAppVersion.stableWebRelease
+                      ? SyncMessage.nativeCurrent
+                      : SyncMessage.badgeConfirmed,
+                ),
               ),
               PrivateWebReceiveStatus.localPending => (
                 Icons.cloud_upload_outlined,

@@ -231,11 +231,23 @@ class _PrivateWebSyncInspectionPanelState
 
   String _planText(ManualSyncAction action) => switch (action) {
     ManualSyncAction.identical => _t(SyncMessage.identicalRecords),
-    ManualSyncAction.initialDownload => _t(SyncMessage.initialImport),
-    ManualSyncAction.initialUpload => _t(SyncMessage.initialUpload),
+    ManualSyncAction.initialDownload => _t(
+      JStudiosAppVersion.stableWebRelease
+          ? SyncMessage.webSyncInitialImport
+          : SyncMessage.initialImport,
+    ),
+    ManualSyncAction.initialUpload => _t(
+      JStudiosAppVersion.stableWebRelease
+          ? SyncMessage.webSyncInitialUpload
+          : SyncMessage.initialUpload,
+    ),
     ManualSyncAction.localChanges => _t(SyncMessage.localSinceBase),
     ManualSyncAction.cloudChanges => _t(SyncMessage.cloudSinceBase),
-    ManualSyncAction.mergeCandidate => _t(SyncMessage.mergeCandidate),
+    ManualSyncAction.mergeCandidate => _t(
+      JStudiosAppVersion.stableWebRelease
+          ? SyncMessage.webSyncMerge
+          : SyncMessage.mergeCandidate,
+    ),
     ManualSyncAction.conflictingChanges => _t(SyncMessage.manualConflict),
     ManualSyncAction.noCommonBase => _t(SyncMessage.noCommonBase),
     ManualSyncAction.cloudMissing => _t(SyncMessage.confirmedCloudMissing),
@@ -323,7 +335,11 @@ class _PrivateWebSyncInspectionPanelState
           if (result.manualReview case final plan?) ...[
             const SizedBox(height: 12),
             Text(
-              _t(SyncMessage.syncPlan),
+              _t(
+                JStudiosAppVersion.stableWebRelease
+                    ? SyncMessage.webSyncPlan
+                    : SyncMessage.syncPlan,
+              ),
               style: Theme.of(context).textTheme.titleMedium,
             ),
             Text(_planText(plan.action)),

@@ -1,3 +1,5 @@
+import '../../shared/widgets/floating_modal_sheet.dart';
+
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
@@ -141,14 +143,10 @@ class _JStudiosV050SchoolWorkspaceState
     required String title,
     required List<(T, String)> options,
     required T current,
-  }) => showModalBottomSheet<T>(
+  }) => showSkolaryFloatingSheet<T>(
     context: context,
     showDragHandle: true,
     isScrollControlled: true,
-    backgroundColor: Theme.of(context).colorScheme.surfaceContainerLow,
-    shape: const RoundedRectangleBorder(
-      borderRadius: BorderRadius.vertical(top: Radius.circular(30)),
-    ),
     builder: (sheetContext) => SafeArea(
       child: Padding(
         padding: const EdgeInsets.fromLTRB(18, 4, 18, 20),
@@ -224,9 +222,6 @@ class _JStudiosV050SchoolWorkspaceState
           context: context,
           builder: (dialogContext) => StatefulBuilder(
             builder: (dialogContext, update) => AlertDialog(
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(30),
-              ),
               title: Text(
                 original == null ? _t('addSubject') : _t('editSubject'),
               ),
@@ -407,9 +402,6 @@ class _JStudiosV050SchoolWorkspaceState
       context: context,
       builder: (dialogContext) => StatefulBuilder(
         builder: (dialogContext, update) => AlertDialog(
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(30),
-          ),
           title: Text(
             original == null
                 ? _t('addGrade')
@@ -614,7 +606,6 @@ class _JStudiosV050SchoolWorkspaceState
   Future<bool?> _confirm(String message) => showDialog<bool>(
     context: context,
     builder: (dialogContext) => AlertDialog(
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)),
       title: Text(_t('delete')),
       content: Text(message),
       actions: [
@@ -888,7 +879,7 @@ class _JStudiosV050SchoolWorkspaceState
       0xFFEB82B0, 0xFFF0D277, 0xFF6CBDE8, 0xFFB6C275,
       0xFF4F6993, 0xFF537A5F, 0xFF8C3857, 0xFF548384,
     ];
-    final picked = await showModalBottomSheet<int>(
+    final picked = await showSkolaryFloatingSheet<int>(
       context: context,
       showDragHandle: true,
       isScrollControlled: true,

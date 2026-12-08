@@ -6,6 +6,11 @@ import 'package:schul_manager_2/data/sync/private_web_receive_coordinator.dart';
 import 'package:schul_manager_2/data/sync/private_web_receive_service.dart';
 
 void main() {
+  test('web sync permits only overview and settings, not school editors', () {
+    for (var index = 0; index < 8; index++) {
+      expect(privateWebSyncSafeModule(index), index == 0 || index == 5);
+    }
+  });
   testWidgets('explicit enable, dashboard polling, lifecycle and disable', (
     tester,
   ) async {

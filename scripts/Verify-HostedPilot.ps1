@@ -4,7 +4,7 @@ $ErrorActionPreference='Stop'
 $target=Get-Content (Join-Path $ArtifactDirectory 'PilotTarget.json') -Raw|ConvertFrom-Json
 $origin='https://skolary-jstudios.pages.dev'
 $stable=$target.stableWebRelease -eq $true
-if($stable -and ($target.release -cne '1.0.0+80' -or $target.releaseBuild -ne $true -or $target.testOnly -ne $false -or $target.localOnly -ne $false -or $target.ownerRevisionOptIn -ne $false -or $target.schoolWriterCompilePreview -eq $true -or $target.parallelSignaturePortalPreview -eq $true)){throw 'Invalid stable deployment target'}
+if($stable -and ($target.release -cne '1.0.1+81' -or $target.releaseBuild -ne $true -or $target.testOnly -ne $false -or $target.localOnly -ne $false -or $target.ownerRevisionOptIn -ne $false -or $target.schoolWriterCompilePreview -eq $true -or $target.parallelSignaturePortalPreview -eq $true)){throw 'Invalid stable deployment target'}
 if($target.origin -cne $origin -or $target.cloudUploads -ne ($stable -or $target.ownerRevisionOptIn -eq $true) -or
    $target.revisionCutover -ne $false){throw 'Unexpected deployment target'}
 $web=Join-Path $ArtifactDirectory 'web'
