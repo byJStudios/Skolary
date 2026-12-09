@@ -460,6 +460,8 @@ class _JStudiosSignatureSettingsState extends State<JStudiosSignatureSettings> {
       _strings.format(message, values);
   List<String> _labels = [];
   Map<String, String> _reviewedDigests = {};
+  Map<String, bool> _suspectByLabel = {};
+  int _reloadTicket = 0;
   bool _busy = false;
   SignatureSyncController? _sync;
   SignatureV3Controller? _v3;
@@ -498,6 +500,7 @@ class _JStudiosSignatureSettingsState extends State<JStudiosSignatureSettings> {
   }
 
   Future<void> _reload() async {
+    final ticket = ++_reloadTicket;
     try {
       final snapshot = await _vault.snapshot();
       final next = snapshot.entries.keys.toList()
@@ -505,14 +508,36 @@ class _JStudiosSignatureSettingsState extends State<JStudiosSignatureSettings> {
       final digests = SignatureTemplates.automatic
           ? SignatureV3Document.fingerprints(snapshot)
           : <String, String>{};
-      if (mounted) {
+      final health = <String, bool>{};
+      if (SignatureTemplates.automatic) {
+        for (final label in next) {
+          if (_reviewedDigests[label] == digests[label] &&
+              _suspectByLabel.containsKey(label)) {
+            health[label] = _suspectByLabel[label]!;
+          } else {
+            try {
+              health[label] = SignatureRaster.isSuspicious(
+                snapshot.bytes(label),
+              );
+            } catch (_) {
+              health[label] = true;
+            }
+            await Future<void>.delayed(Duration.zero);
+          }
+          if (!mounted || ticket != _reloadTicket) return;
+        }
+      }
+      if (mounted && ticket == _reloadTicket) {
         setState(() {
           _labels = next;
           _reviewedDigests = digests;
+          _suspectByLabel = health;
         });
       }
-    } catch (error) {
-      _notify(_f(ExcuseMessage.signatureReadError, {'error': '$error'}));
+    } catch (_) {
+      if (mounted && ticket == _reloadTicket) {
+        _notify(_f(ExcuseMessage.signatureReadError, {'error': 'S01'}));
+      }
     }
   }
 
@@ -740,6 +765,34 @@ class _JStudiosSignatureSettingsState extends State<JStudiosSignatureSettings> {
     }
   }
 
+  Future<void> _replace(List<String> labels) async {
+    if (_busy || !SignatureTemplates.automatic || labels.isEmpty) return;
+    final targets = <({String label, String digest})>[];
+    for (final label in labels) {
+      final digest = _reviewedDigests[label];
+      if (digest == null || _suspectByLabel[label] != true) return;
+      targets.add((label: label, digest: digest));
+    }
+    setState(() => _busy = true);
+    try {
+      await Navigator.of(context).push<void>(
+        MaterialPageRoute(
+          fullscreenDialog: true,
+          builder: (_) => _SignaturePortalCapture(
+            vault: _vault,
+            language: widget.language,
+            initialCount: _labels.length,
+            onSaved: _requestSync,
+            replacements: targets,
+          ),
+        ),
+      );
+      if (mounted) await _reload();
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
   Future<void> _delete(String label) async {
     final expected = _reviewedDigests[label];
     if (SignatureTemplates.automatic && expected == null) {
@@ -830,16 +883,52 @@ class _JStudiosSignatureSettingsState extends State<JStudiosSignatureSettings> {
           icon: const Icon(Icons.open_in_browser),
           label: Text(_t(ExcuseMessage.signatureCloudPortal)),
         ),
+      if (_suspectByLabel.containsValue(true))
+        OutlinedButton.icon(
+          key: const ValueKey('signature-repair-all'),
+          onPressed: _busy
+              ? null
+              : () => _replace(
+                  _labels
+                      .where((label) => _suspectByLabel[label] == true)
+                      .toList(),
+                ),
+          icon: const Icon(Icons.draw_outlined),
+          label: Text(
+            _f(ExcuseMessage.signatureRepairAll, {
+              'count': '${_suspectByLabel.values.where((v) => v).length}',
+            }),
+          ),
+        ),
       for (final label in _labels)
         ListTile(
           contentPadding: EdgeInsets.zero,
           dense: true,
-          leading: const Icon(Icons.draw_outlined),
+          leading: Icon(
+            _suspectByLabel[label] == true
+                ? Icons.warning_amber_outlined
+                : Icons.draw_outlined,
+          ),
           title: Text(label),
-          trailing: IconButton(
-            tooltip: _f(ExcuseMessage.deleteTooltip, {'label': label}),
-            icon: const Icon(Icons.delete_outline),
-            onPressed: _busy ? null : () => _delete(label),
+          subtitle: _suspectByLabel[label] == true
+              ? Text(_t(ExcuseMessage.signatureImageSuspect))
+              : null,
+          trailing: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (_suspectByLabel[label] == true)
+                IconButton(
+                  key: ValueKey('signature-repair-$label'),
+                  tooltip: _t(ExcuseMessage.signatureReplaceAction),
+                  icon: const Icon(Icons.edit_outlined),
+                  onPressed: _busy ? null : () => _replace([label]),
+                ),
+              IconButton(
+                tooltip: _f(ExcuseMessage.deleteTooltip, {'label': label}),
+                icon: const Icon(Icons.delete_outline),
+                onPressed: _busy ? null : () => _delete(label),
+              ),
+            ],
           ),
         ),
       const SizedBox(height: 8),
@@ -882,7 +971,9 @@ class _SignaturePortalCapture extends StatefulWidget {
     required this.language,
     required this.initialCount,
     required this.onSaved,
+    this.replacements = const [],
   });
+  final List<({String label, String digest})> replacements;
   final SignatureTemplates vault;
   final String language;
   final int initialCount;
@@ -895,6 +986,19 @@ class _SignaturePortalCapture extends StatefulWidget {
 class _SignaturePortalCaptureState extends State<_SignaturePortalCapture> {
   final _pad = GlobalKey<JStudiosSignaturePadState>();
   late int _count = widget.initialCount;
+  int _replacementIndex = 0;
+  bool get _repairing => widget.replacements.isNotEmpty;
+  bool get _complete => _repairing
+      ? _replacementIndex >= widget.replacements.length
+      : _count >= 15;
+  double get _progress =>
+      _repairing ? _replacementIndex / widget.replacements.length : _count / 15;
+  String get _title {
+    if (!_repairing) return '${(_count + 1).clamp(1, 15)}/15';
+    final i = _complete ? widget.replacements.length - 1 : _replacementIndex;
+    return '${widget.replacements[i].label} · ${i + 1}/${widget.replacements.length}';
+  }
+
   bool _saving = false;
   int _observedGeneration = -1;
   int _countRead = 0;
@@ -913,6 +1017,7 @@ class _SignaturePortalCaptureState extends State<_SignaturePortalCapture> {
   }
 
   Future<void> _refreshCount() async {
+    if (_repairing) return;
     final generation = ++_countRead;
     try {
       final count = (await widget.vault.labels()).length;
@@ -925,7 +1030,7 @@ class _SignaturePortalCaptureState extends State<_SignaturePortalCapture> {
   }
 
   Future<void> _save() async {
-    if (_saving || _count >= 15) return;
+    if (_saving || _complete) return;
     _countRead++;
     setState(() => _saving = true);
     try {
@@ -933,12 +1038,26 @@ class _SignaturePortalCaptureState extends State<_SignaturePortalCapture> {
         scale: SignatureTemplates.rasterScale,
       );
       if (bytes == null || !mounted) return;
-      await widget.vault.register(bytes);
-      widget.onSaved();
-      final count = (await widget.vault.labels()).length;
-      if (!mounted) return;
-      _pad.currentState?.resetDrawing();
-      setState(() => _count = count);
+      if (_repairing) {
+        final target = widget.replacements[_replacementIndex];
+        await widget.vault.replace(
+          target.label,
+          bytes,
+          expectedDigest: target.digest,
+          active: () => mounted,
+        );
+        widget.onSaved();
+        if (!mounted) return;
+        _pad.currentState?.resetDrawing();
+        setState(() => _replacementIndex++);
+      } else {
+        await widget.vault.register(bytes);
+        widget.onSaved();
+        final count = (await widget.vault.labels()).length;
+        if (!mounted) return;
+        _pad.currentState?.resetDrawing();
+        setState(() => _count = count);
+      }
     } catch (_) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -948,7 +1067,7 @@ class _SignaturePortalCaptureState extends State<_SignaturePortalCapture> {
     } finally {
       if (mounted) setState(() => _saving = false);
     }
-    if (mounted && _count >= 15) {
+    if (mounted && _complete) {
       Navigator.of(context).pop();
     } else if (mounted) {
       await _refreshCount();
@@ -960,7 +1079,7 @@ class _SignaturePortalCaptureState extends State<_SignaturePortalCapture> {
     canPop: !_saving,
     child: Scaffold(
       appBar: AppBar(
-        title: Text('${(_count + 1).clamp(1, 15)}/15'),
+        title: Text(_title),
         leading: IconButton(
           onPressed: _saving ? null : () => Navigator.of(context).pop(),
           icon: const Icon(Icons.close),
@@ -968,7 +1087,7 @@ class _SignaturePortalCaptureState extends State<_SignaturePortalCapture> {
         ),
         actions: [
           TextButton(
-            onPressed: _saving || _count >= 15 ? null : _save,
+            onPressed: _saving || _complete ? null : _save,
             child: Text(_t(ExcuseMessage.saveTemplate)),
           ),
           const SizedBox(width: 8),
@@ -984,11 +1103,13 @@ class _SignaturePortalCaptureState extends State<_SignaturePortalCapture> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    LinearProgressIndicator(value: _count / 15),
+                    LinearProgressIndicator(value: _progress),
                     const SizedBox(height: 12),
                     Text(
                       _t(
-                        SignatureTemplates.automatic
+                        _repairing
+                            ? ExcuseMessage.signatureRepairHint
+                            : SignatureTemplates.automatic
                             ? ExcuseMessage.signatureV3RegisterWarning
                             : ExcuseMessage.registerWarning,
                       ),
@@ -1008,7 +1129,7 @@ class _SignaturePortalCaptureState extends State<_SignaturePortalCapture> {
                     ),
                     const SizedBox(height: 8),
                     FilledButton.icon(
-                      onPressed: _saving || _count >= 15 ? null : _save,
+                      onPressed: _saving || _complete ? null : _save,
                       icon: const Icon(Icons.check),
                       label: Text(_t(ExcuseMessage.saveTemplate)),
                     ),

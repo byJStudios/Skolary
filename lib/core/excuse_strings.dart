@@ -84,6 +84,10 @@ enum ExcuseMessage {
   credit,
   signatureLoadError,
   signatureImageSuspect,
+  signatureReplaceAction,
+  signatureRepairAll,
+  signatureRepairHint,
+  signatureRepairNoUsable,
   checkPersonal,
   choosePeriodFirst,
   confirmSignature,
@@ -252,6 +256,11 @@ class ExcuseStrings {
       ExcuseMessage.addAttachment: "PDF oder Bild hinzufügen",
       ExcuseMessage.fileTypes: "PDF und Bilder",
       ExcuseMessage.credit: "Entwicklung der ursprünglichen Lerntoolbox: Sebastian Schmidt · Integration: Julian S. von JStudios",
+      ExcuseMessage.signatureReplaceAction: "Vorlage ersetzen",
+      ExcuseMessage.signatureRepairAll:
+          "Auffällige Vorlagen ersetzen ({count})",
+      ExcuseMessage.signatureRepairHint: "Zeichne die Vorlage neu. Erst beim Speichern wird sie ersetzt; alle anderen bleiben erhalten.",
+      ExcuseMessage.signatureRepairNoUsable: "Keine unauffällige Vorlage vorhanden. Zeichne neu oder ersetze die auffälligen Vorlagen in den Einstellungen.",
       ExcuseMessage.signatureImageSuspect:
           "Gespeicherte Signatur: auffällige Bilddaten (S02).",
       ExcuseMessage.signatureLoadError:
@@ -386,6 +395,10 @@ class ExcuseStrings {
       ExcuseMessage.addAttachment: "Add PDF or image",
       ExcuseMessage.fileTypes: "PDF and images",
       ExcuseMessage.credit: "Original Lerntoolbox development: Sebastian Schmidt · Integration: Julian S. of JStudios",
+      ExcuseMessage.signatureReplaceAction: "Replace template",
+      ExcuseMessage.signatureRepairAll: "Replace flagged templates ({count})",
+      ExcuseMessage.signatureRepairHint: "Draw the template again. Saving replaces only this slot; all others are retained.",
+      ExcuseMessage.signatureRepairNoUsable: "No unflagged template is available. Draw a new signature or replace flagged templates in Settings.",
       ExcuseMessage.signatureImageSuspect:
           "Saved signature: unexpected image data (S02).",
       ExcuseMessage.signatureLoadError:
@@ -530,6 +543,10 @@ class ExcuseStrings {
       ExcuseMessage.addAttachment: "PDF oder Bild derbäisetzen",
       ExcuseMessage.fileTypes: "PDF a Biller",
       ExcuseMessage.credit: "Entwécklung vun der ursprénglecher Lerntoolbox: Sebastian Schmidt · Integratioun: Julian S. vu JStudios",
+      ExcuseMessage.signatureReplaceAction: "Virlag ersetzen",
+      ExcuseMessage.signatureRepairAll: "Opfälleg Virlagen ersetzen ({count})",
+      ExcuseMessage.signatureRepairHint: "Zeechen d’Virlag nei. Eréischt beim Späichere gëtt se ersat; déi aner bleiwen erhalen.",
+      ExcuseMessage.signatureRepairNoUsable: "Keng onopfälleg Virlag disponibel. Zeechen nei oder ersetz déi opfälleg Virlagen an den Astellungen.",
       ExcuseMessage.signatureImageSuspect:
           "Gespäichert Ënnerschrëft: ongewéinlech Bilddaten (S02).",
       ExcuseMessage.signatureLoadError:
@@ -667,6 +684,11 @@ class ExcuseStrings {
       ExcuseMessage.addAttachment: "Добавить PDF или изображение",
       ExcuseMessage.fileTypes: "PDF и изображения",
       ExcuseMessage.credit: "Разработка оригинальной Lerntoolbox: Sebastian Schmidt · Интеграция: Julian S. из JStudios",
+      ExcuseMessage.signatureReplaceAction: "Заменить шаблон",
+      ExcuseMessage.signatureRepairAll:
+          "Заменить подозрительные шаблоны ({count})",
+      ExcuseMessage.signatureRepairHint: "Нарисуй шаблон заново. При сохранении будет заменён только этот шаблон; остальные сохранятся.",
+      ExcuseMessage.signatureRepairNoUsable: "Нет шаблонов без подозрительных данных. Нарисуй подпись заново или замени шаблоны в настройках.",
       ExcuseMessage.signatureImageSuspect:
           "Сохранённая подпись: подозрительные данные изображения (S02).",
       ExcuseMessage.signatureLoadError: "Не удалось загрузить подпись: {error}",
@@ -801,6 +823,10 @@ class ExcuseStrings {
       ExcuseMessage.addAttachment: "Dodaj PDF lub obraz",
       ExcuseMessage.fileTypes: "PDF i obrazy",
       ExcuseMessage.credit: "Twórca oryginalnej Lerntoolbox: Sebastian Schmidt · Integracja: Julian S. z JStudios",
+      ExcuseMessage.signatureReplaceAction: "Zastąp wzór",
+      ExcuseMessage.signatureRepairAll: "Zastąp oznaczone wzory ({count})",
+      ExcuseMessage.signatureRepairHint: "Narysuj wzór ponownie. Zapis zastąpi tylko ten wzór; pozostałe zostaną zachowane.",
+      ExcuseMessage.signatureRepairNoUsable: "Brak wzorów bez ostrzeżeń. Narysuj podpis ponownie lub zastąp oznaczone wzory w ustawieniach.",
       ExcuseMessage.signatureImageSuspect:
           "Zapisany podpis: nietypowe dane obrazu (S02).",
       ExcuseMessage.signatureLoadError:
@@ -935,6 +961,11 @@ class ExcuseStrings {
       ExcuseMessage.addAttachment: "PDF veya görsel ekle",
       ExcuseMessage.fileTypes: "PDF ve görseller",
       ExcuseMessage.credit: "Orijinal Lerntoolbox geliştirme: Sebastian Schmidt · Entegrasyon: JStudios’tan Julian S.",
+      ExcuseMessage.signatureReplaceAction: "Şablonu değiştir",
+      ExcuseMessage.signatureRepairAll:
+          "İşaretli şablonları değiştir ({count})",
+      ExcuseMessage.signatureRepairHint: "Şablonu yeniden çiz. Kaydedildiğinde yalnızca bu şablon değiştirilir; diğerleri korunur.",
+      ExcuseMessage.signatureRepairNoUsable: "Uyarısız şablon yok. İmzayı yeniden çiz veya Ayarlar'da işaretli şablonları değiştir.",
       ExcuseMessage.signatureImageSuspect:
           "Kayıtlı imza: olağandışı görüntü verileri (S02).",
       ExcuseMessage.signatureLoadError: "İmza yüklenemedi: {error}",
@@ -1067,6 +1098,10 @@ class ExcuseStrings {
       ExcuseMessage.addAttachment: "Додати PDF або зображення",
       ExcuseMessage.fileTypes: "PDF та зображення",
       ExcuseMessage.credit: "Розробка оригінальної Lerntoolbox: Sebastian Schmidt · Інтеграція: Julian S. з JStudios",
+      ExcuseMessage.signatureReplaceAction: "Замінити шаблон",
+      ExcuseMessage.signatureRepairAll: "Замінити позначені шаблони ({count})",
+      ExcuseMessage.signatureRepairHint: "Намалюй шаблон заново. Під час збереження буде замінено лише цей шаблон; інші залишаться.",
+      ExcuseMessage.signatureRepairNoUsable: "Немає шаблонів без попереджень. Намалюй підпис заново або заміни позначені шаблони в налаштуваннях.",
       ExcuseMessage.signatureImageSuspect:
           "Збережений підпис: незвичні дані зображення (S02).",
       ExcuseMessage.signatureLoadError:

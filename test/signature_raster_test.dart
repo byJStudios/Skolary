@@ -6,6 +6,23 @@ import 'package:schul_manager_2/features/excuses/signature_drawing.dart';
 import 'package:schul_manager_2/features/excuses/signature_raster.dart';
 
 void main() {
+  test('neutral screen fragments are flagged but sparse legacy ink is not', () {
+    final bitmap = img.Image(width: 680, height: 200, numChannels: 3);
+    img.fill(bitmap, color: img.ColorRgb8(255, 255, 255));
+    for (var x = 20; x < 640; x++) {
+      bitmap.setPixelRgb(x, 100, 0, 0, 0);
+    }
+    final clean = Uint8List.fromList(img.encodePng(bitmap));
+    expect(SignatureRaster.isSuspicious(clean), isFalse);
+    for (var y = 0; y < 200; y++) {
+      for (var x = 0; x < 230; x++) {
+        bitmap.setPixelRgb(x, y, 0, 0, 0);
+      }
+    }
+    final damaged = Uint8List.fromList(img.encodePng(bitmap));
+    expect(SignatureRaster.isSuspicious(damaged), isTrue);
+    expect(SignatureRaster.preview(damaged).suspicious, isTrue);
+  });
   test(
     'stored preview is independent, opaque and does not change originals',
     () {

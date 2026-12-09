@@ -1,3 +1,8 @@
+import 'dart:typed_data';
+
+import 'package:image/image.dart' as img;
+import 'package:schul_manager_2/features/excuses/signature_drawing.dart';
+import 'package:schul_manager_2/features/excuses/signature_raster.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -224,6 +229,89 @@ void main() {
       expect(await tester.runAsync(() => pad.asPng()), before);
       await tester.pumpWidget(const SizedBox.shrink());
       c.dispose();
+    },
+  );
+  testWidgets(
+    'repair workflow preserves other slots and cancels next capture',
+    (tester) async {
+      if (!SignatureTemplates.automatic) return;
+      tester.view.physicalSize = const Size(1024, 800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final store = JStudiosSignatureV3Store.forUser(user);
+      final clean = SignatureRaster.encode(
+        SignatureDrawing()
+          ..startStroke(const Offset(20, 30))
+          ..extendStroke(const Offset(600, 140)),
+      )!;
+      final bitmap = img.Image(width: 680, height: 200, numChannels: 3);
+      img.fill(bitmap, color: img.ColorRgb8(0, 0, 0));
+      final bad = Uint8List.fromList(img.encodePng(bitmap));
+      await tester.runAsync(() async {
+        await store.register(clean);
+        await store.register(bad);
+        await store.register(bad);
+      });
+      final t = ExcuseStrings('de');
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: JStudiosSignatureSettings(
+                user: user,
+                language: 'de',
+                portal: true,
+              ),
+            ),
+          ),
+        ),
+      );
+      for (var i = 0; i < 10; i++) {
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+      final repair = find.byKey(const ValueKey('signature-repair-all'));
+      expect(repair, findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('signature-repair-Unterschrift 1')),
+        findsNothing,
+      );
+      await tester.ensureVisible(repair);
+      await tester.tap(repair);
+      await tester.pumpAndSettle();
+      final canvas = find.byKey(const ValueKey('jstudios-signature-canvas'));
+      await tester.ensureVisible(canvas);
+      final r = tester.getRect(canvas);
+      final gesture = await tester.startGesture(
+        r.topLeft + Offset(r.width * .15, r.height * .4),
+      );
+      await gesture.moveTo(r.topLeft + Offset(r.width * .8, r.height * .6));
+      await gesture.up();
+      await tester.pumpAndSettle();
+      final save = find.widgetWithText(
+        TextButton,
+        t(ExcuseMessage.saveTemplate),
+      );
+      await tester.runAsync(() async {
+        await tester.tap(save);
+        await Future<void>.delayed(const Duration(milliseconds: 300));
+      });
+      await tester.pumpAndSettle();
+      final after = await tester.runAsync(store.snapshot);
+      expect(after!.bytes('Unterschrift 1'), clean);
+      expect(
+        SignatureRaster.isSuspicious(after.bytes('Unterschrift 2')),
+        isFalse,
+      );
+      expect(after.bytes('Unterschrift 3'), bad);
+      await tester.tap(find.byTooltip(t(ExcuseMessage.cancel)));
+      await tester.pumpAndSettle();
+      expect(
+        (await tester.runAsync(store.snapshot))!.fingerprint,
+        after.fingerprint,
+      );
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
     },
   );
 }

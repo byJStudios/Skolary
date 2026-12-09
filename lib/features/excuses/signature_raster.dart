@@ -9,9 +9,7 @@ import 'signature_vault_codec.dart';
 
 /// Software rasterization avoids GPU readback of transparent render targets.
 class SignatureRaster {
-  /// Independently decode existing stored bytes and composite the visible
-  /// image onto white. This never changes the vault or the original PDF bytes.
-  static ({Uint8List png, bool suspicious}) preview(Uint8List original) {
+  static img.Image _decode(Uint8List original) {
     SignatureVaultSnapshot.validatePng(original);
     final decoded = img.decodePng(original);
     if (decoded == null ||
@@ -21,35 +19,54 @@ class SignatureRaster {
         )) {
       throw const FormatException('S01');
     }
+    return decoded;
+  }
+
+  /// Classify existing bytes without changing them or allocating a preview.
+  static bool isSuspicious(Uint8List original) => _inspect(_decode(original));
+
+  /// Independently decode and composite a display-only copy.
+  static ({Uint8List png, bool suspicious}) preview(Uint8List original) {
+    final decoded = _decode(original);
     final display = img.Image(
       width: decoded.width,
       height: decoded.height,
       numChannels: 3,
     );
+    final suspicious = _inspect(decoded, display: display);
+    return (
+      png: Uint8List.fromList(img.encodePng(display)),
+      suspicious: suspicious,
+    );
+  }
+
+  static bool _inspect(img.Image decoded, {img.Image? display}) {
     var colored = 0, dark = 0, unexpected = 0;
     for (final p in decoded) {
       final a = p.aNormalized;
       final r = ((1 - a + p.rNormalized * a) * 255).round().clamp(0, 255);
       final g = ((1 - a + p.gNormalized * a) * 255).round().clamp(0, 255);
       final b = ((1 - a + p.bNormalized * a) * 255).round().clamp(0, 255);
-      display.setPixelRgb(p.x, p.y, r, g, b);
+      display?.setPixelRgb(p.x, p.y, r, g, b);
       final low = math.min(r, math.min(g, b)),
           high = math.max(r, math.max(g, b));
       if (low < 230) dark++;
       if (high - low > 35) {
         colored++;
-        // Allow both historical neutral ink and ordinary blue ink. This is
-        // only a diagnostic for obviously noisy old templates, not a proof.
-        if (b < r || b < g) unexpected++;
+        // Historical neutral ink is allowed. Colored pixels should follow
+        // the blue-to-white compositing ramp, allowing rounding/antialiasing.
+        final t = (255 - r) / 219;
+        if ((g - (255 - 160 * t)).abs() > 18 ||
+            (b - (255 - 87 * t)).abs() > 18) {
+          unexpected++;
+        }
       }
     }
     final pixels = decoded.width * decoded.height;
-    return (
-      png: Uint8List.fromList(img.encodePng(display)),
-      suspicious:
-          dark > pixels * .4 ||
-          (unexpected > pixels * .01 && unexpected > colored * .15),
-    );
+    // Dense neutral UI fragments can be wrong without containing colored
+    // noise. This remains a review signal, not a reason to delete data.
+    return dark > pixels * .25 ||
+        (unexpected > pixels * .01 && unexpected > colored * .15);
   }
 
   static Uint8List? encode(SignatureDrawing drawing, {int scale = 1}) {
@@ -107,7 +124,20 @@ class SignatureRaster {
       }
     }
     final bytes = Uint8List.fromList(img.encodePng(bitmap));
-    SignatureVaultSnapshot.validatePng(bytes);
+    // New captures must reproduce the CPU raster exactly. Never commit a
+    // structurally valid but semantically different PNG.
+    final decoded = _decode(bytes);
+    if (decoded.width != width || decoded.height != height) {
+      throw const FormatException('S03');
+    }
+    for (final p in decoded) {
+      final expected = bitmap.getPixel(p.x, p.y);
+      if (p.a != expected.a ||
+          (p.a != 0 &&
+              (p.r != expected.r || p.g != expected.g || p.b != expected.b))) {
+        throw const FormatException('S03');
+      }
+    }
     return bytes;
   }
 }

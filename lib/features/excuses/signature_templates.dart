@@ -51,6 +51,21 @@ class SignatureTemplates {
     }
   }
 
+  Future<void> replace(
+    String label,
+    Uint8List bytes, {
+    required String expectedDigest,
+    bool Function()? active,
+  }) {
+    if (!automatic) throw UnsupportedError('Slot replacement requires V3');
+    return _current.replace(
+      label,
+      bytes,
+      expectedDigest: expectedDigest,
+      active: active,
+    );
+  }
+
   Future<void> delete(String label, {String? expectedDigest}) => automatic
       ? _current.delete(label, expectedDigest: expectedDigest)
       : _legacy.delete(label);

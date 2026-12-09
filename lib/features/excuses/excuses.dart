@@ -180,7 +180,8 @@ class _JStudiosV074ExcusesState extends State<JStudiosV074Excuses> {
   Future<void> _refreshSignatures({bool preserveCurrent = false}) async {
     final generation = ++_signatureSelectionGeneration;
     try {
-      final labels = await _vault.labels();
+      final snapshot = await _vault.snapshot();
+      final labels = snapshot.entries.keys.toList();
       if (labels.isEmpty) {
         if (preserveCurrent &&
             mounted &&
@@ -197,13 +198,32 @@ class _JStudiosV074ExcusesState extends State<JStudiosV074Excuses> {
       if (preserveCurrent &&
           _visibleSignatureLabel != null &&
           labels.contains(_visibleSignatureLabel)) {
-        final same = await _vault.read(_visibleSignatureLabel!);
-        if (listEquals(same, _visibleSignature)) return;
+        final same = snapshot.bytes(_visibleSignatureLabel!);
+        if (!_signaturePreviewSuspect && listEquals(same, _visibleSignature)) {
+          return;
+        }
       }
       // New selection on EVERY visit. Never reroll inside PDF generation.
-      final label = labels[Random.secure().nextInt(labels.length)];
-      final bytes = await _vault.read(label);
-      final preview = bytes == null ? null : SignatureRaster.preview(bytes);
+      labels.shuffle(Random.secure());
+      String? label;
+      Uint8List? bytes;
+      ({Uint8List png, bool suspicious})? preview;
+      for (final candidate in labels) {
+        try {
+          final data = snapshot.bytes(candidate);
+          if (!SignatureRaster.isSuspicious(data)) {
+            final rendered = SignatureRaster.preview(data);
+            label = candidate;
+            bytes = data;
+            preview = rendered;
+            break;
+          }
+        } catch (_) {
+          /* Preserve unreadable originals, never select automatically. */
+        }
+        await Future<void>.delayed(Duration.zero);
+        if (!mounted || generation != _signatureSelectionGeneration) return;
+      }
       if (mounted && generation == _signatureSelectionGeneration) {
         _signaturePad.currentState?.resetDrawing();
         setState(() {
@@ -212,6 +232,7 @@ class _JStudiosV074ExcusesState extends State<JStudiosV074Excuses> {
           _signaturePreviewSuspect = preview?.suspicious ?? false;
           _visibleSignatureLabel = bytes == null ? null : label;
         });
+        if (bytes == null) _error(_t(ExcuseMessage.signatureRepairNoUsable));
       }
     } catch (_) {
       if (mounted && generation == _signatureSelectionGeneration) {

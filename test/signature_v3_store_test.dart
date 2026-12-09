@@ -98,6 +98,53 @@ void main() {
     },
   );
 
+  test(
+    'reviewed replacement at capacity is atomic and syncs exact bytes',
+    () async {
+      final slots = await Future.wait(
+        List.generate(15, (_) => store.register(a)),
+      );
+      final before = await store.snapshot();
+      final digest = SignatureV3Document.fingerprints(before)[slots.first]!;
+      await expectLater(
+        store.replace(
+          slots.first,
+          b,
+          expectedDigest: digest,
+          active: () => false,
+        ),
+        throwsStateError,
+      );
+      expect((await store.snapshot()).fingerprint, before.fingerprint);
+      await store.replace(slots.first, b, expectedDigest: digest);
+      await expectLater(
+        store.replace(slots.first, a, expectedDigest: digest),
+        throwsStateError,
+      );
+      final after = await store.snapshot();
+      expect(after.bytes(slots.first), b);
+      for (final slot in slots.skip(1)) {
+        expect(after.bytes(slot), a);
+      }
+      final cloud = MemoryCloud();
+      await SignatureV3Sync(
+        store: store,
+        transport: cloud,
+        active: () => true,
+      ).synchronize();
+      const deviceB = JStudiosSignatureV3Store.fixture(
+        account,
+        'repair-device-b',
+      );
+      await SignatureV3Sync(
+        store: deviceB,
+        transport: cloud,
+        active: () => true,
+      ).synchronize();
+      expect((await deviceB.snapshot()).fingerprint, after.fingerprint);
+    },
+  );
+
   test('reviewed deletion cannot remove a replaced slot', () async {
     final label = await store.register(a);
     final expected = SignatureV3Document.fingerprints(

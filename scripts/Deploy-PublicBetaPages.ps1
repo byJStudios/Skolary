@@ -21,7 +21,7 @@ if($target.origin -cne $origin -or $target.releaseBuild -ne $true -or $target.te
    $target.adminEnabled -ne $false -or $target.centralAuthority -ne $true -or $target.directoryAdmission -ne $true -or
    $target.legalGate -ne $true -or $target.signatureV3Preview -ne $true -or $target.signatureCloudPreview -ne $true -or
    ((!$stable -and !$transition -and $target.release -cnotmatch '^0\.9\.0\+[1-9][0-9]*$') -or
-    ($stable -and ($target.release -cne '1.0.2+82' -or $target.candidate -cne 'Stable' -or $target.signatureHdWrite -ne $false)))){throw 'Not a separately built reviewed Public Beta or Stable release candidate'}
+    ($stable -and ($target.release -cne '1.0.3+83' -or $target.candidate -cne 'Stable' -or $target.signatureHdWrite -ne $false)))){throw 'Not a separately built reviewed Public Beta or Stable release candidate'}
 $source=Get-Content (Join-Path $root 'Source.txt') -Raw
 $sourcePattern=if($stable){'^Commit: ([a-f0-9]{40}) \| hosted stable candidate, reviewed source and legal pin, bidirectional sync and parallel portal, not deployed'}else{'^Commit: ([a-f0-9]{40}) \| hosted public beta candidate, reviewed source and legal pin, receive-only, not deployed'}
 if($source -notmatch $sourcePattern){throw 'Invalid source evidence'}

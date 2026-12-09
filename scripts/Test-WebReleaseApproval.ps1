@@ -57,7 +57,7 @@ try{
  $record.purpose='skolary-v101-receive-only-web';$record.authenticatedWriterAccepted=$true;Save
  Reject {Read-SkolaryWebReleaseApproval -Path $path -Commit $c -Release $v -LegalPin $h}
  $h='b'*64
- $v='1.0.2+82'
+ $v='1.0.3+83'
  $record=[ordered]@{schema=3;purpose='skolary-owner-approved-stable-web';sourceCommit=$c;release=$v;legalSha256=$h;sourceReviewed=$true;legalReviewed=$true;ownerAuthorized=$true;creditsConsentConfirmed=$true;providerWriterProbeVerified=$true;manualAcceptanceWaived=$true}
  Save
  $result=Read-SkolaryWebReleaseApproval -Path $path -Commit $c -Release $v -LegalPin $h

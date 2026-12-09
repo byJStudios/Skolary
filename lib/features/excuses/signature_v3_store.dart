@@ -221,6 +221,26 @@ class JStudiosSignatureV3Store implements SignatureV3Store {
         return label;
       });
 
+  /// Replace exactly the reviewed slot; never delete it first. A concurrent
+  /// change or cancellation leaves the latest vault intact.
+  Future<void> replace(
+    String label,
+    Uint8List bytes, {
+    required String expectedDigest,
+    bool Function()? active,
+  }) => _serial(() async {
+    final current = await _read();
+    if (!current.snapshot.entries.containsKey(label) ||
+        SignatureV3Document.fingerprints(current.snapshot)[label] !=
+            expectedDigest) {
+      throw StateError('Signature changed; review again');
+    }
+    await _edit(current, {
+      ...current.snapshot.entries,
+      label: base64Encode(bytes),
+    }, active ?? () => true);
+  });
+
   Future<void> delete(
     String label, {
     bool Function()? active,
