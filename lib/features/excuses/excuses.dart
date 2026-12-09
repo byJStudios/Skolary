@@ -13,6 +13,7 @@ import 'excuse_pdf.dart';
 import 'signatures.dart';
 import 'signature_sync_controller.dart';
 import 'signature_templates.dart';
+import 'signature_raster.dart';
 import 'signature_v3_controller.dart';
 
 /// Pre-population is transient. It is never written to preferences or SQLite.
@@ -67,6 +68,8 @@ class _JStudiosV074ExcusesState extends State<JStudiosV074Excuses> {
   late final SignatureTemplates _vault;
   final _signaturePad = GlobalKey<JStudiosSignaturePadState>();
   Uint8List? _visibleSignature;
+  Uint8List? _visibleSignaturePreview;
+  bool _signaturePreviewSuspect = false;
   String? _visibleSignatureLabel;
   int _signatureSelectionGeneration = 0;
   int _observedSignatureCloudGeneration = -1;
@@ -184,6 +187,8 @@ class _JStudiosV074ExcusesState extends State<JStudiosV074Excuses> {
             generation == _signatureSelectionGeneration) {
           setState(() {
             _visibleSignature = null;
+            _visibleSignaturePreview = null;
+            _signaturePreviewSuspect = false;
             _visibleSignatureLabel = null;
           });
         }
@@ -198,16 +203,19 @@ class _JStudiosV074ExcusesState extends State<JStudiosV074Excuses> {
       // New selection on EVERY visit. Never reroll inside PDF generation.
       final label = labels[Random.secure().nextInt(labels.length)];
       final bytes = await _vault.read(label);
+      final preview = bytes == null ? null : SignatureRaster.preview(bytes);
       if (mounted && generation == _signatureSelectionGeneration) {
         _signaturePad.currentState?.resetDrawing();
         setState(() {
           _visibleSignature = bytes;
+          _visibleSignaturePreview = preview?.png;
+          _signaturePreviewSuspect = preview?.suspicious ?? false;
           _visibleSignatureLabel = bytes == null ? null : label;
         });
       }
-    } catch (error) {
-      if (mounted) {
-        _error(_f(ExcuseMessage.signatureLoadError, {'error': '$error'}));
+    } catch (_) {
+      if (mounted && generation == _signatureSelectionGeneration) {
+        _error(_f(ExcuseMessage.signatureLoadError, {'error': 'S01'}));
       }
     }
   }
@@ -218,6 +226,8 @@ class _JStudiosV074ExcusesState extends State<JStudiosV074Excuses> {
     _signaturePad.currentState?.clear();
     setState(() {
       _visibleSignature = null;
+      _visibleSignaturePreview = null;
+      _signaturePreviewSuspect = false;
       _visibleSignatureLabel = null;
     });
   }
@@ -317,8 +327,21 @@ class _JStudiosV074ExcusesState extends State<JStudiosV074Excuses> {
           context: context,
           builder: (dialogContext) => AlertDialog(
             title: Text(_t(ExcuseMessage.confirmSignature)),
-            content: Text(
-              _f(ExcuseMessage.confirmSignatureBody, {'label': label}),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(_f(ExcuseMessage.confirmSignatureBody, {'label': label})),
+                if (_signaturePreviewSuspect) ...[
+                  const SizedBox(height: 8),
+                  Text(_t(ExcuseMessage.signatureImageSuspect)),
+                  if (_visibleSignaturePreview != null)
+                    Image.memory(
+                      _visibleSignaturePreview!,
+                      fit: BoxFit.contain,
+                    ),
+                ],
+              ],
             ),
             actions: [
               TextButton(
@@ -762,7 +785,7 @@ class _JStudiosV074ExcusesState extends State<JStudiosV074Excuses> {
                   child: JStudiosSignaturePad(
                     key: _signaturePad,
                     language: widget.settings.effectiveLanguage,
-                    initialImage: _visibleSignature,
+                    initialImage: _visibleSignaturePreview,
                     height: wide
                         ? 200
                         : narrow
@@ -774,6 +797,8 @@ class _JStudiosV074ExcusesState extends State<JStudiosV074Excuses> {
                       if (_visibleSignature != null) {
                         setState(() {
                           _visibleSignature = null;
+                          _visibleSignaturePreview = null;
+                          _signaturePreviewSuspect = false;
                           _visibleSignatureLabel = null;
                         });
                       }
@@ -790,6 +815,13 @@ class _JStudiosV074ExcusesState extends State<JStudiosV074Excuses> {
                       }),
                 style: theme.textTheme.bodySmall,
               ),
+              if (_visibleSignatureLabel != null && _signaturePreviewSuspect)
+                Text(
+                  _t(ExcuseMessage.signatureImageSuspect),
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: theme.colorScheme.error,
+                  ),
+                ),
               const SizedBox(height: 10),
               Text(
                 _t(ExcuseMessage.documentLanguage),

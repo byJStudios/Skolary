@@ -21,6 +21,7 @@ class JStudiosV060Overview extends StatefulWidget {
     this.onOpenModule,
     this.syncStatus,
     this.onSyncRefresh,
+    this.syncRevision = 0,
   });
   final MicrosoftUser user;
   final AppSettingsController settings;
@@ -28,6 +29,7 @@ class JStudiosV060Overview extends StatefulWidget {
   final ValueChanged<String>? onOpenModule;
   final Widget? syncStatus;
   final Future<void> Function()? onSyncRefresh;
+  final int syncRevision;
 
   @override
   State<JStudiosV060Overview> createState() => _JStudiosV060OverviewState();
@@ -128,7 +130,8 @@ class _JStudiosV060OverviewState extends State<JStudiosV060Overview> {
   @override
   void didUpdateWidget(covariant JStudiosV060Overview oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.settings.defaultSemester != widget.settings.defaultSemester) {
+    if (oldWidget.settings.defaultSemester != widget.settings.defaultSemester ||
+        oldWidget.syncRevision != widget.syncRevision) {
       unawaited(_refresh());
     }
   }

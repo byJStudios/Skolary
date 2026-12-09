@@ -1,7 +1,7 @@
 /// Central release metadata. Verified against pubspec by the release test.
 abstract final class JStudiosAppVersion {
-  static const name = '1.0.1';
-  static const build = '81';
+  static const name = '1.0.2';
+  static const build = '82';
   static const candidate = 'Stable';
   static const compactCandidate = 'Stable';
   static const developerBadge = bool.fromEnvironment('SKOLARY_DEVELOPER_BADGE');

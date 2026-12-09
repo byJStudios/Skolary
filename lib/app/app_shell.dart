@@ -815,7 +815,9 @@ class _ManagerHomeState extends State<ManagerHome> {
     final receive = _webReceive;
     if (receive != null && receive.enabled) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted && identical(receive, _webReceive) && selectedIndex == 0) {
+        if (mounted &&
+            identical(receive, _webReceive) &&
+            privateWebSyncSafeModule(selectedIndex)) {
           receive.check();
         }
       });
@@ -1721,7 +1723,8 @@ class _ManagerHomeState extends State<ManagerHome> {
                   center: _webReceive!,
                   language: widget.settings.effectiveLanguage,
                 ),
-          onSyncRefresh: _webReceive?.check,
+          syncRevision: _lastWebRevision,
+          onSyncRefresh: _webReceive?.syncNow,
         );
       }
       return JStudiosV070Calendar(

@@ -6,6 +6,80 @@ import 'package:schul_manager_2/data/sync/private_web_receive_coordinator.dart';
 import 'package:schul_manager_2/data/sync/private_web_receive_service.dart';
 
 void main() {
+  testWidgets(
+    'manual retry is visible and explicit reconnect preserves the account gate',
+    (tester) async {
+      final calls = <bool>[];
+      final pending = Completer<void>();
+      final center = PrivateWebReceiveCoordinator(
+        startEnabled: true,
+        canImport: () => true,
+        run:
+            ({
+              required interactive,
+              required sessionActive,
+              required mayImport,
+            }) async {
+              calls.add(interactive);
+              if (calls.length == 2) await pending.future;
+              return const PrivateWebReceiveResult(
+                PrivateWebReceiveStatus.blocked,
+                diagnosticCode: 'W01',
+              );
+            },
+      );
+      try {
+        await tester.pump();
+        expect(calls, [false]);
+        center.didChangeAppLifecycleState(AppLifecycleState.inactive);
+        final retry = center.syncNow(reconnect: true);
+        expect(center.manualBusy, isTrue);
+        expect(calls, [false, true]);
+        pending.complete();
+        await retry;
+        expect(center.manualBusy, isFalse);
+        expect(center.result?.diagnosticCode, 'W01');
+      } finally {
+        center.dispose();
+      }
+    },
+  );
+
+  testWidgets(
+    'visible inactive installed web app can sync, hidden app cannot import',
+    (tester) async {
+      final allowed = <bool>[];
+      final center = PrivateWebReceiveCoordinator(
+        startEnabled: true,
+        canImport: () => true,
+        run:
+            ({
+              required interactive,
+              required sessionActive,
+              required mayImport,
+            }) async {
+              allowed.add(mayImport());
+              return const PrivateWebReceiveResult(
+                PrivateWebReceiveStatus.current,
+              );
+            },
+      );
+      try {
+        await tester.pump();
+        center.didChangeAppLifecycleState(AppLifecycleState.inactive);
+        await center.syncNow();
+        expect(allowed, [true, true]);
+        center.didChangeAppLifecycleState(AppLifecycleState.hidden);
+        await center.check();
+        expect(allowed, [true, true]);
+        await center.syncNow(reconnect: true);
+        expect(allowed, [true, true, false]);
+      } finally {
+        center.dispose();
+      }
+    },
+  );
+
   test('web sync permits only overview and settings, not school editors', () {
     for (var index = 0; index < 8; index++) {
       expect(privateWebSyncSafeModule(index), index == 0 || index == 5);

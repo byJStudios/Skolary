@@ -41,6 +41,9 @@ class PrivateWebReceiveCoordinator extends ChangeNotifier
   bool get revisionQuiescent => !_closed && _revisionDrain.quiescent;
   late final Timer _timer;
   bool _enabled = false, _busy = false, _closed = false, _active = true;
+  bool _manualBusy = false;
+  AppLifecycleState _lastLifecycle = AppLifecycleState.resumed;
+  bool get manualBusy => _manualBusy;
   PrivateWebReceiveResult? _result;
   bool _retryAfterResume = false;
   int _revision = 0;
@@ -90,11 +93,38 @@ class PrivateWebReceiveCoordinator extends ChangeNotifier
     notifyListeners();
   }
 
-  Future<void> check({bool interactive = false}) async {
-    if (_closed || !_enabled || _busy || (!_active && !interactive)) return;
-    if (!interactive && !canImport()) return;
+  /// An explicit retry is not restricted to the silent startup path.
+  Future<void> syncNow({bool reconnect = false}) => check(
+    interactive:
+        reconnect ||
+        result?.status == PrivateWebReceiveStatus.authorizationRequired,
+    userInitiated: true,
+  );
+
+  Future<void> check({
+    bool interactive = false,
+    bool userInitiated = false,
+  }) async {
+    if (_closed || !_enabled) return;
+    if (_busy) {
+      // A manual tap joins an already running background check visibly.
+      if (userInitiated && !_manualBusy) {
+        _manualBusy = true;
+        notifyListeners();
+      }
+      return;
+    }
+    if (!_active && !interactive) {
+      if (userInitiated) {
+        _result = const PrivateWebReceiveResult(PrivateWebReceiveStatus.paused);
+        notifyListeners();
+      }
+      return;
+    }
+    if (!interactive && !userInitiated && !canImport()) return;
     if (!_revisionDrain.tryBegin()) return;
     _busy = true;
+    _manualBusy = userInitiated || interactive;
     notifyListeners();
     try {
       final result = await run(
@@ -108,10 +138,12 @@ class PrivateWebReceiveCoordinator extends ChangeNotifier
       if (!_closed && _enabled) {
         _result = const PrivateWebReceiveResult(
           PrivateWebReceiveStatus.blocked,
+          diagnosticCode: 'W01',
         );
       }
     } finally {
       _busy = false;
+      _manualBusy = false;
       _revisionDrain.finish();
       if (!_closed) notifyListeners();
       final retry = _retryAfterResume;
@@ -129,9 +161,19 @@ class PrivateWebReceiveCoordinator extends ChangeNotifier
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    final previous = _lastLifecycle;
     final wasActive = _active;
-    _active = state == AppLifecycleState.resumed;
-    if (_active && !wasActive && !_closed && _enabled) {
+    _lastLifecycle = state;
+    // Installed web apps may remain visible in the inactive state. Hidden,
+    // paused and detached pages still cannot import or commit.
+    _active =
+        state == AppLifecycleState.resumed ||
+        state == AppLifecycleState.inactive;
+    if (_active &&
+        (!wasActive ||
+            (state == AppLifecycleState.resumed && previous != state)) &&
+        !_closed &&
+        _enabled) {
       if (_busy) {
         _retryAfterResume = true;
       } else {

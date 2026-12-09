@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:schul_manager_2/core/sync_strings.dart';
+import 'package:schul_manager_2/core/app_version.dart';
 import 'package:schul_manager_2/data/sync/private_web_receive_coordinator.dart';
 import 'package:schul_manager_2/data/sync/private_web_receive_service.dart';
 import 'package:schul_manager_2/features/settings/private_web_receive_panel.dart';
@@ -46,8 +47,14 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(calls, [false]);
-      expect(find.text(t(SyncMessage.connect)), findsNothing);
-      await tester.tap(find.text(t(SyncMessage.refreshStatus)));
+      final stable = JStudiosAppVersion.stableWebRelease;
+      expect(
+        find.text(t(SyncMessage.connect)),
+        stable ? findsOneWidget : findsNothing,
+      );
+      await tester.tap(
+        find.text(t(stable ? SyncMessage.syncNow : SyncMessage.refreshStatus)),
+      );
       await tester.pumpAndSettle();
       expect(calls, [false, false]);
       outcome = PrivateWebReceiveStatus.authorizationRequired;
@@ -111,8 +118,26 @@ void main() {
         );
         await tester.pumpAndSettle();
         expect(checks, 0);
-        expect(find.text(strings(SyncMessage.receiveDisabled)), findsOneWidget);
-        expect(find.byTooltip(strings(SyncMessage.badgeOff)), findsOneWidget);
+        expect(
+          find.text(
+            strings(
+              JStudiosAppVersion.stableWebRelease
+                  ? SyncMessage.webSyncDisabled
+                  : SyncMessage.receiveDisabled,
+            ),
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.byTooltip(
+            strings(
+              JStudiosAppVersion.stableWebRelease
+                  ? SyncMessage.webSyncDisabled
+                  : SyncMessage.badgeOff,
+            ),
+          ),
+          findsOneWidget,
+        );
         await tester.tap(find.byType(Switch));
         await tester.pumpAndSettle();
         expect(checks, 1);

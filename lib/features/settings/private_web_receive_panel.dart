@@ -105,7 +105,7 @@ class PrivateWebReceivePanel extends StatelessWidget {
           if (center.busy) const LinearProgressIndicator(),
           Text(
             center.enabled
-                ? text
+                ? (center.busy ? t(SyncMessage.badgeChecking) : text)
                 : t(
                     JStudiosAppVersion.stableWebRelease
                         ? SyncMessage.webSyncDisabled
@@ -118,13 +118,7 @@ class PrivateWebReceivePanel extends StatelessWidget {
                   status == PrivateWebReceiveStatus.blocked ||
                   status == PrivateWebReceiveStatus.authorizationRequired))
             OutlinedButton(
-              onPressed: center.busy
-                  ? null
-                  : () => center.check(
-                      interactive:
-                          status ==
-                          PrivateWebReceiveStatus.authorizationRequired,
-                    ),
+              onPressed: center.busy ? null : () => center.syncNow(),
               child: Text(
                 t(
                   status == PrivateWebReceiveStatus.authorizationRequired
@@ -135,6 +129,16 @@ class PrivateWebReceivePanel extends StatelessWidget {
                 ),
               ),
             ),
+          if (JStudiosAppVersion.stableWebRelease &&
+              !center.busy &&
+              status == PrivateWebReceiveStatus.blocked) ...[
+            if (center.result?.diagnosticCode case final String code)
+              Text(code, style: Theme.of(context).textTheme.bodySmall),
+            OutlinedButton(
+              onPressed: () => center.syncNow(reconnect: true),
+              child: Text(t(SyncMessage.connect)),
+            ),
+          ],
           const Divider(),
         ],
       );
@@ -224,6 +228,19 @@ class PrivateWebReceiveNotice extends StatelessWidget {
       final status = center.result?.status;
       // Normal startup and background checks belong to the header badge.
       // Keep actionable authorization/conflict/local-only states visible.
+      if (center.manualBusy) {
+        return Padding(
+          padding: const EdgeInsets.only(bottom: 12),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(SyncStrings(language)(SyncMessage.badgeChecking)),
+              const SizedBox(height: 8),
+              const LinearProgressIndicator(),
+            ],
+          ),
+        );
+      }
       if (center.busy ||
           status == null ||
           status == PrivateWebReceiveStatus.paused ||
@@ -259,12 +276,27 @@ class PrivateWebReceiveNotice extends StatelessWidget {
             if (!center.busy &&
                 (auth || status == PrivateWebReceiveStatus.blocked))
               OutlinedButton.icon(
-                onPressed: () => center.check(interactive: auth),
+                onPressed: () => center.syncNow(),
                 icon: const Icon(Icons.cloud_sync_outlined),
                 label: Text(
-                  t(auth ? SyncMessage.connect : SyncMessage.refreshStatus),
+                  t(
+                    auth
+                        ? SyncMessage.connect
+                        : JStudiosAppVersion.stableWebRelease
+                        ? SyncMessage.syncNow
+                        : SyncMessage.refreshStatus,
+                  ),
                 ),
               ),
+            if (JStudiosAppVersion.stableWebRelease &&
+                status == PrivateWebReceiveStatus.blocked) ...[
+              if (center.result?.diagnosticCode case final String code)
+                Text(code, style: Theme.of(context).textTheme.bodySmall),
+              OutlinedButton(
+                onPressed: () => center.syncNow(reconnect: true),
+                child: Text(t(SyncMessage.connect)),
+              ),
+            ],
           ],
         ),
       );

@@ -83,6 +83,7 @@ enum ExcuseMessage {
   fileTypes,
   credit,
   signatureLoadError,
+  signatureImageSuspect,
   checkPersonal,
   choosePeriodFirst,
   confirmSignature,
@@ -251,6 +252,8 @@ class ExcuseStrings {
       ExcuseMessage.addAttachment: "PDF oder Bild hinzufügen",
       ExcuseMessage.fileTypes: "PDF und Bilder",
       ExcuseMessage.credit: "Entwicklung der ursprünglichen Lerntoolbox: Sebastian Schmidt · Integration: Julian S. von JStudios",
+      ExcuseMessage.signatureImageSuspect:
+          "Gespeicherte Signatur: auffällige Bilddaten (S02).",
       ExcuseMessage.signatureLoadError:
           "Unterschrift konnte nicht geladen werden: {error}",
       ExcuseMessage.checkPersonal:
@@ -383,6 +386,8 @@ class ExcuseStrings {
       ExcuseMessage.addAttachment: "Add PDF or image",
       ExcuseMessage.fileTypes: "PDF and images",
       ExcuseMessage.credit: "Original Lerntoolbox development: Sebastian Schmidt · Integration: Julian S. of JStudios",
+      ExcuseMessage.signatureImageSuspect:
+          "Saved signature: unexpected image data (S02).",
       ExcuseMessage.signatureLoadError:
           "Signature could not be loaded: {error}",
       ExcuseMessage.checkPersonal: "Review and complete your personal details.",
@@ -525,6 +530,8 @@ class ExcuseStrings {
       ExcuseMessage.addAttachment: "PDF oder Bild derbäisetzen",
       ExcuseMessage.fileTypes: "PDF a Biller",
       ExcuseMessage.credit: "Entwécklung vun der ursprénglecher Lerntoolbox: Sebastian Schmidt · Integratioun: Julian S. vu JStudios",
+      ExcuseMessage.signatureImageSuspect:
+          "Gespäichert Ënnerschrëft: ongewéinlech Bilddaten (S02).",
       ExcuseMessage.signatureLoadError:
           "Ënnerschrëft konnt net geluede ginn: {error}",
       ExcuseMessage.checkPersonal:
@@ -660,6 +667,8 @@ class ExcuseStrings {
       ExcuseMessage.addAttachment: "Добавить PDF или изображение",
       ExcuseMessage.fileTypes: "PDF и изображения",
       ExcuseMessage.credit: "Разработка оригинальной Lerntoolbox: Sebastian Schmidt · Интеграция: Julian S. из JStudios",
+      ExcuseMessage.signatureImageSuspect:
+          "Сохранённая подпись: подозрительные данные изображения (S02).",
       ExcuseMessage.signatureLoadError: "Не удалось загрузить подпись: {error}",
       ExcuseMessage.checkPersonal: "Проверь и дополни личные данные.",
       ExcuseMessage.choosePeriodFirst: "Сначала выбери период отсутствия.",
@@ -792,6 +801,8 @@ class ExcuseStrings {
       ExcuseMessage.addAttachment: "Dodaj PDF lub obraz",
       ExcuseMessage.fileTypes: "PDF i obrazy",
       ExcuseMessage.credit: "Twórca oryginalnej Lerntoolbox: Sebastian Schmidt · Integracja: Julian S. z JStudios",
+      ExcuseMessage.signatureImageSuspect:
+          "Zapisany podpis: nietypowe dane obrazu (S02).",
       ExcuseMessage.signatureLoadError:
           "Nie udało się wczytać podpisu: {error}",
       ExcuseMessage.checkPersonal: "Sprawdź i uzupełnij dane osobowe.",
@@ -924,6 +935,8 @@ class ExcuseStrings {
       ExcuseMessage.addAttachment: "PDF veya görsel ekle",
       ExcuseMessage.fileTypes: "PDF ve görseller",
       ExcuseMessage.credit: "Orijinal Lerntoolbox geliştirme: Sebastian Schmidt · Entegrasyon: JStudios’tan Julian S.",
+      ExcuseMessage.signatureImageSuspect:
+          "Kayıtlı imza: olağandışı görüntü verileri (S02).",
       ExcuseMessage.signatureLoadError: "İmza yüklenemedi: {error}",
       ExcuseMessage.checkPersonal: "Kişisel bilgilerini kontrol et ve tamamla.",
       ExcuseMessage.choosePeriodFirst: "Önce devamsızlık dönemini seç.",
@@ -1054,6 +1067,8 @@ class ExcuseStrings {
       ExcuseMessage.addAttachment: "Додати PDF або зображення",
       ExcuseMessage.fileTypes: "PDF та зображення",
       ExcuseMessage.credit: "Розробка оригінальної Lerntoolbox: Sebastian Schmidt · Інтеграція: Julian S. з JStudios",
+      ExcuseMessage.signatureImageSuspect:
+          "Збережений підпис: незвичні дані зображення (S02).",
       ExcuseMessage.signatureLoadError:
           "Не вдалося завантажити підпис: {error}",
       ExcuseMessage.checkPersonal: "Перевірте й доповніть особисті дані.",

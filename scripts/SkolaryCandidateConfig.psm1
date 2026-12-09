@@ -23,7 +23,7 @@ function Get-SkolaryCandidateConfig {
  }
  # Current engineering candidate is local-only. Historical releases
  # remain frozen in their source commits. No hosted approval by inference.
- if($package -cne '1.0.1+81' -or $short -cne 'Stable'){throw 'Unknown local candidate policy'}
+ if($package -cne '1.0.2+82' -or $short -cne 'Stable'){throw 'Unknown local candidate policy'}
  $bundle=Join-Path $Root 'assets/legal/release_bundle.json'
  $pinFile=Join-Path $Root 'scripts/skolary-legal-bundle.sha256'
  if(Test-Path -LiteralPath $pinFile){

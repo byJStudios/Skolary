@@ -3,13 +3,13 @@ $ErrorActionPreference='Stop'
 function Read-SkolaryWebReleaseApproval {
  [CmdletBinding()]
  param([Parameter(Mandatory)][string]$Path,[Parameter(Mandatory)][string]$Commit,[Parameter(Mandatory)][string]$Release,[Parameter(Mandatory)][string]$LegalPin)
- $v100=$Release -ceq '1.0.1+81'
+ $v100=$Release -cin @('1.0.1+81','1.0.2+82')
  if($Commit -cnotmatch '^[a-f0-9]{40}$' -or (!$v100 -and $Release -cnotmatch '^0\.9\.0\+[1-9][0-9]*$') -or $LegalPin -cnotmatch '^[a-f0-9]{64}$'){throw 'Invalid release identity'}
  if(!(Test-Path -LiteralPath $Path -PathType Leaf) -or (Get-Item -LiteralPath $Path).Length -gt 8192){throw 'Explicit local release approval record required'}
  $a=Get-Content -LiteralPath $Path -Raw|ConvertFrom-Json
  # Explicit compatibility release: existing receive-only legal bundle, no
  # real-account school writer or parallel portal activation.
- $transition=$v100 -and $a.purpose -ceq 'skolary-v101-receive-only-web'
+ $transition=$Release -ceq '1.0.1+81' -and $a.purpose -ceq 'skolary-v101-receive-only-web'
  $stable=$v100 -and !$transition
  $ownerRelease=$stable -and $a.purpose -ceq 'skolary-owner-approved-stable-web'
  if($transition -and $LegalPin -cne '93326ac31049e2767ea12dc986b11650bc8359c7c4bb889959a2a3bd2b4ec080'){throw 'Receive-only transition requires the existing reviewed legal bundle'}

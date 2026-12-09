@@ -1,6 +1,5 @@
 import 'dart:convert';
 import 'dart:typed_data' as binary;
-import 'dart:ui' as ui;
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/gestures.dart';
@@ -13,6 +12,7 @@ import '../../core/excuse_strings.dart';
 import '../../core/save_document.dart';
 import '../settings/backup_password_dialog.dart';
 import 'signature_drawing.dart';
+import 'signature_raster.dart';
 import 'signature_vault_codec.dart';
 import 'signature_templates.dart';
 import 'signature_v3_controller.dart';
@@ -85,27 +85,8 @@ class JStudiosSignaturePadState extends State<JStudiosSignaturePad> {
 
   /// Preserve the original stroke coordinates. Export at print resolution
   /// for direct PDF use; the template writer negotiates its own format.
-  Future<binary.Uint8List?> asPng({int scale = 1}) async {
-    if (scale != 1 && scale != 3) {
-      throw ArgumentError.value(scale, 'scale', 'Expected 1 or 3');
-    }
-    if (_drawing.isBlank) return null;
-    final recorder = ui.PictureRecorder();
-    final canvas = Canvas(recorder)..scale(scale.toDouble());
-    _draw(canvas, _drawing.strokes);
-    final picture = recorder.endRecording();
-    try {
-      final output = await picture.toImage(680 * scale, 200 * scale);
-      try {
-        final bytes = await output.toByteData(format: ui.ImageByteFormat.png);
-        return bytes?.buffer.asUint8List();
-      } finally {
-        output.dispose();
-      }
-    } finally {
-      picture.dispose();
-    }
-  }
+  Future<binary.Uint8List?> asPng({int scale = 1}) async =>
+      SignatureRaster.encode(_drawing, scale: scale);
 
   static void _draw(Canvas canvas, List<List<Offset>> strokes) {
     final paint = Paint()

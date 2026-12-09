@@ -1,7 +1,7 @@
 import { PublicClientApplication, InteractionRequiredAuthError } from "@azure/msal-browser";
 import * as config from "./config.mjs";
 const {clientId,tenantId}=config;
-import { acquireAppFolder, acquireAdmission, restoreIdentity, interactiveIdentity, createExitGuard, browserAuthConfiguration } from "./appfolder-auth.mjs";
+import { acquireAppFolder, acquireAdmission, restoreIdentity, interactiveIdentity, createExitGuard, browserAuthConfiguration, requiresInteractiveAppFolder } from "./appfolder-auth.mjs";
 
 if (location.origin !== "http://localhost:8765") {
   throw new Error("Local preview origin required");
@@ -81,7 +81,8 @@ Object.defineProperty(globalThis, "skolaryBrowserAuth", {
         if(revoked||(sharedSessionEnabled&&exitGuard.blocked()))throw Error('session_ended');
         return result;
       } catch (error) {
-        if (error instanceof InteractionRequiredAuthError) return null;
+        if (error instanceof InteractionRequiredAuthError ||
+            (!interactive && requiresInteractiveAppFolder(error))) return null;
         throw new Error("appfolder_auth_failed");
       } finally {
         busy = false;

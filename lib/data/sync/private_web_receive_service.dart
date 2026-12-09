@@ -25,9 +25,16 @@ enum PrivateWebReceiveStatus {
 }
 
 class PrivateWebReceiveResult {
-  const PrivateWebReceiveResult(this.status, {this.imported = false});
+  const PrivateWebReceiveResult(
+    this.status, {
+    this.imported = false,
+    this.diagnosticCode,
+  });
   final PrivateWebReceiveStatus status;
   final bool imported;
+
+  /// Fixed, non-sensitive support code; never contains account data or URLs.
+  final String? diagnosticCode;
 }
 
 /// The released receive path stays read-only. The opt-in write lane uses
@@ -74,6 +81,7 @@ class PrivateWebReceiveService {
     if (_busy) throw StateError('Receive already in progress.');
     _busy = true;
     bool imported = false;
+    var failureStage = 'W02';
     void requireActive() {
       if (!sessionActive()) throw StateError('Workspace closed.');
     }
@@ -114,7 +122,9 @@ class PrivateWebReceiveService {
       requireActive();
       final token = await tokenProvider();
       requireActive();
+      failureStage = 'W03';
       final observed = await _graph.read(token, forceFresh: true);
+      failureStage = 'W04';
       final file = observed.file;
       requireActive();
       final remote = file == null
@@ -264,6 +274,7 @@ class PrivateWebReceiveService {
       }
 
       if (pending != null) {
+        failureStage = 'W05';
         // Never repeat an uncertain PUT. Only an exact confirmed proposal
         // can advance the baseline; unchanged/diverged stays for review.
         return await confirm(pending, pendingRaw!);
@@ -283,6 +294,7 @@ class PrivateWebReceiveService {
           (plan.action == ManualSyncAction.initialUpload && !before.isEmpty) ||
           plan.action == ManualSyncAction.mergeCandidate;
       if (enableWrites && wantsWrite) {
+        failureStage = 'W06';
         if (!mayImport()) {
           return const PrivateWebReceiveResult(PrivateWebReceiveStatus.paused);
         }
@@ -482,12 +494,22 @@ class PrivateWebReceiveService {
             : PrivateWebReceiveStatus.current,
         imported: imported,
       );
-    } catch (_) {
+    } on JStudiosV080GraphUnauthorized {
+      return PrivateWebReceiveResult(
+        PrivateWebReceiveStatus.authorizationRequired,
+        imported: imported,
+      );
+    } catch (error) {
       // On an uncertain upload the persisted intent remains. Recovery reads
-      // exact remote bytes; it never repeats the PUT automatically.
+      // exact remote bytes; it never repeats the PUT automatically. Only
+      // fixed support codes are exposed; never exception text or signed URLs.
+      final downloadCode = error is JStudiosV080GraphException
+          ? RegExp(r'\bD0[23]\b').firstMatch(error.message)?.group(0)
+          : null;
       return PrivateWebReceiveResult(
         PrivateWebReceiveStatus.blocked,
         imported: imported,
+        diagnosticCode: downloadCode ?? failureStage,
       );
     } finally {
       _busy = false;

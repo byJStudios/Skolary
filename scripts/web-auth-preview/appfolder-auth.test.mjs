@@ -1,7 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {bindAccount, acquireAppFolder,restoreIdentity,interactiveIdentity,createExitGuard,browserAuthConfiguration,acquireAdmission} from "./appfolder-auth.mjs";
+import {bindAccount, acquireAppFolder,restoreIdentity,interactiveIdentity,createExitGuard,browserAuthConfiguration,acquireAdmission,requiresInteractiveAppFolder} from "./appfolder-auth.mjs";
 
+test('known silent browser failures offer explicit authorization, not account or scope bypass',()=>{
+ for(const errorCode of ['interaction_required','login_required','consent_required','no_tokens_found','monitor_window_timeout','iframe_closed_prematurely']) assert.equal(requiresInteractiveAppFolder({errorCode}),true);
+ for(const errorCode of ['account_mismatch','scope_mismatch','auth_busy','network_error','interaction_in_progress']) assert.equal(requiresInteractiveAppFolder({errorCode}),false);
+ assert.equal(requiresInteractiveAppFolder(new Error('monitor_window_timeout')),false);
+});
 test('interactive popup allows five minutes without changing silent or redirect settings',()=>{
  const config=browserAuthConfiguration('fixture-client','fixture-tenant','https://fixture.invalid');
  assert.deepEqual(config,{

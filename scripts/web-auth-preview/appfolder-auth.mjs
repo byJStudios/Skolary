@@ -36,6 +36,16 @@ export async function acquireAdmission(pca,binding,{tenantId,objectId,scope}) {
     !Array.isArray(result.scopes)||!result.scopes.some(s=>s===scope||s==='Pilot.Access')) throw Error('admission_scope_mismatch');
   return {tenantId:binding.tenant,objectId:binding.objectId,accessToken:result.accessToken};
 }
+// Recognize silent-authorization failures that MSAL can report as browser
+// errors rather than InteractionRequiredAuthError. Never treat account or
+// scope mismatches as consent requests.
+export function requiresInteractiveAppFolder(error) {
+  return new Set(["interaction_required", "login_required", "consent_required",
+    "no_tokens_found", "no_account_error", "monitor_window_timeout",
+    "monitor_popup_timeout", "silent_sso_error", "silent_logout_unsupported",
+    "iframe_closed_prematurely"]).has(error?.errorCode);
+}
+
 export async function acquireAppFolder(pca, binding, {tenantId,objectId,interactive}) {
   if (!binding || !same(binding.tenant,tenantId) || !same(binding.objectId,objectId) ||
       typeof interactive !== "boolean") {
