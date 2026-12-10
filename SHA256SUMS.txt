@@ -1,0 +1,1 @@
+b7cb7e028e996568a3d544fc8159897ef06f34ccea6d7b78db6be2bc72a3b390  archive-schulmanager-v0.8.1-rc5-b34-ARM64.apk
