@@ -1,3 +1,5 @@
+<p align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/media/tab-releases-dark.svg"><img src="docs/media/tab-releases-light.svg" alt="Skolary – Versionen & Entwicklungsarchiv" width="900"></picture></p>
+
 # Skolary – Versionsübersicht
 
 [Zurück zur Produktseite](README.md)

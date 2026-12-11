@@ -54,15 +54,13 @@ def prepare(latest, releases, old_readme,old_index,old_changelog):
     urls.append(('web','https://skolary-jstudios.pages.dev/private-preview/','Skolary im Browser öffnen'))
     buttons=' '.join(f'<a href="{u}">{pic("button-"+key,title,236)}</a>' for key,u,title in urls)
     body=f'<p align="center">{pic("version",label,560)}</p>\n<p align="center">{buttons}</p>\n'
-    hist_count=len(archive)-sum(t.startswith('archive-classic-') for t in archive)
-    count=f'{len(regular)} reguläre Releases und Public Betas · {hist_count} historische Android-Stände · Skolary Classic (MIT)'
     intro=f'## Aktuelle stabile Version\n\n{link(latest)} · {datestr}\n\n'
     intro+=' · '.join(f'[{title}]({u})' for _,u,title in urls)+f' · [SHA256SUMS.txt]({checksum["browser_download_url"]})\n\n'
     def table(title,rows):
         return f'## {title}\n\n'+('| Version | Build | Veröffentlicht (UTC) |\n|---|---:|---|\n'+''.join(f'| {link(r)} | {TAG.fullmatch(r["tag_name"]).group(1)} | {date(r)} |\n' for r in rows) if rows else 'Noch keine weiteren Versionen.\n')+'\n'
     intro+=table('Frühere stabile Versionen',[r for r in regular if not r['prerelease'] and r['tag_name']!=tag])+table('Public Betas und Vorabversionen',[r for r in regular if r['prerelease']])
     changes='Die Release Notes dokumentieren die Änderungen je Version.\n\n'+''.join(f'- {link(r)} – {date(r)}\n' for r in regular)
-    files={'README.md':block(block(old_readme,'release-presentation',body),'release-count',count),'RELEASES.md':block(old_index,'release-index',intro),'CHANGELOG.md':block(old_changelog,'changelog',changes)}
+    files={'README.md':block(old_readme,'release-presentation',body),'RELEASES.md':block(old_index,'release-index',intro),'CHANGELOG.md':block(old_changelog,'changelog',changes)}
     for theme,bg,stroke,fg,sub,green in [('dark','#111b2b','#304763','#f0f3f6','#b4c3d7','#75d3ae'),('light','#eef3fc','#a7bddc','#172336','#41546c','#18734e')]:
         files[f'docs/media/version-{theme}.svg']=f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 560 104" role="img" aria-label="{label}"><rect x="1" y="1" width="558" height="102" rx="12" fill="{bg}" stroke="{stroke}" stroke-width="2"/><path d="M280 18v68" stroke="{stroke}"/><g font-family="Arial,sans-serif"><text x="24" y="40" font-size="29" font-weight="700" fill="{fg}">v{version}</text><text x="24" y="76" font-size="23" fill="{sub}">Build {build}</text><circle cx="313" cy="32" r="6" fill="{green}"/><text x="328" y="40" font-size="26" font-weight="700" fill="{fg}">Stable</text><text x="308" y="76" font-size="23" fill="{sub}">{datestr}</text></g></svg>'
     files['docs/public-release.json']=json.dumps({'version':version,'build':build,'tag':tag,'published_at':latest['published_at'],'channel':'stable','downloads':{key:u for key,u,_ in urls},'checksums':checksum['browser_download_url']},indent=2,ensure_ascii=False)+'\n'

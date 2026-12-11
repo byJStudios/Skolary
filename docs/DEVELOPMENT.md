@@ -1,3 +1,5 @@
+<p align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="media/tab-development-dark.svg"><img src="media/tab-development-light.svg" alt="Skolary – Entwicklung" width="900"></picture></p>
+
 # Entwicklung
 
 ## Lokaler Build

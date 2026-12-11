@@ -1,3 +1,5 @@
+<p align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/media/tab-changelog-dark.svg"><img src="docs/media/tab-changelog-light.svg" alt="Skolary – Änderungen" width="900"></picture></p>
+
 # Änderungen
 
 [Zurück zur Produktseite](README.md)

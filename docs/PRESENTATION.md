@@ -1,11 +1,11 @@
 # Öffentliche Produktpräsentation
 
-Designreferenz: freigegebene JStudios-GitHub-Designvorschau v3.1 vom 11.12.2026.
+Designreferenz: freigegebene JStudios-GitHub-Designvorschau v3.2 vom 11.12.2026.
 
 - Banner mit originalen Glyphen und Light-/Dark-Variante; reduzierte Animationen respektieren.
 - Sapphire-Farbpalette, farbige Plattformsymbole, native Überschriften.
-- Gerätebilder verlinken auf das vollständige hochauflösende Mockup einschließlich Rahmen.
-- Detailbilder dürfen als lesbare Ausschnitte erscheinen und verlinken auf die vollständige Aufnahme.
+- Gerätebilder verlinken direkt auf die vollständige hochauflösende Bilddatei einschließlich Rahmen (Raw-URL), nicht auf die GitHub-Dateiansicht.
+- Detailbilder erscheinen in nativen GitHub-Tabellenkarten und verlinken direkt auf die vollständige Aufnahme. Keine Release-Anzahlen in der Produktpräsentation.
 - Kurze Produkttexte; Installationsdetails und bekannte Einschränkungen stehen in der Hilfe.
 - Keine Veränderungen an Lizenztexten, Release-Tags, Assets oder OTA-Manifeste durch die Präsentationspflege.
 

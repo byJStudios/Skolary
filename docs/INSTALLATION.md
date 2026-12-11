@@ -1,3 +1,5 @@
+<p align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="media/tab-installation-dark.svg"><img src="media/tab-installation-light.svg" alt="Skolary – Installation & Anmeldung" width="900"></picture></p>
+
 # Installation & Anmeldung
 
 [Zurück zur Produktseite](../README.md)
