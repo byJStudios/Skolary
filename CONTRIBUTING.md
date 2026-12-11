@@ -1,10 +1,7 @@
-# Contributing - proposed public workflow
+# Mitwirken
 
-Use focused branches and pull requests with a clear rationale, actual
-test results and regression coverage. Keep changes compatible with
-existing user data, accessible UI and explicit security boundaries.
-Do not include real school data, authentication credentials or keys.
-Contribute only material you are entitled to distribute under the
-applicable project and third-party licenses. No mandatory copyright
-assignment or upstream contribution requirement is proposed.
-The maintainer decides what is merged into official releases.
+Vorschläge und Fehlerberichte sind willkommen. Verwende einen eigenen Branch und einen fokussierten Pull Request mit nachvollziehbarer Begründung, tatsächlichen Testergebnissen und Regressionstests. Erhalte die Kompatibilität mit bestehenden Nutzerdaten, die zugängliche Oberfläche und die vorhandenen Schutzmechanismen.
+
+Verwende synthetische Daten für Tests. Reiche nur Beiträge ein, die du unter den jeweiligen Projekt- und Drittanbieterlizenzen verbreiten darfst. Es gibt keine verpflichtende Übertragung des Urheberrechts oder Pflicht zur Rückgabe von Änderungen an das ursprüngliche Projekt.
+
+JStudios entscheidet über die Übernahme in offizielle Releases.

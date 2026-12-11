@@ -1,0 +1,15 @@
+# Änderungen
+
+[Zurück zur Produktseite](README.md)
+
+<!-- changelog:start -->
+Die Release Notes dokumentieren die Änderungen je Version.
+
+- [Skolary v1.0.3 b83](https://github.com/byJStudios/Skolary/releases/tag/pilot-b83) – 09.12.2026
+- [Skolary v1.0.2 b82](https://github.com/byJStudios/Skolary/releases/tag/pilot-b82) – 09.12.2026
+- [Skolary v1.0.1 b81](https://github.com/byJStudios/Skolary/releases/tag/pilot-b81) – 08.12.2026
+- [Skolary v1.0.0 b80 - Android & Windows](https://github.com/byJStudios/Skolary/releases/tag/pilot-b80) – 07.12.2026
+- [Skolary v0.9.0 Public Beta b76](https://github.com/byJStudios/Skolary/releases/tag/pilot-b76) – 06.12.2026
+- [Skolary v0.9.0 Public Beta (b64)](https://github.com/byJStudios/Skolary/releases/tag/pilot-b64) – 04.12.2026
+- [Skolary v0.9.0 Public Beta (b63)](https://github.com/byJStudios/Skolary/releases/tag/pilot-b63) – 04.12.2026
+<!-- changelog:end -->

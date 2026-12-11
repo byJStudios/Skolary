@@ -1,0 +1,21 @@
+# Installation & Anmeldung
+
+[Zurück zur Produktseite](../README.md)
+
+## Android
+
+Lade die Android-APK aus der [aktuellen stabilen Version](https://github.com/byJStudios/Skolary/releases/latest) herunter und öffne sie. Erlaube bei Bedarf die Installation aus der verwendeten Quelle. Der Installer ist für ARM64-Geräte vorgesehen.
+
+## Windows
+
+Lade den x64-Installer herunter und führe das Setup aus. Windows kann beim Start einen Hinweis auf einen nicht verifizierten Herausgeber anzeigen. Die Prüfsummen findest du in den Release-Assets.
+
+## Browser
+
+[Skolary öffnen](https://skolary-jstudios.pages.dev/private-preview/). Die Web-App lässt sich über das Browsermenü installieren. Bei der installierten Android-Web-App kann die Synchronisation noch aussetzen.
+
+## Anmeldung
+
+Melde dich mit deinem freigeschalteten Microsoft-Schulkonto an. Wenn dein Konto noch nicht freigeschaltet ist, melde dich bei JStudios.
+
+[Signaturenportal](https://skolary-signatures.pages.dev/) · [Feedback und Fehlerberichte](https://github.com/byJStudios/Skolary/issues/new/choose)

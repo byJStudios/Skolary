@@ -1,0 +1,13 @@
+{
+  "version": "1.0.3",
+  "build": 83,
+  "tag": "pilot-b83",
+  "published_at": "2026-12-09T09:05:46Z",
+  "channel": "stable",
+  "downloads": {
+    "android": "https://github.com/byJStudios/Skolary/releases/download/pilot-b83/Skolary-v1.0.3-b83-Android-arm64.apk",
+    "windows": "https://github.com/byJStudios/Skolary/releases/download/pilot-b83/Skolary-v1.0.3-b83-Windows-x64-Setup.exe",
+    "web": "https://skolary-jstudios.pages.dev/private-preview/"
+  },
+  "checksums": "https://github.com/byJStudios/Skolary/releases/download/pilot-b83/SHA256SUMS.txt"
+}

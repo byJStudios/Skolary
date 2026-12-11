@@ -1,0 +1,31 @@
+name: Fehler melden
+description: Ein Problem in Skolary melden.
+title: "[Fehler] "
+body:
+  - type: input
+    id: version
+    attributes:
+      label: Version und Buildnummer
+    validations:
+      required: true
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Plattform
+      options:
+        - Android
+        - Windows
+        - Browser / PWA
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: Was ist passiert?
+      description: Beschreibe das Problem und die Schritte zur Reproduktion. Verwende keine persönlichen Schuldaten.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Was sollte passieren?
