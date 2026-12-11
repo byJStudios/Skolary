@@ -1,0 +1,2 @@
+1b44f8ce202d78584e1784661a2be81c982f736eacf80b3c8778a7fb7184f793  archive-skolary-v0.9.0-b71-8cf461b7-ARM64.apk
+6c8e6945586af4220257b7e7d7fa81b5119bbc1c0d0a2c104f6471f5f281d92b  archive-skolary-v0.9.0-b71-8cf461b7-Corresponding-Source.zip
