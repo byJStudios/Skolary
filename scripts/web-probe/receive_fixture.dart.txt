@@ -1,0 +1,505 @@
+import 'dart:convert';
+import 'dart:js_interop';
+
+import 'package:schul_manager_2/core/platform/browser_identity_session.dart';
+import 'package:schul_manager_2/core/platform/browser_identity_transport_web.dart';
+import 'package:flutter/widgets.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:schul_manager_2/core/microsoft_user.dart';
+import 'package:schul_manager_2/core/microsoft_auth.dart';
+import 'package:schul_manager_2/data/sync/private_web_receive_coordinator.dart';
+import 'package:schul_manager_2/core/app_version.dart';
+import 'package:schul_manager_2/data/school_repository.dart';
+import 'package:schul_manager_2/data/storage/school_database_location.dart';
+import 'package:schul_manager_2/data/storage/sqlite_sync_storage.dart';
+import 'package:schul_manager_2/data/sync/private_web_receive_service.dart';
+import 'package:schul_manager_2/domain/sync/snapshot_protocol.dart';
+import 'package:sqflite_common_ffi_web/sqflite_ffi_web.dart';
+import 'package:web/web.dart' as web;
+
+const user = MicrosoftUser(
+  tenantId: '00000000-0000-0000-0000-000000000001',
+  id: '00000000-0000-0000-0000-000000000002',
+  email: 'fixture@example.invalid',
+  displayName: 'Fixture',
+);
+Future<JStudiosV080Snapshot> snap(JStudiosSchoolRepository r) async =>
+    JStudiosV080Snapshot(tables: await r.exportSyncTables());
+void require(bool ok, String stage) {
+  if (!ok) throw StateError(stage);
+}
+
+@JS('skolaryFixtureAuthMode')
+external set _fixtureAuthMode(JSString value);
+
+Future<void> verifyAuthBridge() async {
+  final transport =
+      createBrowserIdentityTransport() as BrowserAppFolderTransport;
+  Future<BrowserIdentityGrant> acquire() => transport.acquireAppFolder(
+    tenantId: user.tenantId,
+    objectId: user.id,
+    interactive: false,
+  );
+  _fixtureAuthMode = 'valid'.toJS;
+  require((await acquire()).accessToken == 'fixture', 'valid bridge grant');
+  _fixtureAuthMode = 'requires_auth'.toJS;
+  var required = false;
+  try {
+    await acquire();
+  } on BrowserAppFolderAuthorizationRequired {
+    required = true;
+  }
+  require(required, 'authorization-required bridge');
+  for (final entry in {'network': 'A07', 'unknown': 'A05'}.entries) {
+    _fixtureAuthMode = entry.key.toJS;
+    String? code;
+    try {
+      await acquire();
+    } on BrowserAppFolderFailure catch (error) {
+      code = error.diagnosticCode;
+    }
+    require(code == entry.value, 'fixed bridge failure');
+  }
+  _fixtureAuthMode = 'valid'.toJS;
+  require((await acquire()).objectId == user.id, 'bridge retry');
+}
+
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  runApp(
+    const Directionality(
+      textDirection: TextDirection.ltr,
+      child: Center(child: Text('Isolated synthetic sync regression')),
+    ),
+  );
+  final root = web.document.documentElement!;
+  final phase = Uri.base.queryParameters['phase'] ?? 'seed';
+  root.setAttribute('data-probe-status', 'running');
+  var stage = 'configure';
+  JStudiosSchoolRepository? repo;
+  SqliteSyncStorage? store;
+  MicrosoftAuthService? auth;
+  PrivateWebReceiveCoordinator? coordinator;
+  JStudiosSchoolRepository? lease;
+  try {
+    require(
+      Uri.base.origin == 'https://skolary-jstudios.pages.dev' &&
+          Uri.base.path == '/private-preview/',
+      'isolated canonical origin',
+    );
+    require(web.window.isSecureContext, 'secure context');
+    stage = 'auth-bridge';
+    await verifyAuthBridge();
+    stage = 'configure';
+    configurePrivateBrowserDatabase(
+      factory: databaseFactoryFfiWeb,
+      allowedFileName: JStudiosSchoolRepository.scopedFileName(
+        user.tenantId,
+        user.id,
+      ),
+    );
+    stage = 'workspace-open';
+    repo = await JStudiosSchoolRepository.open(
+      tenantId: user.tenantId,
+      userId: user.id,
+    );
+    // Same open/close preflight and pooled repository lifecycle as the real PWA.
+    await repo.subjects();
+    await repo.close();
+    repo = await JStudiosSchoolRepository.open(
+      tenantId: user.tenantId,
+      userId: user.id,
+    );
+    lease = await repo.share();
+    final subject = phase == 'seed'
+        ? await repo.addSubject('Synthetic maths')
+        : (await repo.subjects()).single.id;
+    if (phase == 'seed') {
+      await repo.addGrade(
+        subjectId: subject,
+        gradeTenths: 17,
+        weight: 2,
+        kind: 'written',
+        semester: '12.1',
+      );
+      final calendar = JStudiosV070Store(repo);
+      await calendar.ensureDefaultTemplate(defaultName: 'Synthetic week');
+      final day = DateTime(2026, 12, 14);
+      final slots = await calendar.slotsOn(day);
+      await calendar.saveDay(day, [
+        for (final slot in slots)
+          slot.copyWith(subjectId: subject, room: 'A101'),
+      ], onlyThisDate: false);
+    }
+    stage = 'journal-open';
+    store = await SqliteSyncStorage.openPrivate(repo.accountScope);
+    final local = await snap(repo);
+    String makeDoc(JStudiosV080Snapshot s) => JStudiosV080CloudDocument(
+      tenantId: user.tenantId,
+      userId: user.id,
+      snapshot: s,
+      writer: 'synthetic',
+      writtenAt: DateTime.utc(2026, 12, 14),
+    ).toJson();
+    String? cloud;
+    int version = 1, posts = 0, puts = 0;
+    if (phase == 'verify') {
+      final baseline = await store.readBase(store.scope);
+      require(baseline != null, 'base not persisted');
+      cloud = (jsonDecode(baseline!) as Map)['document'] as String;
+      require((await lease.grades()).length == 1, 'grades not persisted');
+      final tables = {
+        for (final entry in local.tables.entries)
+          entry.key: entry.value
+              .map((row) => Map<String, Object?>.from(row))
+              .toList(),
+      };
+      tables['subjects']!.single['name'] = 'Native changed';
+      cloud = makeDoc(JStudiosV080Snapshot(tables: tables));
+      version = 2;
+    }
+    final client = MockClient((req) async {
+      final tag = '"v$version"';
+      if (req.url.host == 'graph.microsoft.com') {
+        require(req.headers['authorization'] == 'Bearer fixture', 'auth');
+        if (req.url.path == '/v1.0/me') {
+          return http.Response(
+            jsonEncode({
+              'id': user.id,
+              'userPrincipalName': user.email,
+              'displayName': user.displayName,
+            }),
+            200,
+          );
+        }
+        if (req.url.path.endsWith('/approot'))
+          return http.Response('{"id":"root"}', 200);
+        if (req.url.path.contains('skolary-migration'))
+          return http.Response('', 404);
+        if (req.method == 'POST') {
+          require(
+            req.url.path.endsWith('/createUploadSession'),
+            'upload session route',
+          );
+          final behavior = (jsonDecode(
+            req.body,
+          ) as Map)['item']['@microsoft.graph.conflictBehavior'];
+          require(
+            behavior == (cloud == null ? 'fail' : 'replace'),
+            'upload conflict behavior',
+          );
+          require(
+            req.headers['if-match'] == (cloud == null ? null : tag),
+            'upload ETag',
+          );
+          posts++;
+          return http.Response(
+            '{"uploadUrl":"https://fixture.files.1drv.com/upload"}',
+            200,
+          );
+        }
+        if (cloud == null) return http.Response('', 404);
+        if (req.headers['if-none-match'] == tag) return http.Response('', 304);
+        return http.Response(
+          jsonEncode({
+            'id': 'item',
+            'eTag': tag,
+            'size': utf8.encode(cloud!).length,
+            '@microsoft.graph.downloadUrl':
+                'https://fixture.files.1drv.com/signed',
+          }),
+          200,
+        );
+      }
+      require(
+        req.url.host == 'fixture.files.1drv.com' &&
+            !req.headers.containsKey('authorization'),
+        'unexpected endpoint',
+      );
+      if (req.method == 'PUT') {
+        puts++;
+        cloud = req.body;
+        version++;
+        return http.Response('{}', 200);
+      }
+      return http.Response(cloud!, 200);
+    });
+    // A fresh run performs exact production service logic with synthetic Graph responses.
+    stage = 'stable-writer-gate';
+    final canWrite = JStudiosAppVersion.permitsStableWebWriter(
+      user.tenantId,
+      user.id,
+    );
+    require(canWrite, 'compiled stable writer gate');
+    require(
+      !JStudiosAppVersion.permitsSyntheticWebWriter(user.tenantId, user.id),
+      'fixture must use stable gate',
+    );
+    // Call the real stable origin gate, session verification, repository and
+    // journal lifecycle, and scheduler. Only external transport is synthetic.
+    await store.close();
+    store = null;
+    stage = 'restore-session';
+    auth = MicrosoftAuthService(client: client);
+    final restored = await auth.restoreSession();
+    require(
+      restored != null && auth.browserIdentityMatches(user),
+      'verified identity',
+    );
+    stage = 'automatic-sync';
+    var calls = 0;
+    var prompts = 0;
+    coordinator = PrivateWebReceiveCoordinator(
+      startEnabled: true,
+      canImport: () => true,
+      pollInterval: const Duration(minutes: 1),
+      run:
+          ({required interactive, required sessionActive, required mayImport}) {
+            calls++;
+            if (interactive) prompts++;
+            return auth!.receivePrivateWebSync(
+              restored!,
+              interactive: interactive,
+              workspaceActive: sessionActive,
+              mayImport: mayImport,
+            );
+          },
+    );
+    for (
+      var i = 0;
+      i < 200 && (coordinator.result == null || coordinator.busy);
+      i++
+    ) {
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+    }
+    require(
+      calls == 1 && prompts == 0 && !coordinator.busy,
+      'silent startup completed',
+    );
+    final result = coordinator.result!;
+    store = await SqliteSyncStorage.openPrivate(repo.accountScope);
+    require(
+      result.status ==
+          (phase == 'seed'
+              ? PrivateWebReceiveStatus.current
+              : PrivateWebReceiveStatus.received),
+      'sync ${result.status.name} ${result.diagnosticCode}',
+    );
+    require(
+      (await store.readPendingWrite(store.scope)) == null,
+      'pending journal',
+    );
+    require((await store.readBase(store.scope)) != null, 'confirmed base');
+    require(
+      posts == (phase == 'seed' ? 1 : 0) && puts == (phase == 'seed' ? 1 : 0),
+      'unexpected upload count',
+    );
+    require(
+      (await lease.subjects()).single.name ==
+          (phase == 'seed' ? 'Synthetic maths' : 'Native changed'),
+      'repository lease readback',
+    );
+    if (phase == 'verify') {
+      stage = 'manual-sync';
+      await store.close();
+      store = null;
+      await lease.addGrade(
+        subjectId: subject,
+        gradeTenths: 23,
+        weight: 1,
+        kind: 'written',
+        semester: '12.1',
+      );
+      await coordinator.syncNow();
+      require(
+        coordinator.result?.status == PrivateWebReceiveStatus.current,
+        'manual upload status: ' +
+            (coordinator.result?.diagnosticCode ?? 'none'),
+      );
+      require(
+        calls == 2 && prompts == 0 && posts == 1 && puts == 1,
+        'manual existing-file CAS upload',
+      );
+      require((await lease.grades()).length == 2, 'manual local retention');
+      final uploaded = jsonDecode(cloud!) as Map;
+      require(
+        uploaded['fingerprint'] == (await snap(repo)).fingerprint,
+        'cloud fingerprint readback',
+      );
+      store = await SqliteSyncStorage.openPrivate(repo.accountScope);
+      require(
+        await store.readPendingWrite(store.scope) == null,
+        'manual pending journal cleared',
+      );
+    }
+    if (phase == 'verify') {
+      Future<void> nativeRename(String name) async {
+        final current = await snap(repo!);
+        final tables = {
+          for (final entry in current.tables.entries)
+            entry.key: entry.value
+                .map((row) => Map<String, Object?>.from(row))
+                .toList(),
+        };
+        tables['subjects']!.single['name'] = name;
+        cloud = makeDoc(JStudiosV080Snapshot(tables: tables));
+        version++;
+      }
+
+      stage = 'manual-receive';
+      await store.close();
+      store = null;
+      await nativeRename('Manual receive');
+      await coordinator.syncNow();
+      require(
+        coordinator.result?.status == PrivateWebReceiveStatus.received,
+        'manual receive status',
+      );
+      require(
+        calls == 3 && prompts == 0 && posts == 1 && puts == 1,
+        'manual receive is read-only',
+      );
+      require(
+        (await lease.subjects()).single.name == 'Manual receive',
+        'manual receive readback',
+      );
+      require(
+        (await lease.grades()).length == 2,
+        'manual receive preserves local grades',
+      );
+
+      stage = 'periodic-sync';
+      coordinator.dispose();
+      var safe = false;
+      coordinator = PrivateWebReceiveCoordinator(
+        startEnabled: true,
+        canImport: () => safe,
+        pollInterval: const Duration(milliseconds: 500),
+        run:
+            ({
+              required interactive,
+              required sessionActive,
+              required mayImport,
+            }) {
+              calls++;
+              if (interactive) prompts++;
+              return auth!.receivePrivateWebSync(
+                restored!,
+                interactive: interactive,
+                workspaceActive: sessionActive,
+                mayImport: mayImport,
+              );
+            },
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 600));
+      require(calls == 3, 'unsafe workspace blocks automatic sync');
+      await lease.addGrade(
+        subjectId: subject,
+        gradeTenths: 30,
+        weight: 1,
+        kind: 'written',
+        semester: '12.1',
+      );
+      Future<void> waitForPoll(int expected) async {
+        safe = true;
+        for (
+          var i = 0;
+          i < 200 && (calls < expected || coordinator!.busy);
+          i++
+        ) {
+          await Future<void>.delayed(const Duration(milliseconds: 50));
+        }
+        safe = false;
+        require(
+          calls == expected && !coordinator!.busy,
+          'single periodic check completed',
+        );
+      }
+
+      await waitForPoll(4);
+      require(
+        coordinator.result?.status == PrivateWebReceiveStatus.current &&
+            posts == 2 &&
+            puts == 2,
+        'periodic existing-file CAS upload',
+      );
+      require(
+        (jsonDecode(cloud!) as Map)['fingerprint'] ==
+            (await snap(repo)).fingerprint,
+        'periodic cloud fingerprint',
+      );
+      await nativeRename('Periodic receive');
+      await waitForPoll(5);
+      require(
+        coordinator.result?.status == PrivateWebReceiveStatus.received &&
+            posts == 2 &&
+            puts == 2 &&
+            prompts == 0,
+        'periodic receive without upload or popup',
+      );
+      require(
+        (await lease.subjects()).single.name == 'Periodic receive' &&
+            (await lease.grades()).length == 3,
+        'periodic receive preserves grades',
+      );
+
+      stage = 'authorization-recovery';
+      _fixtureAuthMode = 'requires_auth'.toJS;
+      await waitForPoll(6);
+      require(
+        coordinator.result?.status ==
+                PrivateWebReceiveStatus.authorizationRequired &&
+            prompts == 0,
+        'silent authorization failure does not prompt',
+      );
+      _fixtureAuthMode = 'valid'.toJS;
+      safe = true;
+      await coordinator.syncNow();
+      safe = false;
+      require(
+        coordinator.result?.status == PrivateWebReceiveStatus.current &&
+            prompts == 1 &&
+            calls == 7,
+        'manual authorization recovery',
+      );
+      require(
+        posts == 2 && puts == 2,
+        'authorization recovery does not rewrite current data',
+      );
+      coordinator.dispose();
+      coordinator = null;
+      store = await SqliteSyncStorage.openPrivate(repo.accountScope);
+      require(
+        await store.readPendingWrite(store.scope) == null,
+        'periodic journal cleared',
+      );
+    }
+    stage = 'journal-close-reopen';
+    await store.close();
+    store = null;
+    store = await SqliteSyncStorage.openPrivate(repo.accountScope);
+    require(await store.readBase(store.scope) != null, 'reopen baseline');
+    await store.close();
+    store = null;
+    await lease.close();
+    lease = null;
+    await repo.close();
+    repo = null;
+    coordinator?.dispose();
+    coordinator = null;
+    auth.dispose();
+    auth = null;
+    root.setAttribute('data-probe-status', 'passed');
+    root.setAttribute('data-probe-phase', phase);
+  } catch (error) {
+    root.setAttribute('data-probe-status', 'failed');
+    root.setAttribute('data-probe-detail', '$stage: $error');
+  } finally {
+    coordinator?.dispose();
+    auth?.dispose();
+    await store?.close();
+    await lease?.close();
+    await repo?.close();
+  }
+}

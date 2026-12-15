@@ -1,11 +1,20 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {bindAccount, acquireAppFolder,restoreIdentity,interactiveIdentity,createExitGuard,browserAuthConfiguration,acquireAdmission,requiresInteractiveAppFolder} from "./appfolder-auth.mjs";
+import {bindAccount, acquireAppFolder,restoreIdentity,interactiveIdentity,createExitGuard,browserAuthConfiguration,acquireAdmission,requiresInteractiveAppFolder,appFolderFailureCode} from "./appfolder-auth.mjs";
 
 test('known silent browser failures offer explicit authorization, not account or scope bypass',()=>{
- for(const errorCode of ['interaction_required','login_required','consent_required','no_tokens_found','monitor_window_timeout','iframe_closed_prematurely']) assert.equal(requiresInteractiveAppFolder({errorCode}),true);
+ for(const errorCode of ['interaction_required','login_required','consent_required','no_tokens_found','monitor_window_timeout','iframe_closed_prematurely','timed_out','refresh_token_expired','no_account_in_silent_request','block_iframe_reload']) assert.equal(requiresInteractiveAppFolder({errorCode}),true);
  for(const errorCode of ['account_mismatch','scope_mismatch','auth_busy','network_error','interaction_in_progress']) assert.equal(requiresInteractiveAppFolder({errorCode}),false);
  assert.equal(requiresInteractiveAppFolder(new Error('monitor_window_timeout')),false);
+});
+test('only fixed support codes survive OAuth errors; no account or credential data',()=>{
+ for(const [error,expected] of [
+  [{message:'account_mismatch'},'A02'],[{message:'scope_mismatch'},'A03'],
+  [{message:'session_ended'},'A01'],[{errorCode:'interaction_in_progress'},'A06'],
+  [{errorCode:'no_network_connectivity'},'A07'],[{errorCode:'timed_out'},'A04'],
+  [{message:'synthetic-secret',errorCode:'unrecognized'},'A05'],
+  [null,'A05']
+ ])assert.equal(appFolderFailureCode(error),expected);
 });
 test('interactive popup allows five minutes without changing silent or redirect settings',()=>{
  const config=browserAuthConfiguration('fixture-client','fixture-tenant','https://fixture.invalid');
@@ -35,6 +44,41 @@ test("silent request is scoped and bound to the previously authenticated account
  const pca={acquireTokenSilent:async r=>{calls++;assert.deepEqual(r.scopes,["Files.ReadWrite.AppFolder"]);assert.equal(r.account,account);return grant},acquireTokenPopup:()=>{throw Error("unexpected popup")}};
  assert.deepEqual(await acquireAppFolder(pca,binding(),request),{tenantId:"school",objectId:"student",accessToken:"synthetic"});
  assert.equal(calls,1);
+});
+test("stale cached scope can recover once through a fresh narrow same-account grant",async()=>{
+ const requests=[];
+ const pca={acquireTokenSilent:async r=>{
+  requests.push(r);
+  return requests.length===1?{...grant,scopes:["User.Read"]}:grant;
+ },acquireTokenPopup:()=>assert.fail("Unexpected popup")};
+ assert.equal((await acquireAppFolder(pca,binding(),request)).accessToken,"synthetic");
+ assert.deepEqual(requests,[{scopes:["Files.ReadWrite.AppFolder"],account},
+  {scopes:["Files.ReadWrite.AppFolder"],account,forceRefresh:true}]);
+});
+test("ambiguous token cache is retried once without changing identity or permissions",async()=>{
+ let calls=0;
+ const pca={acquireTokenSilent:async r=>{
+  calls++;
+  if(calls===1)throw Object.assign(Error("cache"),{errorCode:"multiple_matching_tokens"});
+  assert.equal(r.forceRefresh,true);
+  assert.deepEqual(r.scopes,["Files.ReadWrite.AppFolder"]);
+  assert.equal(r.account,account);
+  return grant;
+ }};
+ assert.equal((await acquireAppFolder(pca,binding(),request)).accessToken,"synthetic");
+ assert.equal(calls,2);
+});
+test("foreign account never triggers refresh and a broadened fresh grant stays rejected",async()=>{
+ let calls=0;
+ await assert.rejects(acquireAppFolder({acquireTokenSilent:async()=>{
+  calls++;return {...grant,account:{...account,localAccountId:"foreign"}};
+ }},binding(),request),/account_mismatch/);
+ assert.equal(calls,1);
+ calls=0;
+ await assert.rejects(acquireAppFolder({acquireTokenSilent:async()=>{
+  calls++;return {...grant,scopes:["Files.ReadWrite.AppFolder","Files.ReadWrite.All"]};
+ }},binding(),request),/scope_mismatch/);
+ assert.equal(calls,2);
 });
 test("silent failure never opens consent popup",async()=>{
  let popup=0;const pca={acquireTokenSilent:async()=>{throw Error("interaction_required")},acquireTokenPopup:async()=>{popup++;return grant}};

@@ -2,7 +2,7 @@
 param(
     [switch]$NoPub,
     [switch]$AllowDirty,
-    [ValidateRange(1,100000)][int]$MinimumTests = 1231,
+    [ValidateRange(1,100000)][int]$MinimumTests = 1233,
     [ValidateRange(0,100000)][int]$ExpectedSkipped = 3,
     [string]$OutputRoot = (Join-Path $env:USERPROFILE 'SkolaryPublicValidation')
 )
@@ -90,6 +90,7 @@ try {
         )
         Run-Native '00i_AuthBridgeSyntax' $node @('--check','scripts/web-auth-preview/auth.mjs')
         Run-Native '00j_NativeProbeClosure' $node @('scripts/Test-NativeProbeSourceClosure.mjs')
+        Run-Native '00l_WebReleaseApproval' (Get-Command powershell.exe).Source @('-NoProfile','-ExecutionPolicy','RemoteSigned','-File',(Join-Path $PSScriptRoot 'Test-WebReleaseApproval.ps1'))
         Run-Native '01_Diff' $gitExe @('diff','--check')
         Run-Native '02_Staged_Diff' $gitExe @('diff','--cached','--check')
         if (!$NoPub) { Run-Native '04_Pub_Get' $flutter @('pub','get') }
@@ -97,6 +98,7 @@ try {
             throw 'Dependency lock changed. Inspect the diff before proceeding.'
         }
         Run-Native '03_Format' $dart @('format','--output=none','--set-exit-if-changed','lib','test')
+        Run-Native '00k_StableWebWriterGate' (Get-Command powershell.exe).Source @('-NoProfile','-ExecutionPolicy','RemoteSigned','-File',(Join-Path $PSScriptRoot 'Test-StableWebWriterGate.ps1'))
         Run-Native '05_Analyze' $flutter @('analyze','--no-pub')
         if (!(Select-String -LiteralPath (Join-Path $logs '05_Analyze.txt') -Pattern 'No issues found!' -Quiet)) { throw 'Clean analyzer summary not confirmed.' }
         # Explicit synthetic test fixtures; never load config/ or real production credentials.

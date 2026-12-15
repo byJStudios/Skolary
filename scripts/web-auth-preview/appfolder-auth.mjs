@@ -43,7 +43,31 @@ export function requiresInteractiveAppFolder(error) {
   return new Set(["interaction_required", "login_required", "consent_required",
     "no_tokens_found", "no_account_error", "monitor_window_timeout",
     "monitor_popup_timeout", "silent_sso_error", "silent_logout_unsupported",
-    "iframe_closed_prematurely"]).has(error?.errorCode);
+    "iframe_closed_prematurely", "timed_out", "refresh_token_expired",
+    "no_account_in_silent_request", "block_iframe_reload"]).has(error?.errorCode);
+}
+
+// Only fixed support codes cross the bridge. Never expose OAuth messages,
+// account identifiers, tokens, or URLs. A permission mismatch remains denied.
+export function appFolderFailureCode(error) {
+  switch(error?.message) {
+    case "account_mismatch": return "A02";
+    case "scope_mismatch": return "A03";
+    case "session_ended": return "A01";
+  }
+  switch(error?.errorCode) {
+    case "interaction_in_progress":
+    case "interaction_in_progress_cancelled": return "A06";
+    case "no_network_connectivity":
+    case "network_error":
+    case "get_request_failed":
+    case "post_request_failed": return "A07";
+    case "user_cancelled":
+    case "user_canceled":
+    case "popup_window_error":
+    case "timed_out": return "A04";
+    default: return "A05";
+  }
 }
 
 export async function acquireAppFolder(pca, binding, {tenantId,objectId,interactive}) {
@@ -54,7 +78,21 @@ export async function acquireAppFolder(pca, binding, {tenantId,objectId,interact
   const request = {scopes:[appFolderScope],account:binding.account};
   // Interactive calls must be initiated by an explicit user action.
   // Never trigger a popup from a background sync failure.
-  const result = await (interactive ? pca.acquireTokenPopup(request) : pca.acquireTokenSilent(request));
+  if (interactive) return verifyAppFolderGrant(await pca.acquireTokenPopup(request), binding);
+  try {
+    return verifyAppFolderGrant(await pca.acquireTokenSilent(request), binding);
+  } catch (error) {
+    // A cached result can be unusable even though the same account has a
+    // valid refresh grant. Try the exact same narrow scope once without
+    // reusing the cached access token. Never retry a foreign account.
+    if (error?.message !== "scope_mismatch" &&
+        !new Set(["multiple_matching_tokens", "token_refresh_required",
+          "unable_to_load_token"]).has(error?.errorCode)) throw error;
+    return verifyAppFolderGrant(await pca.acquireTokenSilent({...request,forceRefresh:true}), binding);
+  }
+}
+
+function verifyAppFolderGrant(result,binding) {
   const account = result?.account;
   if (!account || !same(account.tenantId,binding.tenant) ||
       !same(account.localAccountId,binding.objectId) ||

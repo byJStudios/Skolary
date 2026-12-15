@@ -6,7 +6,7 @@
 
 ## Aktuelle PWA
 
-[Skolary v1.0.4 Stable b84](https://skolary-jstudios.pages.dev/private-preview/) · 14.12.2026 · Web-Synchronisationskorrektur. Kein neues Android- oder Windows-Paket. [Versionsabfrage](https://skolary-jstudios.pages.dev/private-preview/version.json). Korrespondierender PWA-Quellstand in Freigabeprüfung.
+[Skolary v1.0.4 Stable b84](https://skolary-jstudios.pages.dev/private-preview/) · 14.12.2026 · Web-Synchronisationskorrektur. Kein neues Android- oder Windows-Paket. [Versionsabfrage](https://skolary-jstudios.pages.dev/private-preview/version.json) · [PWA-Quellstand](https://github.com/byJStudios/Skolary/tree/release/b84-source).
 
 <!-- release-index:start -->
 ## Aktuelle stabile native Version

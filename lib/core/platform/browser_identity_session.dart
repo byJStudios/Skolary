@@ -36,6 +36,18 @@ class BrowserAppFolderAuthorizationRequired extends MicrosoftSessionException {
     : super('OneDrive needs interactive authorization.');
 }
 
+/// Fixed support codes from the browser bridge; unknown values are sanitized.
+class BrowserAppFolderFailure extends MicrosoftSessionException {
+  BrowserAppFolderFailure(String code)
+    : diagnosticCode =
+          const {'A01', 'A02', 'A03', 'A04', 'A05', 'A06', 'A07'}.contains(code)
+          ? code
+          : 'A05',
+      super('OneDrive authorization could not be completed.');
+
+  final String diagnosticCode;
+}
+
 abstract interface class BrowserExitGuardTransport {
   Future<void> preventRestore();
 }

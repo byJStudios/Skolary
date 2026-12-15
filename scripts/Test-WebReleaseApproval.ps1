@@ -70,5 +70,37 @@ try{
  }
  $record.legalSha256='93326ac31049e2767ea12dc986b11650bc8359c7c4bb889959a2a3bd2b4ec080';Save
  Reject {Read-SkolaryWebReleaseApproval -Path $path -Commit $c -Release $v -LegalPin $record.legalSha256}
- "WEB_RELEASE_REVIEW_FIXTURES_OK | checks=$checks | no upload"
+ # b84 is PWA-only; earlier waiver records cannot authorize its release.
+ $v='1.0.4+84';$record.release=$v;$record.legalSha256=$h;Save
+ Reject {Read-SkolaryWebReleaseApproval -Path $path -Commit $c -Release $v -LegalPin $h}
+ $record=[ordered]@{schema=2;purpose='skolary-stable-web';sourceCommit=$c;release=$v;legalSha256=$h;sourceReviewed=$true;legalReviewed=$true;authenticatedPortalAccepted=$true;authenticatedWriterAccepted=$true;sdkPhysicalAccepted=$true;localizationReviewed=$true;creditsReviewed=$true}
+ Save
+ $result=Read-SkolaryWebReleaseApproval -Path $path -Commit $c -Release $v -LegalPin $h
+ if(!$result.stable -or $result.receiveOnlyTransition){throw 'Reviewed b84 release not recognized'}
+ $checks++
+ foreach($field in @('sourceReviewed','legalReviewed','authenticatedPortalAccepted','authenticatedWriterAccepted','sdkPhysicalAccepted','localizationReviewed','creditsReviewed')){
+  $record[$field]=$false;Save
+  Reject {Read-SkolaryWebReleaseApproval -Path $path -Commit $c -Release $v -LegalPin $h}
+  $record[$field]=$true
+ }
+ # The new explicit b84-only decision records deferred acceptance rather than
+ # claiming provider/physical tests. Older waiver and cross-release use fail.
+ $record=[ordered]@{schema=4;purpose='skolary-b84-owner-deferred-acceptance';sourceCommit=$c;release=$v;legalSha256=$h;sourceReviewed=$true;legalReviewed=$true;ownerAuthorized=$true;authenticatedAcceptanceDeferred=$true;physicalAcceptanceDeferred=$true;syntheticBidirectionalVerified=$true}
+ Save
+ $result=Read-SkolaryWebReleaseApproval -Path $path -Commit $c -Release $v -LegalPin $h
+ if(!$result.stable -or $result.receiveOnlyTransition){throw 'Explicit b84 deferral not recognized'}
+ $checks++
+ foreach($field in @('sourceReviewed','legalReviewed','ownerAuthorized','authenticatedAcceptanceDeferred','physicalAcceptanceDeferred','syntheticBidirectionalVerified')){
+  $record[$field]=$false;Save
+  Reject {Read-SkolaryWebReleaseApproval -Path $path -Commit $c -Release $v -LegalPin $h}
+  $record[$field]=$true
+ }
+ $record.release='1.0.3+83';Save
+ Reject {Read-SkolaryWebReleaseApproval -Path $path -Commit $c -Release '1.0.3+83' -LegalPin $h}
+ $record.release=$v;$record['authenticatedWriterAccepted']=$true;Save
+ Reject {Read-SkolaryWebReleaseApproval -Path $path -Commit $c -Release $v -LegalPin $h}
+ $record.Remove('authenticatedWriterAccepted')
+ $record.legalSha256='93326ac31049e2767ea12dc986b11650bc8359c7c4bb889959a2a3bd2b4ec080';Save
+ Reject {Read-SkolaryWebReleaseApproval -Path $path -Commit $c -Release $v -LegalPin $record.legalSha256}
+  "WEB_RELEASE_REVIEW_FIXTURES_OK | checks=$checks | no upload"
 }finally{Remove-Item -LiteralPath $dir -Recurse -Force}

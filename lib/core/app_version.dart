@@ -1,7 +1,7 @@
 /// Central release metadata. Verified against pubspec by the release test.
 abstract final class JStudiosAppVersion {
-  static const name = '1.0.3';
-  static const build = '83';
+  static const name = '1.0.4';
+  static const build = '84';
   static const candidate = 'Stable';
   static const compactCandidate = 'Stable';
   static const developerBadge = bool.fromEnvironment('SKOLARY_DEVELOPER_BADGE');
@@ -63,7 +63,7 @@ abstract final class JStudiosAppVersion {
   static bool permitsStableWebWriter(String tenantId, String userId) =>
       stableWebRelease &&
       privateWebSilentReceive &&
-      !bool.fromEnvironment('SKOLARY_WEB_WRITER_COMPILE_PREVIEW') &&
+      !const bool.fromEnvironment('SKOLARY_WEB_WRITER_COMPILE_PREVIEW') &&
       _directoryId.hasMatch(tenantId) &&
       _directoryId.hasMatch(userId) &&
       tenantId != '00000000-0000-0000-0000-000000000000' &&

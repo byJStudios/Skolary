@@ -226,6 +226,10 @@ try{
  Run-Native '04_SQLite_Worker' $dart @('run','sqflite_common_ffi_web:setup')
  Run-Native '05_Web_Build' $flutter (@('build','web','--release','--no-pub','--no-web-resources-cdn',('--base-href='+$route),'--dart-define=SKOLARY_BROWSER_AUTH_PROBE=true','--dart-define=SKOLARY_PRIVATE_WEB_PREVIEW=true','--dart-define=SKOLARY_WEB_SYNC_INSPECTION=true','--dart-define=SKOLARY_WEB_CLOUD_BACKUP=true','--dart-define=SKOLARY_WEB_MANUAL_SYNC_REVIEW=true','--dart-define=SKOLARY_WEB_AUTO_RECEIVE=true','--dart-define=SKOLARY_WEB_SILENT_RECEIVE=true',("--dart-define=JSTUDIOS_PUBLIC_KEY="+$key),("--dart-define=JSTUDIOS_ADMIN_OBJECT_ID="+$admin)) + $revisionArgs)
 }finally{Pop-Location}
+# A runtime environment-constructor exception in a production build is a release blocker.
+$compiledJs=Join-Path $fixture 'build/web/main.dart.js'
+if(!(Test-Path -LiteralPath $compiledJs -PathType Leaf)){throw 'Missing compiled web application'}
+if([IO.File]::ReadAllText($compiledJs) -match '(?:bool|int|String)\.fromEnvironment can only be used as a const constructor'){throw 'Compiled web contains runtime environment-constructor failure'}
 $web=Join-Path $out 'web'
 New-Item -ItemType Directory -Path $web | Out-Null
 $dist=Join-Path $web ($route.Trim('/'))

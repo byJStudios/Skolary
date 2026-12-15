@@ -80,6 +80,60 @@ void main() {
     },
   );
 
+  testWidgets(
+    'manual refresh joins the running sync until its real completion',
+    (tester) async {
+      final gate = Completer<void>();
+      var calls = 0;
+      var completed = false;
+      final modes = <bool>[];
+      final center = PrivateWebReceiveCoordinator(
+        startEnabled: true,
+        canImport: () => true,
+        run:
+            ({
+              required interactive,
+              required sessionActive,
+              required mayImport,
+            }) async {
+              calls++;
+              modes.add(interactive);
+              await gate.future;
+              return const PrivateWebReceiveResult(
+                PrivateWebReceiveStatus.received,
+                imported: true,
+              );
+            },
+      );
+      try {
+        await tester.pump();
+        expect(
+          calls,
+          1,
+          reason: 'startup should have exactly one admitted operation',
+        );
+        expect(
+          center.busy,
+          isTrue,
+          reason: 'startup must be awaiting the fixture gate',
+        );
+        expect(modes, [false]);
+        final manual = center.syncNow().then((_) => completed = true);
+        await tester.pump();
+        expect(completed, isFalse);
+        expect(center.manualBusy, isTrue);
+        expect(calls, 1);
+        gate.complete();
+        await manual;
+        expect(center.revision, 1);
+        expect(center.manualBusy, isFalse);
+        expect(calls, 1);
+      } finally {
+        center.dispose();
+      }
+    },
+  );
+
   test('web sync permits only overview and settings, not school editors', () {
     for (var index = 0; index < 8; index++) {
       expect(privateWebSyncSafeModule(index), index == 0 || index == 5);

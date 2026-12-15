@@ -1,8 +1,9 @@
-[CmdletBinding()]
+﻿[CmdletBinding()]
 param(
     [string]$OutputRoot = (Join-Path $env:USERPROFILE 'Downloads\JStudios'),
     [string]$Chrome = 'C:\Program Files\Google\Chrome\Application\chrome.exe',
-    [switch]$AllowDirty
+    [switch]$AllowDirty,
+    [switch]$ReceiveSync
 )
 $ErrorActionPreference = 'Stop'
 & (Join-Path $PSScriptRoot 'Assert-SkolarySdk.ps1')
@@ -13,7 +14,8 @@ if ($LASTEXITCODE -ne 0) { throw 'Git repository required.' }
 $dirty = @(git -C $repo status --porcelain).Count -gt 0
 if ($dirty -and !$AllowDirty) { throw 'Commit the source before running this probe.' }
 if (!(Test-Path -LiteralPath $Chrome -PathType Leaf)) { throw 'Chrome executable not found.' }
-$run = 'WebStorageProbe_{0}_{1}' -f (Get-Date -Format 'yyyyMMdd_HHmmss'),([guid]::NewGuid().ToString('N').Substring(0,8))
+$probeName = if($ReceiveSync){'WebReceiveProbe'}else{'WebStorageProbe'}
+$run = ($probeName+'_{0}_{1}') -f (Get-Date -Format 'yyyyMMdd_HHmmss'),([guid]::NewGuid().ToString('N').Substring(0,8))
 $out = Join-Path $OutputRoot $run
 $fixture = Join-Path $out 'fixture'
 $logs = Join-Path $out 'Logs'
@@ -49,7 +51,7 @@ function Lock-Versions([string]$Path) {
     return $versions
 }
 try {
-    [IO.File]::WriteAllLines((Join-Path $out 'Source.txt'),[string[]]@("Commit: $head","Dirty: $dirty","Experimental browser dependency: sqflite_common_ffi_web 1.2.0"),$utf8)
+    [IO.File]::WriteAllLines((Join-Path $out 'Source.txt'),[string[]]@("Commit: $head","Dirty: $dirty","Experimental browser dependency: sqflite_common_ffi_web 1.2.0","ReceiveSync: $([bool]$ReceiveSync)"),$utf8)
     $flutter = (Get-Command flutter -ErrorAction Stop).Source
     $dart = (Get-Command dart -ErrorAction Stop).Source
     $node = (Get-Command node -ErrorAction Stop).Source
@@ -71,12 +73,22 @@ dependencies:
 flutter:
   uses-material-design: true
 "@
+    if($ReceiveSync){
+        $yaml=$yaml.Replace('  material_ui: 1.11.1','  http: 1.6.0')
+        $fixtureSource='web-probe/receive_fixture.dart.txt'
+        Copy-Item (Join-Path $PSScriptRoot 'web-probe/receive_auth_fixture.js') (Join-Path $fixture 'web/receive_auth_fixture.js')
+        $index=Join-Path $fixture 'web/index.html'
+        $html=[IO.File]::ReadAllText($index)
+        if(!$html.Contains('<head>')){throw 'Fixture HTML head missing'}
+        [IO.File]::WriteAllText($index,$html.Replace('<head>','<head><script src="receive_auth_fixture.js"></script>'),$utf8)
+    }else{$fixtureSource='web-probe/fixture.dart.txt'}
     [IO.File]::WriteAllText((Join-Path $fixture 'pubspec.yaml'),$yaml,$utf8)
-    Copy-Item (Join-Path $PSScriptRoot 'web-probe/fixture.dart.txt') (Join-Path $fixture 'lib/main.dart')
+    Copy-Item (Join-Path $PSScriptRoot $fixtureSource) (Join-Path $fixture 'lib/main.dart')
     Copy-Item (Join-Path $repo 'pubspec.lock') (Join-Path $fixture 'pubspec.lock')
     Push-Location $fixture
     try {
-        Run-Native '01_Pub_Get' $flutter @('pub','get')
+        if($ReceiveSync){Run-Native '01_Pub_Get' $flutter @('pub','get','--offline')}
+        else{Run-Native '01_Pub_Get' $flutter @('pub','get')}
         $old = Lock-Versions (Join-Path $repo 'pubspec.lock')
         $new = Lock-Versions (Join-Path $fixture 'pubspec.lock')
         foreach ($name in $old.Keys) {
@@ -86,8 +98,30 @@ flutter:
         }
         if ($new['sqflite_common_ffi_web'] -ne '1.2.0') { throw 'Unexpected browser dependency.' }
         Run-Native '02_SQLite_Worker' $dart @('run','sqflite_common_ffi_web:setup')
-        Run-Native '03_Web_Build' $flutter @('build','web','--no-pub','--release','--no-web-resources-cdn')
-        Run-Native '04_Chrome' $node @((Join-Path $PSScriptRoot 'web-probe/browser_probe.cjs'),(Join-Path $fixture 'build/web'),$Chrome)
+        $buildArgs=@('build','web','--no-pub','--release','--no-web-resources-cdn')
+        if($ReceiveSync){$buildArgs+=@('--dart-define=SKOLARY_PRIVATE_WEB_PREVIEW=true','--dart-define=SKOLARY_PILOT_WEB=true','--dart-define=SKOLARY_STABLE_BRANDING=true','--dart-define=SKOLARY_LEGAL_GATE_REQUIRED=true','--dart-define=SKOLARY_ADMISSION_DIRECTORY_ENABLED=true','--dart-define=SKOLARY_STABLE_WEB_RELEASE=true','--dart-define=SKOLARY_WEB_SYNC_INSPECTION=true','--dart-define=SKOLARY_WEB_CLOUD_BACKUP=true','--dart-define=SKOLARY_WEB_MANUAL_SYNC_REVIEW=true','--dart-define=SKOLARY_WEB_AUTO_RECEIVE=true','--dart-define=SKOLARY_WEB_SILENT_RECEIVE=true','--dart-define=SKOLARY_BROWSER_AUTH_PROBE=true','--dart-define=SKOLARY_MS_TENANT_ID=00000000-0000-0000-0000-000000000001','--base-href=/private-preview/')}
+        Run-Native '03_Web_Build' $flutter $buildArgs
+        if($ReceiveSync){
+            # A temporary leaf key and isolated Chromium host mapping, no real Graph
+            # requests, system trust changes or user browser/profile changes.
+            $tls=Join-Path $env:TEMP ('skolary-receive-tls-'+[guid]::NewGuid().ToString('N'))
+            New-Item $tls -ItemType Directory|Out-Null
+            $cert=$null
+            try {
+                $cert=New-SelfSignedCertificate -DnsName 'skolary-jstudios.pages.dev' -CertStoreLocation Cert:\CurrentUser\My -NotAfter (Get-Date).AddDays(1) -KeyExportPolicy Exportable
+                $pw=[guid]::NewGuid().ToString('N')
+                Export-Certificate -Cert $cert -FilePath (Join-Path $tls 'fixture.cer')|Out-Null
+                Export-PfxCertificate -Cert $cert -FilePath (Join-Path $tls 'fixture.p12') -Password (ConvertTo-SecureString $pw -AsPlainText -Force)|Out-Null
+                $env:SKOLARY_TEST_TLS_DIRECTORY=$tls;$env:SKOLARY_TEST_TLS_PASSWORD=$pw
+                Run-Native '04_Chrome' $node @((Join-Path $PSScriptRoot 'web-probe/browser_probe.cjs'),(Join-Path $fixture 'build/web'),$Chrome,'canonical-sync')
+            } finally {
+                Remove-Item Env:\SKOLARY_TEST_TLS_DIRECTORY,Env:\SKOLARY_TEST_TLS_PASSWORD -ErrorAction SilentlyContinue
+                if($cert){Remove-Item "Cert:\CurrentUser\My\$($cert.Thumbprint)" -Force}
+                Remove-Item $tls -Recurse -Force
+            }
+        }else{
+            Run-Native '04_Chrome' $node @((Join-Path $PSScriptRoot 'web-probe/browser_probe.cjs'),(Join-Path $fixture 'build/web'),$Chrome)
+        }
         if (!(Select-String -Path (Join-Path $logs '04_Chrome.txt') -Pattern '^WEB_STORAGE_PROBE_OK$' -Quiet)) {
             throw 'Browser success marker missing.'
         }

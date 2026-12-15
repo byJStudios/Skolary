@@ -32,6 +32,7 @@ extension type _Grant(JSObject _) implements JSObject {
   external JSString get tenantId;
   external JSString get objectId;
   external JSString get accessToken;
+  external JSString? get failureCode;
 }
 
 BrowserIdentityTransport createBrowserIdentityTransport() => _Transport();
@@ -82,6 +83,8 @@ class _Transport
       interactive.toJS,
     ).toDart;
     if (grant == null) throw const BrowserAppFolderAuthorizationRequired();
+    final failure = grant.failureCode;
+    if (failure != null) throw BrowserAppFolderFailure(failure.toDart);
     return BrowserIdentityGrant(
       tenantId: grant.tenantId.toDart,
       objectId: grant.objectId.toDart,

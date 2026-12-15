@@ -109,6 +109,28 @@ void main() {
     },
   );
 
+  test(
+    'fixed browser failure code survives the session and a retry is possible',
+    () async {
+      await session.signIn();
+      transport.failure = BrowserAppFolderFailure('A07');
+      await expectLater(
+        session.acquireAppFolderToken(user),
+        throwsA(
+          isA<BrowserAppFolderFailure>().having(
+            (e) => e.diagnosticCode,
+            'code',
+            'A07',
+          ),
+        ),
+      );
+      expect(BrowserAppFolderFailure('synthetic-secret').diagnosticCode, 'A05');
+      transport.failure = null;
+      expect(await session.acquireAppFolderToken(user), 'synthetic');
+      expect(session.verifiedUser, same(user));
+    },
+  );
+
   test('verified identity acquires only requested mode', () async {
     await session.signIn();
     expect(await session.acquireAppFolderToken(user), 'synthetic');

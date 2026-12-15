@@ -19,6 +19,9 @@ param(
 )
 $ErrorActionPreference='Stop'
 if($EnableSignatureHdWrite -and (!$InspectionOnly -or $EnableOta)){throw 'HD signature writes are limited to non-OTA inspection builds until reader rollout is accepted'}
+# v1.0.4 b84 is exclusively a PWA maintenance release.
+# Use the frozen b83 source for an already-approved native reproduction.
+if([IO.File]::ReadAllText((Join-Path (Split-Path $PSScriptRoot -Parent) 'pubspec.yaml')) -match '(?m)^version:\s*1\.0\.4\+84\s*$'){throw 'v1.0.4 b84 is a PWA-only maintenance release'}
 & (Join-Path $PSScriptRoot 'Assert-SkolarySdk.ps1')
 if(!$ConfirmLocalBuild){throw 'Explicit local candidate build required. No installation or distribution.'}
 $repo=Split-Path $PSScriptRoot -Parent

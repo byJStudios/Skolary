@@ -42,6 +42,7 @@ class PrivateWebReceiveCoordinator extends ChangeNotifier
   late final Timer _timer;
   bool _enabled = false, _busy = false, _closed = false, _active = true;
   bool _manualBusy = false;
+  Completer<void>? _operationDone;
   AppLifecycleState _lastLifecycle = AppLifecycleState.resumed;
   bool get manualBusy => _manualBusy;
   PrivateWebReceiveResult? _result;
@@ -112,6 +113,9 @@ class PrivateWebReceiveCoordinator extends ChangeNotifier
         _manualBusy = true;
         notifyListeners();
       }
+      // A manual refresh must await the admitted operation, not immediately
+      // reload stale dashboard records. Never queue a new interactive popup.
+      if (userInitiated) await _operationDone?.future;
       return;
     }
     if (!_active && !interactive) {
@@ -124,6 +128,7 @@ class PrivateWebReceiveCoordinator extends ChangeNotifier
     if (!interactive && !userInitiated && !canImport()) return;
     if (!_revisionDrain.tryBegin()) return;
     _busy = true;
+    final done = _operationDone = Completer<void>();
     _manualBusy = userInitiated || interactive;
     notifyListeners();
     try {
@@ -145,6 +150,8 @@ class PrivateWebReceiveCoordinator extends ChangeNotifier
       _busy = false;
       _manualBusy = false;
       _revisionDrain.finish();
+      _operationDone = null;
+      done.complete();
       if (!_closed) notifyListeners();
       final retry = _retryAfterResume;
       _retryAfterResume = false;

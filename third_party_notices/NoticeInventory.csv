@@ -1,4 +1,4 @@
-﻿"Ecosystem","Package","Notice","SHA256","Scope"
+"Ecosystem","Package","Notice","SHA256","Scope"
 "Dart/Flutter","archive","dart/archive/LICENSE","32f97d332eae7453ec4079858e6f1d74be85beeb6d3881068b47d02a379cccea","Dependency inventory including development packages"
 "Dart/Flutter","archive","dart/archive/LICENSE-other.md","b8861b258b8eedd1605f5203b0f51e8022c5c156cb97da1c465e4e355672738b","Dependency inventory including development packages"
 "Dart/Flutter","args","dart/args/LICENSE","dfb09c74e29386cd3e2719f32d4995d59526179753931d31840757c77fbf2791","Dependency inventory including development packages"
@@ -135,3 +135,7 @@
 "npm","@azure/msal-common","npm/@azure/msal-common/LICENSE","c544adf8f0d43453d9fdf6c11da19605d12d89806a7870653169b8cc97f5bb53","Web runtime bridge"
 "Assets","Noto","assets/pdf_fonts/LICENSE-Noto.txt","0dab92d0544f7b233403f14b84a663bdbfa746982eda629e7f4f9ffe1b036feb","Existing tracked font attribution"
 "Assets","Noto","assets/pdf_fonts/NOTICE.txt","85b8727eecb87f2038dab6107486942e8a267cbafb7091ae2fd4f9174ab72e4c","Existing tracked font attribution"
+"Dart/Flutter","dev_build","dart/dev_build/LICENSE","784539c5676fd830e5d7c8caf3d35e7d12ca4512573617027bc7120ea83c505b","b84 web dependency inventory, version 1.2.3"
+"Dart/Flutter","pool","dart/pool/LICENSE","3c32b53167c7dae9190c38dab5dd9fe1789c53623ebc7d1babcb29914c5b3f16","b84 web dependency inventory, version 1.5.3"
+"Dart/Flutter","process_run","dart/process_run/LICENSE","edeea764d77807e2dc1455b990f96686d8ea4e24c7c14d7c854e915f365128bb","b84 web dependency inventory, version 1.4.4+3"
+"Dart/Flutter","sqflite_common_ffi_web","dart/sqflite_common_ffi_web/LICENSE","8e7977eb23fb4080e6231bbb06665aad39dfc4d6607a1abda497c999e60286c6","b84 web dependency inventory, version 1.2.0"

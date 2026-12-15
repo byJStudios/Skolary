@@ -6,7 +6,9 @@
 
 ## v1.0.4 Stable b84 — PWA (14.12.2026)
 
-- Web-Synchronisation wiederhergestellt; Fehlerbehandlung und Wiederaufnahme verbessert.
+- W01-Fehler im kompilierten Web-Writer-Gate korrigiert.
+- Stille Microsoft-Autorisierung, manuelles Warten auf laufende Sync-Vorgänge und feste Supportcodes verbessert.
+- Automatische/manuelle bidirektionale Synchronisation; Daten- und Update-Kompatibilität erhalten.
 - Native Versionen bleiben v1.0.3 b83.
 
 <!-- changelog:start -->

@@ -559,8 +559,23 @@ class MicrosoftAuthService {
       return const PrivateWebReceiveResult(
         PrivateWebReceiveStatus.authorizationRequired,
       );
+    } on BrowserAppFolderFailure catch (failure) {
+      return PrivateWebReceiveResult(
+        PrivateWebReceiveStatus.blocked,
+        diagnosticCode: failure.diagnosticCode,
+      );
+    } on MicrosoftSessionException {
+      return const PrivateWebReceiveResult(
+        PrivateWebReceiveStatus.blocked,
+        diagnosticCode: 'A05',
+      );
     }
-    if (!active()) throw StateError('Workspace closed.');
+    if (!active()) {
+      return const PrivateWebReceiveResult(
+        PrivateWebReceiveStatus.paused,
+        diagnosticCode: 'A01',
+      );
+    }
     JStudiosSchoolRepository? repository;
     SqliteSyncStorage? storage;
     final service = PrivateWebReceiveService(
@@ -579,13 +594,17 @@ class MicrosoftAuthService {
                 expected.id,
               )),
     );
+    var stage = 'W07';
+    var result = const PrivateWebReceiveResult(PrivateWebReceiveStatus.blocked);
     try {
       repository = await JStudiosSchoolRepository.open(
         tenantId: expected.tenantId,
         userId: expected.id,
       );
+      stage = 'W08';
       storage = await SqliteSyncStorage.openPrivate(repository.accountScope);
-      return await service.run(
+      stage = 'W02';
+      result = await service.run(
         user: expected,
         repository: repository,
         storage: storage,
@@ -593,14 +612,33 @@ class MicrosoftAuthService {
         sessionActive: active,
         mayImport: mayImport,
       );
+    } catch (_) {
+      result = PrivateWebReceiveResult(
+        PrivateWebReceiveStatus.blocked,
+        diagnosticCode: stage,
+      );
     } finally {
       service.dispose();
+      var closeFailed = false;
       try {
         await storage?.close();
-      } finally {
+      } catch (_) {
+        closeFailed = true;
+      }
+      try {
         await repository?.close();
+      } catch (_) {
+        closeFailed = true;
+      }
+      if (closeFailed) {
+        result = PrivateWebReceiveResult(
+          PrivateWebReceiveStatus.blocked,
+          imported: result.imported,
+          diagnosticCode: 'W09',
+        );
       }
     }
+    return result;
   }
 
   Future<PrivateWebSyncInspection> inspectPrivateWebSync(
