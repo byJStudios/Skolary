@@ -4,6 +4,7 @@ import {createLegalReceipts} from "./legal-receipts.js";
 import {createSchoolStorageProbe} from "./school-storage-evidence.js";
 
 const root = document.documentElement;
+const bootstrapSource = document.getElementById("skolary-bootstrap-source");
 // Generated hosted build marker; local development remains null.
 const expectedBuild = null;
 const parallelPortalEnabled = false;
@@ -59,6 +60,7 @@ addEventListener("pageshow",event=>{if(event.persisted)location.reload();});
 const blocked = message => {
   root.dataset.storageLock = "blocked";
   document.body.textContent = message;
+  if(bootstrapSource)document.body.append(bootstrapSource);
 };
 const lockText=updateStrings(navigator.language || root.lang);
 let retryTimer=null, starting=false, waitingCard=null;
@@ -74,7 +76,9 @@ function showWaiting() {
   brand.textContent="Skolary";brand.style.cssText="color:#aab8ff;font-weight:600";
   const heading=document.createElement("h1");heading.textContent=lockText.lockTitle;heading.style.cssText="font-size:22px;line-height:1.25;margin:16px 0 8px";
   const text=document.createElement("p");text.textContent=lockText.lockWait;text.style.cssText="color:#b6b6c0;margin:0";
-  card.append(brand,heading,text);page.append(card);
+  card.append(brand,heading,text);
+  if(bootstrapSource)card.append(bootstrapSource);
+  page.append(card);
   document.body.style.margin="0";
   document.body.replaceChildren(page);waitingCard=page;
 }
@@ -108,7 +112,7 @@ async function tryStart() {
         return;
       }
       if(!documentLive)return;
-      if(waitingCard){waitingCard.remove();waitingCard=null;}
+      if(waitingCard){waitingCard.remove();waitingCard=null;if(bootstrapSource)document.body.append(bootstrapSource);}
       root.dataset.storageLock = "held";
       root.dataset.storageRole = portalOnly ? "signatures" : "school";
       await import("./auth.js");

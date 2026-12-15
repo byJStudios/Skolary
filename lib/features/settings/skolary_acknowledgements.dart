@@ -9,6 +9,7 @@ import '../../core/app_brand.dart';
 import '../../core/app_version.dart';
 import '../../core/skolary_assets.dart';
 import '../../shared/widgets/skolary_credits.dart';
+import '../../shared/widgets/web_source_offer.dart';
 
 class SkolaryAcknowledgementsButton extends StatelessWidget {
   const SkolaryAcknowledgementsButton({super.key, required this.language});
@@ -194,6 +195,8 @@ class SkolaryAcknowledgementsPage extends StatelessWidget {
                           icon: const Icon(Icons.gavel_outlined),
                           label: const Text('Skolary · GPL-3.0-only'),
                         ),
+                        if (WebSourceOffer.available)
+                          WebSourceOffer(language: language),
                       ],
                     ],
                   ),

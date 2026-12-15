@@ -69,3 +69,16 @@ WASM-/Worker-Digests des produktiven Builds stehen in
 [Web Dependency Evidence](reproducibility/b84-web-dependencies.json).
 Diese Datei ist eine normalisierte, portable Aufzeichnung der damaligen
 Lockfiles ohne lokalen Pfad, keine Zusage bitidentischer Neubauten.
+
+
+### A-05 source offer (Web only)
+
+The reviewed Web build accepts -CorrespondingSourceCommit, the exact
+40-character public commit of the complete corresponding source. It
+generates the HTML source/ZIP offer before static-cache integrity hashing
+and injects the same immutable reference into the Web-only source buttons.
+For a local compile, supply the public source checkout's git rev-parse HEAD.
+A production build additionally requires the existing private release gates
+and verification that the corresponding source is anonymously available.
+This source-only review is not itself a new deployed version or production
+approval. The original b84 source branch remains unchanged.

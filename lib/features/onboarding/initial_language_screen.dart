@@ -6,6 +6,7 @@ import '../../core/oobe_strings.dart';
 import 'first_run_frame.dart';
 import '../../shared/design/glass_theme.dart';
 import '../../shared/widgets/skolary_wordmark.dart';
+import '../../shared/widgets/web_source_offer.dart';
 
 /// Device language selection before any account authentication.
 class InitialLanguageScreen extends StatelessWidget {
@@ -102,6 +103,7 @@ class InitialLanguageScreen extends StatelessWidget {
           const SizedBox(height: 16),
           if (failed) Text(t(LoginMessage.preferenceFailed)),
           if (saving) const LinearProgressIndicator(),
+          if (WebSourceOffer.available) WebSourceOffer(language: selected),
         ],
       ),
       actions: [

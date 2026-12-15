@@ -1,5 +1,6 @@
 import 'core/app_brand.dart';
 import 'shared/widgets/skolary_wordmark.dart';
+import 'shared/widgets/web_source_offer.dart';
 
 import 'core/app_version.dart';
 
@@ -1905,6 +1906,7 @@ class _JStudiosAccessGateState extends State<JStudiosAccessGate> {
                         _readPreAuthDocument(LegalDocumentKind.terms, language),
               child: Text(t(LoginMessage.terms)),
             ),
+            if (WebSourceOffer.available) WebSourceOffer(language: language),
           ],
         ),
       ],

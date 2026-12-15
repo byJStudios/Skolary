@@ -18,10 +18,13 @@ param(
  [switch]$EnableDirectoryAdmission,
  [string]$ApprovedLegalBundleSha256,
  [string]$PilotOrigin,
- [string]$ReleaseApprovalFile
+ [string]$ReleaseApprovalFile,
+ [string]$CorrespondingSourceCommit
 )
 $ErrorActionPreference='Stop'
 $releaseBuild=![string]::IsNullOrWhiteSpace($ReleaseApprovalFile)
+# The immutable public source pin is independent of the private build commit.
+if(($releaseBuild -or $CorrespondingSourceCommit) -and $CorrespondingSourceCommit -cnotmatch '^[a-f0-9]{40}$'){throw 'Exact public corresponding-source commit required'}
 if($EnableSchoolWriterCompilePreview -and (!$HostedCompileCheck -or $releaseBuild -or $DeviceStaging -or $PilotCompileCheck -or $RevisionCompileCheck -or $ConfirmRevisionPreview -or $EnableOwnerRevisionOptIn -or !$EnableDirectoryAdmission -or !$EnableVerifiedSignatureV3Preview -or !$EnableSignatureCloudPreview)){throw 'School writer compile preview requires isolated hosted V3 fixture; no real-account writes or deployment'}
 if($EnableParallelSignaturePortalPreview -and (!$HostedCompileCheck -or $releaseBuild -or !$EnableVerifiedSignatureV3Preview -or !$EnableSignatureCloudPreview -or !$EnableDirectoryAdmission)){throw 'Parallel signature portal requires isolated hosted V3 compile fixture; production activation not authorized'}
 if($EnableSignatureHdWrite -and ($releaseBuild -or $DeviceStaging -or (!$PilotCompileCheck -and !$HostedCompileCheck))){throw 'HD signature writes are limited to local web compile checks until reader rollout is accepted'}
@@ -74,6 +77,7 @@ if($RevisionCompileCheck -or $ConfirmRevisionPreview){
 }
 if($RevisionCompileCheck){$revisionArgs+= @('--dart-define=SKOLARY_REVISION_GENESIS_PREVIEW=true','--dart-define=SKOLARY_REVISION_EPOCH_PREVIEW=true')}
 if($RevisionPreflightOnly){$revisionArgs+= '--dart-define=SKOLARY_REVISION_PREFLIGHT_ONLY=true'}
+if($CorrespondingSourceCommit){$revisionArgs+=('--dart-define=SKOLARY_WEB_SOURCE_COMMIT='+$CorrespondingSourceCommit)}
 $route=if($RevisionPreflightOnly){'/alpha10-preflight/'}else{'/private-preview/'}
 $repo=Split-Path $PSScriptRoot -Parent
 $head=(git -C $repo rev-parse HEAD).Trim()
@@ -153,6 +157,16 @@ flutter:
 [IO.File]::WriteAllText((Join-Path $fixture 'pubspec.yaml'),$yaml,$utf8)
 Copy-Item (Join-Path $assets 'fixture.dart.txt') (Join-Path $fixture 'lib/main.dart')
 Copy-Item (Join-Path $assets 'index.html'),(Join-Path $assets 'manifest.json'),(Join-Path $assets 'entry.js'),(Join-Path $assets 'storage-status.js'),(Join-Path $assets 'legal-receipts.js'),(Join-Path $assets 'school-storage-evidence.js'),(Join-Path $assets 'update-manager.js'),(Join-Path $assets 'update-strings.js') (Join-Path $fixture 'web') -Force
+# Add the visible source offer before compilation and static-cache hashing.
+if($CorrespondingSourceCommit){
+ if($config.packageVersion -cnotmatch '^([0-9]+\.[0-9]+\.[0-9]+)\+([0-9]+)$'){throw 'Invalid source offer release'}
+ $sourceRelease='v'+$Matches[1]+' b'+$Matches[2]
+ $p=Join-Path $fixture 'web/index.html'
+ $html=[IO.File]::ReadAllText($p)
+ if(!$html.Contains('<!-- SKOLARY_SOURCE_OFFER -->')){throw 'Missing source offer insertion point'}
+ $offer=[IO.File]::ReadAllText((Join-Path $assets 'source-offer.html')).Replace('__SOURCE_RELEASE__',$sourceRelease).Replace('__SOURCE_COMMIT__',$CorrespondingSourceCommit)
+ [IO.File]::WriteAllText($p,$html.Replace('<!-- SKOLARY_SOURCE_OFFER -->',$offer),$utf8)
+}
 # Override Flutter template artwork deterministically; no network or new fonts.
 Copy-Item (Join-Path $assets 'favicon.png'),(Join-Path $assets 'favicon.ico'),(Join-Path $assets 'favicon.svg'),(Join-Path $assets 'apple-touch-icon.png') (Join-Path $fixture 'web') -Force
 Copy-Item (Join-Path $assets 'icons/*') (Join-Path $fixture 'web/icons') -Force
@@ -275,6 +289,7 @@ if($pilot){
   [IO.File]::WriteAllText((Join-Path $web '_redirects'),"/ /private-preview/ 302`n/signatures /private-preview/?view=signatures 302`n/signatures/ /private-preview/?view=signatures 302`n",$utf8)
  }
  [IO.File]::WriteAllText((Join-Path $out 'PilotTarget.json'),(@{
+  correspondingSourceCommit=$CorrespondingSourceCommit;
   origin=$origin;redirectUri="$origin/skolary-auth/redirect.html";
   testOnly=[bool]($PilotCompileCheck -or $HostedCompileCheck -or $DeviceStaging);deviceStaging=[bool]$DeviceStaging;release=$config.packageVersion;candidate=$config.candidate;
   localOnly=($config.localOnly -and !$DeviceStaging -and !$releaseBuild);releaseBuild=$releaseBuild;releaseApprovalSha256=if($releaseApproval){$releaseApproval.sha256}else{$null};centralAuthority=$config.centralAuthority;adminEnabled=$config.adminEnabled;oobe=$config.oobe;legalGate=$config.legalGate;legalPin=$config.legalPin;signatureCloudPreview=$config.signatureCloudPreview;signatureV3Preview=$config.signatureV3Preview;signatureHdWrite=$config.signatureHdWrite;admissionApiId=$config.admissionApiId;directoryAdmission=$config.directoryAdmission;
