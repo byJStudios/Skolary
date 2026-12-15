@@ -6,6 +6,8 @@
 
 ## v1.0.4 Stable b84 — PWA (14.12.2026)
 
+- 15.12.2026 (A-05): direkte versionsgenaue GPLv3-Quellcode- und ZIP-Verweise beim Web-Start, in der Ersteinrichtung, Anmeldung und Lizenzansicht. Keine Änderung der Versionsnummer oder nativen Pakete.
+
 - W01-Fehler im kompilierten Web-Writer-Gate korrigiert.
 - Stille Microsoft-Autorisierung, manuelles Warten auf laufende Sync-Vorgänge und feste Supportcodes verbessert.
 - Automatische/manuelle bidirektionale Synchronisation; Daten- und Update-Kompatibilität erhalten.

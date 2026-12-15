@@ -95,7 +95,11 @@ try{
  $webHdGuard='HD signature writes are limited to local web compile checks until reader rollout is accepted'
  RejectMessage {& $webBuilder -EnableSignatureHdWrite} $webHdGuard 'HD unscoped web build rejected'
  RejectMessage {& $webBuilder -EnableSignatureHdWrite -DeviceStaging} $webHdGuard 'HD web device staging rejected'
- RejectMessage {& $webBuilder -EnableSignatureHdWrite -ReleaseApprovalFile 'not-a-real-approval.json'} $webHdGuard 'HD public web build rejected'
+ # Exercise the new source-pin gate independently, then reach the unchanged HD guard.
+ $sourcePinGuard='Exact public corresponding-source commit required'
+ RejectMessage {& $webBuilder -ReleaseApprovalFile 'not-a-real-approval.json'} $sourcePinGuard 'missing public source pin rejected'
+ RejectMessage {& $webBuilder -ReleaseApprovalFile 'not-a-real-approval.json' -CorrespondingSourceCommit 'not-a-commit'} $sourcePinGuard 'malformed public source pin rejected'
+ RejectMessage {& $webBuilder -EnableSignatureHdWrite -ReleaseApprovalFile 'not-a-real-approval.json' -CorrespondingSourceCommit ('a'*40)} $webHdGuard 'HD public web build rejected'
  Assert (!$ownerActual.admissionApiId) 'code-free admission default disabled'
  $admission=Get-SkolaryCandidateConfig -Root $repo -RequireCentralAuthority -AdmissionApiId '11111111-1111-4111-8111-111111111111'
  Assert ($admission.localOnly -and $admission.dartDefines -contains '--dart-define=SKOLARY_ADMISSION_API_ID=11111111-1111-4111-8111-111111111111') 'dedicated API explicitly configured'

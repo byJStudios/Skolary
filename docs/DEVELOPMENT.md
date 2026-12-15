@@ -26,7 +26,8 @@ Die serverseitige Zulassung benötigt eine entsprechende verifizierte Client-Bin
 ## Quellstände und Maintenance
 
 - release/b83-source: archivierter nativer Quellstand zu v1.0.3+83.
-- release/b84-source: bereinigter korrespondierender PWA-Quellstand v1.0.4+84; native Pakete wurden nicht neu gebaut.
+- release/b84-source: ursprünglicher korrespondierender PWA-Quellstand v1.0.4+84 (14.12.2026), unverändert archiviert.
+- release/b84-source-a05: exakter korrespondierender Quellstand der PWA b84 nach A-05 (15.12.2026). Public main enthält zusätzlich die korrigierte öffentliche Negativtest-Fixture und Dokumentation; native Pakete wurden nicht neu gebaut.
 - main: gepflegter öffentlicher Quellstand mit separater Plattformversionierung. Historische Release-Tags und der signierte native Katalog bleiben unverändert.
 - Keine automatische Produktivveröffentlichung aus einem öffentlichen Checkout.
 
@@ -80,5 +81,4 @@ and injects the same immutable reference into the Web-only source buttons.
 For a local compile, supply the public source checkout's git rev-parse HEAD.
 A production build additionally requires the existing private release gates
 and verification that the corresponding source is anonymously available.
-This source-only review is not itself a new deployed version or production
-approval. The original b84 source branch remains unchanged.
+A-05 is deployed as the same PWA version 1.0.4+84. The original b84 source branch remains unchanged. The frozen A-05 branch is the exact corresponding source; use maintained main for the updated public validation fixture.
