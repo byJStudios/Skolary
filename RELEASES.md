@@ -4,8 +4,12 @@
 
 [Zurück zur Produktseite](README.md)
 
+## Aktuelle PWA
+
+[Skolary v1.0.4 Stable b84](https://skolary-jstudios.pages.dev/private-preview/) · 14.12.2026 · Web-Synchronisationskorrektur. Kein neues Android- oder Windows-Paket. [Versionsabfrage](https://skolary-jstudios.pages.dev/private-preview/version.json). Korrespondierender PWA-Quellstand in Freigabeprüfung.
+
 <!-- release-index:start -->
-## Aktuelle stabile Version
+## Aktuelle stabile native Version
 
 [Skolary v1.0.3 b83](https://github.com/byJStudios/Skolary/releases/tag/pilot-b83) · 09.12.2026
 

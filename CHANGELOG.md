@@ -4,6 +4,11 @@
 
 [Zurück zur Produktseite](README.md)
 
+## v1.0.4 Stable b84 — PWA (14.12.2026)
+
+- Web-Synchronisation wiederhergestellt; Fehlerbehandlung und Wiederaufnahme verbessert.
+- Native Versionen bleiben v1.0.3 b83.
+
 <!-- changelog:start -->
 Die Release Notes dokumentieren die Änderungen je Version.
 

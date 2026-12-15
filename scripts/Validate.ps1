@@ -2,9 +2,9 @@
 param(
     [switch]$NoPub,
     [switch]$AllowDirty,
-    [ValidateRange(1,100000)][int]$MinimumTests = 254,
-    [ValidateRange(0,100000)][int]$ExpectedSkipped = 0,
-    [string]$OutputRoot = (Join-Path $env:USERPROFILE 'Downloads\JStudios')
+    [ValidateRange(1,100000)][int]$MinimumTests = 1231,
+    [ValidateRange(0,100000)][int]$ExpectedSkipped = 3,
+    [string]$OutputRoot = (Join-Path $env:USERPROFILE 'SkolaryPublicValidation')
 )
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'Read-TestSummary.ps1')
@@ -33,7 +33,7 @@ try {
     $logs = Join-Path $out 'Logs'
     New-Item -ItemType Directory -Path $logs -Force | Out-Null
     $timings = New-Object 'System.Collections.Generic.List[object]'
-    $result = 'VALIDATION_FAILED'
+    $result = 'PUBLIC_VALIDATION_FAILED'
     $testCount = 0
     $lockHash = (Get-FileHash pubspec.lock -Algorithm SHA256).Hash
     $flutter = (Get-Command flutter -ErrorAction Stop).Source
@@ -69,6 +69,9 @@ try {
         Run-Native '00f_WindowsInstaller' (Get-Command powershell.exe).Source @('-NoProfile','-ExecutionPolicy','RemoteSigned','-File',(Join-Path $PSScriptRoot 'Test-WindowsInstaller.ps1'))
         Run-Native '00f2_WindowsNativeAssets' (Get-Command powershell.exe).Source @('-NoProfile','-ExecutionPolicy','RemoteSigned','-File',(Join-Path $PSScriptRoot 'Test-WindowsNativeAssets.ps1'))
         Run-Native '00g_TestSummaryParser' (Get-Command powershell.exe).Source @('-NoProfile','-ExecutionPolicy','RemoteSigned','-File',(Join-Path $PSScriptRoot 'Test-ReadTestSummary.ps1'))
+        # PUBLIC validation only. Internal admission diagnostic, auth probe and
+        # signature CAS provider probe are not shipped. All listed tests are mandatory.
+        # Public evidence cannot satisfy the private production deployment gate.
         # Backend and browser unit checks use only synthetic fixtures.
         $node = (Get-Command node -ErrorAction Stop).Source
         Run-Native '00h_AdmissionAndPortalUnitTests' $node @(
@@ -76,11 +79,8 @@ try {
             'scripts/pilot-authority-worker-core.test.mjs',
             'scripts/pilot-admission.test.mjs',
               'scripts/owner-ota-worker.test.mjs',
-            'scripts/pilot-admission-diagnostic.test.mjs',
             'scripts/pilot-web-binding.test.mjs',
             'scripts/pilot-web-admission.test.mjs',
-            'scripts/skolary-auth-probe.test.mjs',
-            'scripts/signature-cas-probe/signature-cas.test.mjs',
             'scripts/signature-portal-entry.test.mjs',
             'scripts/web-auth-preview/appfolder-auth.test.mjs',
             'scripts/web-private-preview/update_setup_visibility_test.mjs',
@@ -92,11 +92,11 @@ try {
         Run-Native '00j_NativeProbeClosure' $node @('scripts/Test-NativeProbeSourceClosure.mjs')
         Run-Native '01_Diff' $gitExe @('diff','--check')
         Run-Native '02_Staged_Diff' $gitExe @('diff','--cached','--check')
-        Run-Native '03_Format' $dart @('format','--output=none','--set-exit-if-changed','lib','test')
         if (!$NoPub) { Run-Native '04_Pub_Get' $flutter @('pub','get') }
         if ((Get-FileHash pubspec.lock -Algorithm SHA256).Hash -ne $lockHash) {
             throw 'Dependency lock changed. Inspect the diff before proceeding.'
         }
+        Run-Native '03_Format' $dart @('format','--output=none','--set-exit-if-changed','lib','test')
         Run-Native '05_Analyze' $flutter @('analyze','--no-pub')
         if (!(Select-String -LiteralPath (Join-Path $logs '05_Analyze.txt') -Pattern 'No issues found!' -Quiet)) { throw 'Clean analyzer summary not confirmed.' }
         # Explicit synthetic test fixtures; never load config/ or real production credentials.
@@ -127,11 +127,11 @@ try {
         [IO.File]::WriteAllText((Join-Path $out 'SignatureV3TestSummary.txt'),"Passed=$($v3.Passed) | Skipped=0 | Failed=0 | synthetic feature-on tests", $utf8)
         if ((git rev-parse HEAD).Trim() -ne $head) { throw 'Git HEAD changed during validation.' }
         if (!$AllowDirty -and @(git status --porcelain).Count) { throw 'Working tree changed during validation.' }
-        $result = 'VALIDATION_OK'
-        Write-Host "VALIDATION_OK | $testCount tests | $head"
+        $result = 'PUBLIC_VALIDATION_OK'
+        Write-Host "PUBLIC_VALIDATION_OK | $testCount tests | $head"
     } finally {
         $timings | Export-Csv (Join-Path $out 'Timing.csv') -NoTypeInformation -Encoding UTF8
-        [IO.File]::WriteAllText((Join-Path $out 'Validation_Status.txt'),"$result | Tests=$testCount | Commit=$head | No production binaries built", $utf8)
+        [IO.File]::WriteAllText((Join-Path $out 'Public_Validation_Status.txt'),"$result | Tests=$testCount | Commit=$head | No production binaries built", $utf8)
         $hashLines = @(Get-ChildItem -LiteralPath $out -File -Recurse | Where-Object {$_.Name -ne 'SHA256SUMS.txt'} | Sort-Object FullName | ForEach-Object {
             '{0}  {1}' -f (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant(),$_.FullName.Substring($out.Length+1).Replace('\','/')
         })

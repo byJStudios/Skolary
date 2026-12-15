@@ -54,7 +54,7 @@ def prepare(latest, releases, old_readme,old_index,old_changelog):
     urls.append(('web','https://skolary-jstudios.pages.dev/private-preview/','Skolary im Browser öffnen'))
     buttons=' '.join(f'<a href="{u}">{pic("button-"+key,title,236)}</a>' for key,u,title in urls)
     body=f'<p align="center">{pic("version",label,560)}</p>\n<p align="center">{buttons}</p>\n'
-    intro=f'## Aktuelle stabile Version\n\n{link(latest)} · {datestr}\n\n'
+    intro=f'## Aktuelle stabile native Version\n\n{link(latest)} · {datestr}\n\n'
     intro+=' · '.join(f'[{title}]({u})' for _,u,title in urls)+f' · [SHA256SUMS.txt]({checksum["browser_download_url"]})\n\n'
     def table(title,rows):
         return f'## {title}\n\n'+('| Version | Build | Veröffentlicht (UTC) |\n|---|---:|---|\n'+''.join(f'| {link(r)} | {TAG.fullmatch(r["tag_name"]).group(1)} | {date(r)} |\n' for r in rows) if rows else 'Noch keine weiteren Versionen.\n')+'\n'

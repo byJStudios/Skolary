@@ -1,0 +1,11 @@
+{
+  "version": "1.0.4",
+  "build": 84,
+  "channel": "stable",
+  "published_date": "2026-12-14",
+  "url": "https://skolary-jstudios.pages.dev/private-preview/",
+  "version_url": "https://skolary-jstudios.pages.dev/private-preview/version.json",
+  "source_ref": null,
+  "source_status": "review_pending",
+  "native_release_unchanged": true
+}

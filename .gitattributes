@@ -20,3 +20,8 @@ assets/legal/COPYING text eol=lf
 assets/legal/NOTICE.md text eol=lf
 # Preserve upstream license bytes and whitespace exactly.
 third_party_notices/** -text -diff
+
+# Generated Windows plugin metadata; compare normalized bytes after pub get.
+windows/flutter/generated_plugin_registrant.cc text eol=lf
+windows/flutter/generated_plugin_registrant.h text eol=lf
+windows/flutter/generated_plugins.cmake text eol=lf
