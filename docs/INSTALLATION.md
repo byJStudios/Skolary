@@ -14,7 +14,7 @@ Lade den x64-Installer herunter und führe das Setup aus. Windows kann beim Star
 
 ## Browser
 
-[Skolary öffnen](https://skolary-jstudios.pages.dev/private-preview/). Die Web-App lässt sich über das Browsermenü installieren. Bei der installierten Android-Web-App kann die Synchronisation noch aussetzen.
+[Skolary öffnen](https://skolary-jstudios.pages.dev/private-preview/). Die Web-App lässt sich über das Browsermenü installieren. Die installierte PWA unterstützt seit v1.0.4 b84 wieder automatische und manuelle bidirektionale OneDrive-Synchronisation. Bei Problemen zuerst die Web-Version prüfen und vorhandene Browserdaten nicht vorschnell löschen.
 
 ## Anmeldung
 
