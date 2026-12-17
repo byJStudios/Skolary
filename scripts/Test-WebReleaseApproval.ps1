@@ -115,5 +115,24 @@ try{
   Reject {Read-SkolaryWebReleaseApproval -Path $path -Commit $c -Release $v -LegalPin $h}
   $record[$field]=$true
  }
+ # Explicit b94-only deferral: do not infer real device/provider acceptance.
+ $h='fb392d9da81c54630c65dad48919a3e523fd259c381471519c21702634452325'
+ $v='1.0.5+94'
+ $record=[ordered]@{schema=5;purpose='skolary-b94-apple-owner-deferred-acceptance';sourceCommit=$c;release=$v;legalSha256=$h;sourceReviewed=$true;legalReviewed=$true;ownerAuthorized=$true;authenticatedAcceptanceDeferred=$true;physicalAcceptanceDeferred=$true;syntheticBidirectionalVerified=$true}
+ Save
+ $result=Read-SkolaryWebReleaseApproval -Path $path -Commit $c -Release $v -LegalPin $h
+ if(!$result.stable -or $result.receiveOnlyTransition){throw 'Explicit b94 deferral not recognized'}
+ $checks++
+ foreach($field in @('sourceReviewed','legalReviewed','ownerAuthorized','authenticatedAcceptanceDeferred','physicalAcceptanceDeferred','syntheticBidirectionalVerified')){
+  $record[$field]=$false;Save
+  Reject {Read-SkolaryWebReleaseApproval -Path $path -Commit $c -Release $v -LegalPin $h}
+  $record[$field]=$true
+ }
+ $record.release='1.0.4+84';Save
+ Reject {Read-SkolaryWebReleaseApproval -Path $path -Commit $c -Release '1.0.4+84' -LegalPin $h}
+ $record.release=$v;$record.legalSha256='b'*64;Save
+ Reject {Read-SkolaryWebReleaseApproval -Path $path -Commit $c -Release $v -LegalPin $record.legalSha256}
+ $record.legalSha256=$h;$record['authenticatedWriterAccepted']=$true;Save
+ Reject {Read-SkolaryWebReleaseApproval -Path $path -Commit $c -Release $v -LegalPin $h}
  "WEB_RELEASE_REVIEW_FIXTURES_OK | checks=$checks | no upload"
 }finally{Remove-Item -LiteralPath $dir -Recurse -Force}

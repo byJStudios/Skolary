@@ -15,12 +15,16 @@ function Read-SkolaryWebReleaseApproval {
  # acceptance deferred until after publishing. Synthetic browser proof is not
  # real-provider acceptance. Do not reuse this decision for another release.
  $deferredB84=$Release -ceq '1.0.4+84' -and $a.purpose -ceq 'skolary-b84-owner-deferred-acceptance'
+ # 2026-12-17 owner explicitly requests this Apple compatibility publication
+ # before physical verification. One version only, no reusable b84 waiver.
+ $deferredAppleHotfix=$Release -ceq '1.0.5+94' -and $a.purpose -ceq 'skolary-b94-apple-owner-deferred-acceptance'
+ if($deferredAppleHotfix -and $LegalPin -cne 'fb392d9da81c54630c65dad48919a3e523fd259c381471519c21702634452325'){throw 'Apple hotfix requires unchanged reviewed legal bundle'}
  $ownerRelease=$stable -and $Release -cnotin @('1.0.4+84','1.0.5+94') -and $a.purpose -ceq 'skolary-owner-approved-stable-web'
  if($transition -and $LegalPin -cne '93326ac31049e2767ea12dc986b11650bc8359c7c4bb889959a2a3bd2b4ec080'){throw 'Receive-only transition requires the existing reviewed legal bundle'}
  $expected=@('schema','purpose','sourceCommit','release','legalSha256','sourceReviewed','legalReviewed')
  $reviews=@('sourceReviewed','legalReviewed')
  if($stable){
-  if($deferredB84){
+  if($deferredB84 -or $deferredAppleHotfix){
    $reviews+=@('ownerAuthorized','authenticatedAcceptanceDeferred','physicalAcceptanceDeferred','syntheticBidirectionalVerified')
    $expected+=@('ownerAuthorized','authenticatedAcceptanceDeferred','physicalAcceptanceDeferred','syntheticBidirectionalVerified')
   }elseif($ownerRelease){
@@ -37,7 +41,7 @@ function Read-SkolaryWebReleaseApproval {
   if($LegalPin -ceq '93326ac31049e2767ea12dc986b11650bc8359c7c4bb889959a2a3bd2b4ec080'){throw 'Stable writer requires updated reviewed legal bundle'}
  }
  $fields=@($a.PSObject.Properties.Name)
- $schema=if($deferredB84){4}elseif($ownerRelease){3}elseif($stable){2}else{1};$purpose=if($deferredB84){'skolary-b84-owner-deferred-acceptance'}elseif($ownerRelease){'skolary-owner-approved-stable-web'}elseif($stable){'skolary-stable-web'}elseif($transition){'skolary-v101-receive-only-web'}else{'skolary-public-beta-web'}
+ $schema=if($deferredAppleHotfix){5}elseif($deferredB84){4}elseif($ownerRelease){3}elseif($stable){2}else{1};$purpose=if($deferredAppleHotfix){'skolary-b94-apple-owner-deferred-acceptance'}elseif($deferredB84){'skolary-b84-owner-deferred-acceptance'}elseif($ownerRelease){'skolary-owner-approved-stable-web'}elseif($stable){'skolary-stable-web'}elseif($transition){'skolary-v101-receive-only-web'}else{'skolary-public-beta-web'}
  if($fields.Count -ne $expected.Count -or @($fields|Where-Object {$_ -cnotin $expected}).Count -or $a.schema -ne $schema -or $a.purpose -cne $purpose -or $a.sourceCommit -cne $Commit -or $a.release -cne $Release -or $a.legalSha256 -cne $LegalPin){throw 'Release review record does not match exact source, version and legal text'}
  foreach($name in $reviews){if($a.$name -isnot [bool] -or !$a.$name){throw "Unaccepted release gate: $name"}}
  # Workflow evidence, not a cryptographic authorization token. Never synthesize
