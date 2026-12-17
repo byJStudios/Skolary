@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {bindAccount, acquireAppFolder,restoreIdentity,interactiveIdentity,createExitGuard,browserAuthConfiguration,acquireAdmission,requiresInteractiveAppFolder,appFolderFailureCode} from "./appfolder-auth.mjs";
+import {bindAccount, acquireAppFolder,restoreIdentity,interactiveIdentity,createExitGuard,browserAuthConfiguration,acquireAdmission,requiresInteractiveAppFolder,appFolderFailureCode,withInteractiveGesture} from "./appfolder-auth.mjs";
 
 test('known silent browser failures offer explicit authorization, not account or scope bypass',()=>{
  for(const errorCode of ['interaction_required','login_required','consent_required','no_tokens_found','monitor_window_timeout','iframe_closed_prematurely','timed_out','refresh_token_expired','no_account_in_silent_request','block_iframe_reload']) assert.equal(requiresInteractiveAppFolder({errorCode}),true);
@@ -20,7 +20,7 @@ test('interactive popup allows five minutes without changing silent or redirect 
  const config=browserAuthConfiguration('fixture-client','fixture-tenant','https://fixture.invalid');
  assert.deepEqual(config,{
   auth:{clientId:'fixture-client',authority:'https://login.microsoftonline.com/fixture-tenant',redirectUri:'https://fixture.invalid/skolary-auth/redirect.html'},
-  cache:{cacheLocation:'localStorage'},system:{popupBridgeTimeout:300000}
+  cache:{cacheLocation:'localStorage'},system:{navigatePopups:true,popupBridgeTimeout:300000}
  });
 });
 test('interactive rejection permits a fresh explicit attempt, without silent fallback or scope expansion',async()=>{
@@ -166,4 +166,57 @@ test('admission acquires only a separate scope silently for the verified account
  await assert.rejects(acquireAdmission(pca,binding,{tenantId:'school',objectId:'other',scope}));
  await assert.rejects(acquireAdmission(pca,binding,{tenantId:'school',objectId:'student',scope:'User.Read'}));
  await assert.rejects(acquireAdmission({acquireTokenSilent:async()=>({account,scopes:['User.Read'],accessToken:'graph'})},binding,{tenantId:'school',objectId:'student',scope}));
+});
+
+test('direct user activation starts popup synchronously without extra prompt',()=>{
+ const win={navigator:{userActivation:{isActive:true}}};
+ let called=false;
+ const result=withInteractiveGesture(()=>{called=true;return 42;},{window:win});
+ assert.equal(called,true);assert.equal(result,42);
+});
+function gestureFixture(){
+ const elements=[];
+ const element=tag=>{
+  const events=new Map();
+  const e={tag,style:{},children:[],removed:false,shown:false,
+   append(...children){this.children.push(...children);},
+   addEventListener(name,fn){events.set(name,fn);},
+   fire(name,event={}){events.get(name)?.(event);},
+   showModal(){this.shown=true;},
+   remove(){this.removed=true;}};
+  elements.push(e);return e;
+ };
+ const events=new Map();let timeout;
+ const win={navigator:{userActivation:{isActive:false},language:'de'},
+  addEventListener(n,f){events.set(n,f);},removeEventListener(n){events.delete(n);},
+  setTimeout(f){timeout=f;return 1;},clearTimeout(){timeout=null;}};
+ const doc={documentElement:{lang:'de'},body:element('body'),createElement:element};
+ return {win,doc,find:tag=>elements.filter(e=>e.tag===tag),expire:()=>timeout?.(),events};
+}
+test('lost activation requires a trusted click; synthetic events never start login',async()=>{
+ const f=gestureFixture();let calls=0;
+ const pending=withInteractiveGesture(()=>++calls,{window:f.win,document:f.doc});
+ const [dialog]=f.find('dialog'),[next]=f.find('button');
+ assert.equal(dialog.shown,true);assert.equal(calls,0);
+ next.fire('click',{isTrusted:false});assert.equal(calls,0);
+ next.fire('click',{isTrusted:true});assert.equal(calls,1);
+ next.fire('click',{isTrusted:true});assert.equal(await pending,1);assert.equal(calls,1);
+ assert.equal(dialog.removed,true);assert.equal(f.events.size,0);
+});
+test('Apple lock callback can force a new gesture even when activation is reported',async()=>{
+ const f=gestureFixture();f.win.navigator.userActivation.isActive=true;let calls=0;
+ const pending=withInteractiveGesture(()=>++calls,{window:f.win,document:f.doc,requiresGesture:true});
+ assert.equal(calls,0);f.find('button')[0].fire('click',{isTrusted:true});
+ assert.equal(await pending,1);
+});
+test('cancel, timeout, and page exit release the gesture without starting auth',async()=>{
+ for(const method of ['cancel','timeout','pagehide']){
+  const f=gestureFixture();let calls=0;
+  const pending=withInteractiveGesture(()=>++calls,{window:f.win,document:f.doc});
+  const rejected=assert.rejects(pending,/user_cancelled/);
+  if(method==='cancel')f.find('button')[1].fire('click');
+  if(method==='timeout')f.expire();
+  if(method==='pagehide')f.events.get('pagehide')();
+  await rejected;assert.equal(calls,0);assert.equal(f.find('dialog')[0].removed,true);
+ }
 });

@@ -11,7 +11,7 @@ export function browserAuthConfiguration(clientId, tenantId, origin) {
       redirectUri: origin + "/skolary-auth/redirect.html",
     },
     cache: { cacheLocation: "localStorage" },
-    system: { popupBridgeTimeout: 5 * 60 * 1000 },
+    system: { navigatePopups: true, popupBridgeTimeout: 5 * 60 * 1000 },
   };
 }
 const normalize = value => typeof value === "string" ? value.toLowerCase() : "";
@@ -135,6 +135,50 @@ export function createExitGuard(storage,key) {
     },
     blocked() { return storage.getItem(key)==="1"; },
     allow() { storage.removeItem(key); },
+  });
+}
+
+// An asynchronous Web Lock callback can lose Safari's user activation.
+// Keep the lock held and request a fresh, trusted gesture before opening
+// a popup. Do not start a popup on startup or from a background retry.
+export function withInteractiveGesture(run,{window:win=globalThis,document:doc=globalThis.document,requiresGesture=false}={}) {
+  if(!requiresGesture && win.navigator?.userActivation?.isActive !== false) return run();
+  return new Promise((resolve,reject)=>{
+    const dialog=doc.createElement('dialog');
+    dialog.style.cssText='max-width:min(400px,85vw);box-sizing:border-box;padding:24px;border:1px solid #444;border-radius:20px;background:#141417;color:#f1f1f7;font:16px/1.5 system-ui,sans-serif';
+    const de=(win.navigator?.language||doc.documentElement.lang||'de').toLowerCase().startsWith('de');
+    const heading=doc.createElement('h2');
+    heading.textContent=de?'Microsoft-Anmeldung':'Microsoft sign-in';
+    heading.style.cssText='font-size:22px;margin:0 0 12px';
+    const text=doc.createElement('p');
+    text.textContent=de?'Tippe auf Weiter, um das Anmeldefenster zu Ã¶ffnen.':'Select Continue to open the sign-in window.';
+    const next=doc.createElement('button'),cancel=doc.createElement('button');
+    next.type=cancel.type='button';
+    next.textContent=de?'Weiter':'Continue';
+    cancel.textContent=de?'Abbrechen':'Cancel';
+    next.style.cssText='padding:10px 18px;border:0;border-radius:20px;background:#aab8ff;color:#111; font:inherit;margin:8px';
+    cancel.style.cssText='padding:10px 12px;border:0;background:transparent;color:inherit;font:inherit';
+    let ended=false,timer;
+    const cleanup=()=>{
+      if(ended)return false;
+      ended=true;win.clearTimeout(timer);win.removeEventListener('pagehide',abort);
+      dialog.remove();return true;
+    };
+    const abort=()=>{if(cleanup())reject(Error('user_cancelled'));};
+    dialog.addEventListener('cancel',e=>{e.preventDefault();abort();});
+    cancel.addEventListener('click',abort);
+    next.addEventListener('click',event=>{
+      if(!event.isTrusted||!cleanup())return;
+      // Invoke MSAL synchronously inside this trusted DOM event. Promise
+      // resolution/then would put another boundary in front of the popup.
+      try{resolve(run());}catch(error){reject(error);}
+    });
+    try {
+      dialog.append(heading,text,cancel,next);doc.body.append(dialog);
+      win.addEventListener('pagehide',abort,{once:true});
+      timer=win.setTimeout(abort,120000);
+      dialog.showModal();
+    } catch(error) {if(cleanup())reject(error);}
   });
 }
 export async function interactiveIdentity(pca,tenant,connectOneDrive) {

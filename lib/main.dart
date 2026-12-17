@@ -423,7 +423,12 @@ class _JStudiosAccessGateState extends State<JStudiosAccessGate> {
     });
 
     try {
-      if (!await _legalDocumentsReady()) return;
+      // The verified bundle was loaded before the login screen became ready.
+      // Avoid an asynchronous boundary before browser popup authentication.
+      if (LegalReleaseBundle.enabled && _verifiedLegalBundle == null) {
+        if (!await _legalDocumentsReady()) return;
+      }
+      if (!mounted || _webExitInProgress) return;
       final user = await _auth.signIn(connectOneDrive: connectOneDrive);
 
       final allowed = await _authorizeUser(user);

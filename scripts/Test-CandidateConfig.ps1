@@ -16,7 +16,7 @@ try{
  Copy-Item "$repo/lib/core/app_version.dart" "$root/lib/core/app_version.dart"
  Copy-Item "$repo/pubspec.yaml" "$root/pubspec.yaml"
  $c=Get-SkolaryCandidateConfig -Root $root
- Assert ($c.packageVersion -ceq '1.0.4+84' -and $c.compactCandidate -ceq 'Stable') 'metadata matches stable candidate'
+ Assert ($c.packageVersion -ceq '1.0.5+94' -and $c.compactCandidate -ceq 'Stable') 'metadata matches stable candidate'
  Assert ($c.dartDefines -contains '--dart-define=SKOLARY_STABLE_BRANDING=true') 'stable branding independent of authorization'
  Assert ($c.localOnly -and $c.oobe -and !$c.legalGate -and $null -eq $c.legalPin) 'local UI only without approved bundle'
  Assert ($c.dartDefines -contains '--dart-define=SKOLARY_OOBE_ENABLED=true' -and $c.dartDefines -contains '--dart-define=SKOLARY_DEVELOPER_BADGE=true' -and $c.dartDefines -contains '--dart-define=SKOLARY_LEGAL_GATE_REQUIRED=false') 'explicit flags'
@@ -42,7 +42,7 @@ try{
  $c=Get-SkolaryCandidateConfig -Root $root -ApprovedLegalBundleSha256 $pin
  Assert ($c.localOnly -and $c.legalGate -and $c.legalPin -ceq $pin) 'matching explicit pin enables only local legal candidate'
  Assert ($c.dartDefines -contains '--dart-define=SKOLARY_LEGAL_GATE_REQUIRED=true' -and $c.dartDefines -contains "--dart-define=SKOLARY_LEGAL_BUNDLE_SHA256=$pin") 'exact legal flags'
- $yaml=[IO.File]::ReadAllText("$root/pubspec.yaml").Replace('version: 1.0.4+84','version: 1.0.4+85')
+ $yaml=[IO.File]::ReadAllText("$root/pubspec.yaml").Replace('version: 1.0.5+94','version: 1.0.5+95')
  [IO.File]::WriteAllText("$root/pubspec.yaml",$yaml,$utf8)
  Reject {Get-SkolaryCandidateConfig -Root $root -ApprovedLegalBundleSha256 $pin} 'inconsistent pubspec rejected'
  # The real release policy is now pinned; both Android variants must use it.
@@ -87,7 +87,7 @@ try{
  $nativeHdGuard='HD signature writes are limited to non-OTA inspection builds until reader rollout is accepted'
  foreach($builder in @('Build-AndroidPilotCandidate.ps1','Build-WindowsPilotCandidate.ps1')){
   $builderPath=Join-Path $PSScriptRoot $builder
-  RejectMessage {& $builderPath -ConfirmLocalBuild} 'v1.0.4 b84 is a PWA-only maintenance release' "PWA-only native build rejected: $builder"
+  RejectMessage {& $builderPath -ConfirmLocalBuild} 'v1.0.5 b94 is a PWA-only maintenance release' "PWA-only native build rejected: $builder"
   RejectMessage {& $builderPath -EnableSignatureHdWrite -ConfirmLocalBuild} $nativeHdGuard "HD regular build rejected: $builder"
   RejectMessage {& $builderPath -EnableSignatureHdWrite -ConfirmLocalBuild -InspectionOnly -EnableOta} $nativeHdGuard "HD OTA build rejected: $builder"
  }
@@ -95,7 +95,11 @@ try{
  $webHdGuard='HD signature writes are limited to local web compile checks until reader rollout is accepted'
  RejectMessage {& $webBuilder -EnableSignatureHdWrite} $webHdGuard 'HD unscoped web build rejected'
  RejectMessage {& $webBuilder -EnableSignatureHdWrite -DeviceStaging} $webHdGuard 'HD web device staging rejected'
- RejectMessage {& $webBuilder -EnableSignatureHdWrite -ReleaseApprovalFile 'not-a-real-approval.json'} $webHdGuard 'HD public web build rejected'
+ # Exercise the new source-pin gate independently, then reach the unchanged HD guard.
+ $sourcePinGuard='Exact public corresponding-source commit required'
+ RejectMessage {& $webBuilder -ReleaseApprovalFile 'not-a-real-approval.json'} $sourcePinGuard 'missing public source pin rejected'
+ RejectMessage {& $webBuilder -ReleaseApprovalFile 'not-a-real-approval.json' -CorrespondingSourceCommit 'not-a-commit'} $sourcePinGuard 'malformed public source pin rejected'
+ RejectMessage {& $webBuilder -EnableSignatureHdWrite -ReleaseApprovalFile 'not-a-real-approval.json' -CorrespondingSourceCommit ('a'*40)} $webHdGuard 'HD public web build rejected'
  Assert (!$ownerActual.admissionApiId) 'code-free admission default disabled'
  $admission=Get-SkolaryCandidateConfig -Root $repo -RequireCentralAuthority -AdmissionApiId '11111111-1111-4111-8111-111111111111'
  Assert ($admission.localOnly -and $admission.dartDefines -contains '--dart-define=SKOLARY_ADMISSION_API_ID=11111111-1111-4111-8111-111111111111') 'dedicated API explicitly configured'
