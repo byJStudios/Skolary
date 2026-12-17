@@ -220,3 +220,66 @@ test('cancel, timeout, and page exit release the gesture without starting auth',
   await rejected;assert.equal(calls,0);assert.equal(f.find('dialog')[0].removed,true);
  }
 });
+
+
+test('gesture dialog renders all seven app languages with exact Unicode copy',async()=>{
+ const expected={
+  "de": [
+    "Microsoft-Anmeldung",
+    "Tippe auf Weiter, um das Anmeldefenster zu \u00f6ffnen.",
+    "Weiter",
+    "Abbrechen"
+  ],
+  "en": [
+    "Microsoft sign-in",
+    "Select Continue to open the sign-in window.",
+    "Continue",
+    "Cancel"
+  ],
+  "lb": [
+    "Microsoft-Umeldung",
+    "Tippt op Weider, fir d'Umeldungsf\u00ebnster opzemaachen.",
+    "Weider",
+    "Ofbriechen"
+  ],
+  "ru": [
+    "\u0412\u0445\u043e\u0434 \u0432 Microsoft",
+    "\u041d\u0430\u0436\u043c\u0438\u0442\u0435 \u00ab\u041f\u0440\u043e\u0434\u043e\u043b\u0436\u0438\u0442\u044c\u00bb, \u0447\u0442\u043e\u0431\u044b \u043e\u0442\u043a\u0440\u044b\u0442\u044c \u043e\u043a\u043d\u043e \u0432\u0445\u043e\u0434\u0430.",
+    "\u041f\u0440\u043e\u0434\u043e\u043b\u0436\u0438\u0442\u044c",
+    "\u041e\u0442\u043c\u0435\u043d\u0430"
+  ],
+  "pl": [
+    "Logowanie do Microsoft",
+    "Wybierz Kontynuuj, aby otworzy\u0107 okno logowania.",
+    "Kontynuuj",
+    "Anuluj"
+  ],
+  "tr": [
+    "Microsoft oturum a\u00e7ma",
+    "Oturum a\u00e7ma penceresini a\u00e7mak i\u00e7in Devam'a dokunun.",
+    "Devam",
+    "\u0130ptal"
+  ],
+  "uk": [
+    "\u0412\u0445\u0456\u0434 \u0434\u043e Microsoft",
+    "\u041d\u0430\u0442\u0438\u0441\u043d\u0456\u0442\u044c \u00ab\u041f\u0440\u043e\u0434\u043e\u0432\u0436\u0438\u0442\u0438\u00bb, \u0449\u043e\u0431 \u0432\u0456\u0434\u043a\u0440\u0438\u0442\u0438 \u0432\u0456\u043a\u043d\u043e \u0432\u0445\u043e\u0434\u0443.",
+    "\u041f\u0440\u043e\u0434\u043e\u0432\u0436\u0438\u0442\u0438",
+    "\u0421\u043a\u0430\u0441\u0443\u0432\u0430\u0442\u0438"
+  ]
+};
+ for(const [language,labels] of Object.entries(expected)){
+  const f=gestureFixture();
+  f.doc.documentElement.lang=language;
+  f.win.navigator.language=language==='en'?'de-DE':'en-US';
+  const pending=withInteractiveGesture(()=>42,{window:f.win,document:f.doc});
+  const [next,cancel]=f.find('button');
+  assert.deepEqual([f.find('h2')[0].textContent,f.find('p')[0].textContent,next.textContent,cancel.textContent],labels,language);
+  next.fire('click',{isTrusted:true});assert.equal(await pending,42);
+ }
+ for(const [app,browser,language] of [['de-AT','en-US','de'],['','pl-PL','pl'],['xx','xx','de'],['uk-UA','ru-RU','uk']]){
+  const f=gestureFixture();f.doc.documentElement.lang=app;f.win.navigator.language=browser;
+  const pending=withInteractiveGesture(()=>42,{window:f.win,document:f.doc});
+  assert.equal(f.find('p')[0].textContent,expected[language][1]);
+  f.find('button')[0].fire('click',{isTrusted:true});await pending;
+ }
+});

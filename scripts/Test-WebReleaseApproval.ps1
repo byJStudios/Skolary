@@ -134,5 +134,15 @@ try{
  Reject {Read-SkolaryWebReleaseApproval -Path $path -Commit $c -Release $v -LegalPin $record.legalSha256}
  $record.legalSha256=$h;$record['authenticatedWriterAccepted']=$true;Save
  Reject {Read-SkolaryWebReleaseApproval -Path $path -Commit $c -Release $v -LegalPin $h}
+ # b95 approval is distinct and never accepts a b94 record.
+ $record.Remove('authenticatedWriterAccepted')
+ $v='1.0.6+95';$record.release=$v;Save
+ Reject {Read-SkolaryWebReleaseApproval -Path $path -Commit $c -Release $v -LegalPin $h}
+ $record.purpose='skolary-b95-localization-owner-deferred-acceptance';Save
+ $result=Read-SkolaryWebReleaseApproval -Path $path -Commit $c -Release $v -LegalPin $h
+ if(!$result.stable){throw 'b95 approval fixture failed'}
+ $checks++
+ $record.release='1.0.5+94';Save
+ Reject {Read-SkolaryWebReleaseApproval -Path $path -Commit $c -Release '1.0.5+94' -LegalPin $h}
  "WEB_RELEASE_REVIEW_FIXTURES_OK | checks=$checks | no upload"
 }finally{Remove-Item -LiteralPath $dir -Recurse -Force}
