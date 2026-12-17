@@ -71,7 +71,7 @@ void main() {
       expect(values.length, 10);
       expect(max.size, const Size(42, 36));
       expect(max.top, greaterThanOrEqualTo(12));
-      expect(tester.getSize(find.byType(AppBar)).height, 58);
+      expect(tester.getSize(find.byType(AppBar)).height, 64);
       expect(tester.getTopLeft(find.byType(AppBar)).dy, 12);
       expect(values[8], inInclusiveRange(0, 0xFFFFFF));
       expect(values[9], 0);
@@ -85,6 +85,8 @@ void main() {
       await tester.pumpAndSettle();
       expect(controls, findsOneWidget);
       expect(tester.getRect(controls).right, lessThanOrEqualTo(440));
+      expect(tester.getSize(find.byType(AppBar)).height, 68);
+      expect(tester.getTopLeft(find.byType(AppBar)).dy, 12);
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox.shrink());
       expect(calls.any((c) => c.method == 'disable'), isTrue);

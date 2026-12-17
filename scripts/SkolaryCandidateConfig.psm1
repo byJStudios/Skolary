@@ -3,7 +3,7 @@ $ErrorActionPreference='Stop'
 Import-Module (Join-Path $PSScriptRoot 'SkolaryDeploymentConfig.psm1') -Force
 function Get-SkolaryCandidateConfig {
  [CmdletBinding()]
- param([Parameter(Mandatory)][string]$Root,[string]$ApprovedLegalBundleSha256,[switch]$TesterCandidate,[switch]$WebCandidate,[switch]$RequireCentralAuthority,[switch]$EnableSignatureCloudPreview,[switch]$EnableVerifiedSignatureV3Preview,[switch]$EnableSignatureHdWrite,[string]$AdmissionApiId,[switch]$EnableDirectoryAdmission,[switch]$EnableOta,[string]$OtaChannel,[switch]$EnableAndroidInstallHandoff,[switch]$EnableWindowsInstallHandoff)
+ param([Parameter(Mandatory)][string]$Root,[string]$ApprovedLegalBundleSha256,[switch]$TesterCandidate,[switch]$WebCandidate,[switch]$RequireCentralAuthority,[switch]$EnableSignatureCloudPreview,[switch]$EnableVerifiedSignatureV3Preview,[switch]$EnableSignatureHdWrite,[string]$AdmissionApiId,[switch]$EnableDirectoryAdmission,[switch]$EnableOta,[string]$OtaChannel,[switch]$EnableAndroidInstallHandoff,[switch]$EnableWindowsInstallHandoff,[string]$ProfilePreviewEvidence,[switch]$OwnerProfileOta,[switch]$EnableOwnerAnalyticsPanel,[switch]$EnableAnalyticsConsentUi,[switch]$PublicProfileCandidate)
  $deployment=Get-SkolaryDeploymentConfig -Root $Root
  $source=[IO.File]::ReadAllText((Join-Path $Root 'lib/core/app_version.dart'))
  $yaml=[IO.File]::ReadAllText((Join-Path $Root 'pubspec.yaml'))
@@ -14,8 +14,8 @@ function Get-SkolaryCandidateConfig {
  }
  $name=Read-Constant 'name' '[0-9]+\.[0-9]+\.[0-9]+'
  $build=Read-Constant 'build' '[1-9][0-9]*'
- $candidate=Read-Constant 'candidate' 'Stable'
- $short=Read-Constant 'compactCandidate' 'Stable'
+ $candidate=Read-Constant 'candidate' 'Stable|Beta'
+ $short=Read-Constant 'compactCandidate' 'Stable|Beta'
  $package="$name+$build"
  $m=[regex]::Matches($yaml,'(?m)^version:\s*([0-9]+\.[0-9]+\.[0-9]+\+[0-9]+)\s*$')
  if($m.Count -ne 1 -or $m[0].Groups[1].Value -cne $package -or $candidate -cne $short){
@@ -23,7 +23,14 @@ function Get-SkolaryCandidateConfig {
  }
  # Current engineering candidate is local-only. Historical releases
  # remain frozen in their source commits. No hosted approval by inference.
- if($package -cne '1.0.4+84' -or $short -cne 'Stable'){throw 'Unknown local candidate policy'}
+ $profileLane=($package -ceq '1.1.0+96' -and $short -ceq 'Stable')
+ $publicProfile=$PublicProfileCandidate -and $profileLane -and ([bool]$TesterCandidate -xor [bool]$WebCandidate) -and !$OwnerProfileOta -and $ProfilePreviewEvidence -and $EnableAnalyticsConsentUi -and $EnableDirectoryAdmission -and $AdmissionApiId -and $EnableVerifiedSignatureV3Preview -and $EnableSignatureCloudPreview -and !$EnableSignatureHdWrite -and (!$EnableOta -or ($TesterCandidate -and $OtaChannel -ceq 'stable' -and ([bool]$EnableAndroidInstallHandoff -xor [bool]$EnableWindowsInstallHandoff)))
+ if($PublicProfileCandidate -and !$publicProfile){throw 'Explicit complete v1.1.0 ordinary-account release candidate configuration required'}
+ if(!$profileLane -and ($package -cne '1.0.4+84' -or $short -cne 'Stable')){throw 'Unknown local candidate policy'}
+ $privateProfileOta=$OwnerProfileOta -and $profileLane -and $EnableOta -and $OtaChannel -ceq 'owner' -and !$TesterCandidate -and !$WebCandidate -and $EnableAndroidInstallHandoff -and !$EnableWindowsInstallHandoff -and $ProfilePreviewEvidence
+ if($OwnerProfileOta -and !$privateProfileOta){throw 'Explicit private Android Owner profile test only'}
+ if($profileLane -and $EnableOta -and !$privateProfileOta -and !$publicProfile){throw 'v1.1.0 development lane is local-only; OTA is not authorized'}
+ if($ProfilePreviewEvidence -and !$profileLane){throw 'Profile preview requires v1.1.0 local development lane'}
  $bundle=Join-Path $Root 'assets/legal/release_bundle.json'
  $pinFile=Join-Path $Root 'scripts/skolary-legal-bundle.sha256'
  if(Test-Path -LiteralPath $pinFile){
@@ -84,6 +91,21 @@ function Get-SkolaryCandidateConfig {
  if($EnableDirectoryAdmission -and !$AdmissionApiId){throw 'Directory admission requires the dedicated API configuration'}
  $directoryFlag=if($EnableDirectoryAdmission){'true'}else{'false'}
  $defines+="--dart-define=SKOLARY_ADMISSION_DIRECTORY_ENABLED=$directoryFlag"
+ $profilePreview=$false
+ $profileEvidenceSha256=$null
+ if($ProfilePreviewEvidence){
+  if(!$central -or !$legal -or !$EnableDirectoryAdmission -or !$AdmissionApiId -or ((!$TesterCandidate -and !$WebCandidate) -and !$privateProfileOta) -or ($EnableOta -and !$privateProfileOta -and !$publicProfile)){throw 'Profile preview requires local ordinary-account admission and pinned legal/authority configuration'}
+  $e=Get-Content -LiteralPath $ProfilePreviewEvidence -Raw|ConvertFrom-Json
+  if($e.status -cne 'OWNER_REPORTED_LIVE_PROFILE_CAS_PASS' -or $e.source -cne '4a893145d8ab15db66cb27a28da5ac7c4e368e91' -or $e.staleRejected -isnot [bool] -or !$e.staleRejected -or $e.raceRejected -isnot [bool] -or !$e.raceRejected -or $e.cleaned -isnot [bool] -or !$e.cleaned -or $e.productionProfileChanged -isnot [bool] -or $e.productionProfileChanged -or $e.manifestSha256 -cnotmatch '^[a-f0-9]{64}$'){throw 'Exact successful profile CAS diagnostic evidence required'}
+  $profilePreview=$true
+  $profileEvidenceSha256=(Get-FileHash -LiteralPath $ProfilePreviewEvidence -Algorithm SHA256).Hash.ToLowerInvariant()
+  $defines+=@('--dart-define=SKOLARY_PROFILE_SYNC_ENABLED=true','--dart-define=SKOLARY_PROFILE_GRAPH_CAS_VERIFIED=true')
+ }
+ if($privateProfileOta){$defines+='--dart-define=SKOLARY_PROFILE_OWNER_ONLY=true'}
+ if($EnableOwnerAnalyticsPanel -and (!$profileLane -or $TesterCandidate -or $WebCandidate -or !$central -or !$legal -or !$EnableDirectoryAdmission -or !$AdmissionApiId -or ($EnableOta -and !$privateProfileOta))){throw 'Owner analytics panel requires private native owner candidate'}
+ $defines+=("--dart-define=SKOLARY_OWNER_ANALYTICS_PANEL="+$(if($EnableOwnerAnalyticsPanel){'true'}else{'false'}))
+ if($EnableAnalyticsConsentUi -and (!$profileLane -or !$central -or !$legal -or !$EnableDirectoryAdmission -or !$AdmissionApiId -or !$ProfilePreviewEvidence)){throw 'Analytics choice requires a gated v1.1.0 candidate'}
+ $defines+=("--dart-define=SKOLARY_ANALYTICS_CONSENT_UI="+$(if($EnableAnalyticsConsentUi){'true'}else{'false'}))
  $signatureFlag=if($EnableSignatureCloudPreview){'true'}else{'false'}
  $defines+="--dart-define=SKOLARY_SIGNATURE_CLOUD_ENABLED=$signatureFlag"
  $v3Flag=if($EnableVerifiedSignatureV3Preview){'true'}else{'false'}
@@ -168,6 +190,7 @@ function Get-SkolaryCandidateConfig {
  [pscustomobject]@{
   name=$name;build=$build;candidate=$candidate;compactCandidate=$short;packageVersion=$package
   localOnly=$true;testerCandidate=[bool]$TesterCandidate;webCandidate=[bool]$WebCandidate;developerBadge=(!$TesterCandidate -and !$WebCandidate);adminEnabled=(!$TesterCandidate -and !$WebCandidate);centralAuthority=$central;oobe=$true;legalGate=$legal;legalPin=if($legal){$ApprovedLegalBundleSha256}else{$null}
+  publicProfileCandidate=[bool]$publicProfile;profilePreview=$profilePreview;profileEvidenceSha256=$profileEvidenceSha256;ownerProfileOta=[bool]$privateProfileOta;ownerAnalyticsPanel=[bool]$EnableOwnerAnalyticsPanel;analyticsConsentUi=[bool]$EnableAnalyticsConsentUi
   signatureCloudPreview=[bool]$EnableSignatureCloudPreview
   signatureV3Preview=[bool]$EnableVerifiedSignatureV3Preview
   signatureHdWrite=[bool]$EnableSignatureHdWrite

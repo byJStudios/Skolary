@@ -48,6 +48,41 @@ void main() {
     false,
     'real-shaped identity excluded from synthetic',
   );
+  const ownerTest = bool.fromEnvironment('EXPECT_OWNER_PROFILE_APP');
+  final local = Uri.parse('http://localhost:8765/private-preview/');
+  check(
+    JStudiosAppVersion.permitsOwnerProfileWebApp(local, tenant, user),
+    ownerTest,
+    'owner profile app',
+  );
+  check(
+    JStudiosAppVersion.permitsOwnerProfileWebApp(local, tenant, tenant),
+    false,
+    'wrong owner',
+  );
+  check(
+    JStudiosAppVersion.permitsOwnerProfileWebApp(local, user, user),
+    false,
+    'wrong tenant',
+  );
+  check(
+    JStudiosAppVersion.permitsOwnerProfileWebApp(
+      Uri.parse('https://skolary-jstudios.pages.dev/private-preview/'),
+      tenant,
+      user,
+    ),
+    false,
+    'production excluded',
+  );
+  check(
+    JStudiosAppVersion.permitsOwnerProfileWebApp(
+      Uri.parse('http://localhost:8765/'),
+      tenant,
+      user,
+    ),
+    false,
+    'wrong route',
+  );
   // CLI probe success marker.
   // ignore: avoid_print
   print('STABLE_WRITER_GATE_OK');

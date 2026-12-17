@@ -1,6 +1,6 @@
 const strings = {
   "de": {
-    "workspaceBlocked": "Beende offene Eingaben und kehre zur Übersicht oder zum Portal zurück. Versuche es erneut.",
+    "workspaceBlocked": "Beende offene Eingaben und versuche es erneut.",
     "later": "Später",
     "lockTitle": "Skolary ist noch geöffnet",
     "lockWait": "Schließe die andere Skolary-Instanz. Hier geht es dann automatisch weiter.",
@@ -28,7 +28,7 @@ const strings = {
     "legacyReopen": "Schließe Skolary vollständig über die App-Übersicht und öffne es erneut über das Startbildschirm-Icon. Lösche keine App-Daten."
   },
   "en": {
-    "workspaceBlocked": "Finish open edits and return to the overview or portal. Try again.",
+    "workspaceBlocked": "Finish open edits and try again.",
     "later": "Later",
     "lockTitle": "Skolary is still open",
     "lockWait": "Close the other Skolary instance. This one will continue automatically.",
@@ -56,7 +56,7 @@ const strings = {
     "legacyReopen": "Close Skolary completely in the app switcher and reopen it from the home screen icon. Do not delete app data."
   },
   "lb": {
-    "workspaceBlocked": "Schléiss oppen Ännerungen of a géi zeréck op d'Iwwersiicht oder de Portal. Probéier nach eng Kéier.",
+    "workspaceBlocked": "Schléiss oppen Ännerungen of a probéier nach eng Kéier.",
     "later": "Méi spéit",
     "lockTitle": "Skolary ass nach op",
     "lockWait": "Maach déi aner Skolary-Instanz zou. Hei geet et dann automatesch weider.",
@@ -84,7 +84,7 @@ const strings = {
     "legacyReopen": "Maach Skolary komplett an der App-Iwwersiicht zou an öffne se nees iwwer d’Startbildschierm-Ikon. Läscht keng App-Daten."
   },
   "ru": {
-    "workspaceBlocked": "Завершите редактирование и вернитесь к обзору или порталу. Повторите попытку.",
+    "workspaceBlocked": "Завершите редактирование и повторите попытку.",
     "later": "Позже",
     "lockTitle": "Skolary уже открыт",
     "lockWait": "Закрой другое окно Skolary. Здесь работа продолжится автоматически.",
@@ -112,7 +112,7 @@ const strings = {
     "legacyReopen": "Полностью закройте Skolary в списке приложений и снова откройте с главного экрана. Не удаляйте данные приложения."
   },
   "pl": {
-    "workspaceBlocked": "Zakończ edycję i wróć do przeglądu lub portalu. Spróbuj ponownie.",
+    "workspaceBlocked": "Zakończ edycję i spróbuj ponownie.",
     "later": "Później",
     "lockTitle": "Skolary jest już otwarte",
     "lockWait": "Zamknij drugie okno Skolary. Tutaj aplikacja uruchomi się automatycznie.",
@@ -140,7 +140,7 @@ const strings = {
     "legacyReopen": "Zamknij całkowicie Skolary w przełączniku aplikacji i otwórz ponownie z ekranu głównego. Nie usuwaj danych aplikacji."
   },
   "tr": {
-    "workspaceBlocked": "Açık düzenlemeleri tamamla, genel bakışa veya portala dön ve tekrar dene.",
+    "workspaceBlocked": "Açık düzenlemeleri tamamla ve tekrar dene.",
     "later": "Daha sonra",
     "lockTitle": "Skolary zaten açık",
     "lockWait": "Diğer Skolary oturumunu kapat. Burada otomatik olarak devam edeceksin.",
@@ -168,7 +168,7 @@ const strings = {
     "legacyReopen": "Skolary uygulamasını uygulama değiştiricisinden tamamen kapatıp ana ekran simgesinden tekrar aç. Uygulama verilerini silme."
   },
   "uk": {
-    "workspaceBlocked": "Завершіть редагування й поверніться до огляду або порталу. Спробуйте ще раз.",
+    "workspaceBlocked": "Завершіть редагування й спробуйте ще раз.",
     "later": "Пізніше",
     "lockTitle": "Skolary вже відкрито",
     "lockWait": "Закрий інше вікно Skolary. Тут застосунок продовжить роботу автоматично.",

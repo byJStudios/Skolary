@@ -53,6 +53,61 @@ void main() {
     );
   }
 
+  testWidgets(
+    'Workspace header stays aligned across compact and wide layouts',
+    (tester) async {
+      await setScreen(tester, 320);
+      var syncTaps = 0;
+      for (final width in [320.0, 390.0, 600.0, 760.0, 1000.0, 1440.0]) {
+        tester.view.physicalSize = Size(width, 900);
+        for (final dark in [false, true]) {
+          await tester.pumpWidget(
+            MaterialApp(
+              theme: ThemeData.light(),
+              darkTheme: ThemeData.dark(),
+              themeMode: dark ? ThemeMode.dark : ThemeMode.light,
+              home: JStudiosV040Navigation(
+                titles: titles,
+                icons: icons,
+                selectedIndex: 0,
+                onSelect: (_) {},
+                onProfileTap: () {},
+                profileLabel: 'Profil',
+                profileName: 'Testperson',
+                moreLabel: 'Mehr',
+                oled: dark,
+                reduceMotion: true,
+                showDeveloperBadge: true,
+                syncBadge: IconButton(
+                  key: const ValueKey('header-test-sync'),
+                  icon: const Icon(Icons.cloud_done_outlined),
+                  onPressed: () => syncTaps++,
+                ),
+                content: const Center(child: Text('Dashboard-Inhalt')),
+              ),
+            ),
+          );
+          await tester.pumpAndSettle();
+          expect(tester.takeException(), isNull);
+          final header = tester.getRect(find.byType(AppBar));
+          final logo = tester.getRect(
+            find.byKey(const ValueKey('skolary-workspace-wordmark')),
+          );
+          final sync = tester.getRect(
+            find.byKey(const ValueKey('header-test-sync')),
+          );
+          expect(logo.left, greaterThanOrEqualTo(header.left));
+          expect(logo.right, lessThan(sync.left));
+          expect(logo.top, greaterThanOrEqualTo(header.top));
+          expect(logo.bottom, lessThanOrEqualTo(header.bottom));
+          expect(sync.right, lessThanOrEqualTo(header.right));
+          await tester.tap(find.byKey(const ValueKey('header-test-sync')));
+        }
+      }
+      expect(syncTaps, 12);
+    },
+  );
+
   testWidgets('Compact zeigt Bottom-Pill ohne Rail', (tester) async {
     await setScreen(tester, 390);
 

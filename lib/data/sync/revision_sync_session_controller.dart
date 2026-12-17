@@ -125,6 +125,19 @@ class RevisionSyncSessionController extends ChangeNotifier {
   bool _closed = false, _disposed = false, _busy = false;
   final _manualUpdateDrain = SyncDrainGate();
   bool Function()? _importGate;
+  ValueChanged<bool>? _analyticsResult;
+  void setAnalyticsResult(ValueChanged<bool>? callback) {
+    _analyticsResult = active ? callback : null;
+  }
+
+  void _reportAnalytics(bool ok) {
+    if (active) {
+      try {
+        _analyticsResult?.call(ok);
+      } catch (_) {}
+    }
+  }
+
   RevisionMigrationReview? migrationReview;
   String? _verifiedBackupAnchor;
   RevisionJoinReview? joinReview;
@@ -342,6 +355,7 @@ class RevisionSyncSessionController extends ChangeNotifier {
       runStep: replica.run,
       changes: session.changes,
       sessionActive: () => active,
+      onAnalyticsResult: _reportAnalytics,
       startEnabled: false,
     );
     _center!.addListener(_changed);
@@ -522,6 +536,7 @@ class RevisionSyncSessionController extends ChangeNotifier {
         runStep: _replica!.run,
         changes: session.changes,
         sessionActive: () => active,
+        onAnalyticsResult: _reportAnalytics,
         startEnabled: false,
       );
       _center!.addListener(_changed);
@@ -534,6 +549,7 @@ class RevisionSyncSessionController extends ChangeNotifier {
     _closed = true;
     unawaited(_manualUpdateDrain.seal());
     _importGate = null;
+    _analyticsResult = null;
     session.revoke();
     _center?.removeListener(_changed);
     _center?.dispose();

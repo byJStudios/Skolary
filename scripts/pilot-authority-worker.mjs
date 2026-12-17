@@ -3,21 +3,19 @@ import { createRegistry, handleRequest, publicFailure } from './pilot-authority-
 import { verifyAdmissionToken, resolveAdmissionLogin, handleAdmissionRequest } from './pilot-admission.mjs';
 import { claimVerifiedWebAccount } from './pilot-web-admission.mjs';
 import { handleOwnerOta, isOwnerOtaPath } from './owner-ota-worker.mjs';
+import { handleAnalyticsRequest } from './product-analytics.mjs';
 
 // One fixed EU-jurisdiction object per pilot. The live deployment remains
-// separately gated; alarms only remove expired idempotency receipts.
+// separately gated; alarms remove expired idempotency receipts and analytics rows.
 export class PilotRegistry extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env);
     ctx.blockConcurrencyWhile(async () => {
       this.registry = await createRegistry(ctx.storage, env, Date.now,
         deadline => this.armReceiptCleanup(deadline));
-      // Do not override an existing alarm when woken from hibernation.
-      const current = await ctx.storage.getAlarm();
-      if (current === null) {
-        const deadline = this.registry.nextReceiptDeadline();
-        if (deadline !== null) await ctx.storage.setAlarm(Math.max(Date.now(), deadline));
-      }
+      // Preserve an earlier alarm; arm the earliest pending cleanup deadline.
+      const deadline = this.registry.nextCleanupDeadline();
+      if (deadline !== null) await this.armReceiptCleanup(deadline);
     });
   }
   async armReceiptCleanup(deadline) {
@@ -27,7 +25,9 @@ export class PilotRegistry extends DurableObject {
     }
   }
   async alarm() {
-    const deadline = await this.registry.pruneReceipts();
+    await this.registry.pruneReceipts();
+    await this.registry.pruneAnalytics();
+    const deadline = this.registry.nextCleanupDeadline();
     if (deadline !== null) await this.armReceiptCleanup(deadline);
   }
   async admit(token,session=null) {
@@ -54,6 +54,31 @@ export class PilotRegistry extends DurableObject {
       return publicFailure(error);
     }
   }
+    async analyticsPreference(token,request) {
+      try {
+        const principal=await verifyAdmissionToken(token,{
+          tenant:this.env.SKOLARY_TENANT,clientId:this.env.SKOLARY_CLIENT_ID,
+          audience:this.env.SKOLARY_ADMISSION_AUDIENCE,requireMember:true,
+        });
+        return {status:200,body:{result:await this.registry.analyticsPreference(principal,request)}};
+      }catch(error){
+        if(error?.message==='admission_unauthorized')return {status:403,body:{error:'analytics_denied'}};
+        return publicFailure(error);
+      }
+    }
+  async ingestAnalytics(token,report) {
+    if(!this.registry.analyticsEnabled)return {status:404,body:{error:'not_found'}};
+    try {
+      const principal=await verifyAdmissionToken(token,{
+        tenant:this.env.SKOLARY_TENANT,clientId:this.env.SKOLARY_CLIENT_ID,
+        audience:this.env.SKOLARY_ADMISSION_AUDIENCE,requireMember:true,
+      });
+      return {status:200,body:{result:await this.registry.ingestAnalytics(principal,report)}};
+    } catch(error) {
+      if(error?.message==='admission_unauthorized')return {status:403,body:{error:'analytics_denied'}};
+      return publicFailure(error);
+    }
+  }
   async execute(envelope) {
     try {
       return { status: 200, body: { result: await this.registry.execute(envelope) } };
@@ -66,6 +91,17 @@ export class PilotRegistry extends DurableObject {
 export default {
   async fetch(request, env) {
     if(isOwnerOtaPath(new URL(request.url).pathname)) return handleOwnerOta(request,env);
+    if(new URL(request.url).pathname==='/v1/analytics/preference'){
+        // Keep withdrawals possible even during a collection shutdown.
+        return handleAnalyticsRequest(request,
+          env.SKOLARY_ADMISSION_ENABLED==='true'&&env.SKOLARY_ADMISSION_DIRECTORY_ENABLED==='true',
+          (token,choice)=>env.PILOT_REGISTRY.jurisdiction('eu').getByName('skolary-pilot-v1').analyticsPreference(token,choice),Date.now,true);
+      }
+    if(new URL(request.url).pathname==='/v1/analytics/daily'){
+      return handleAnalyticsRequest(request,
+        env.SKOLARY_ANALYTICS_ENABLED==='true'&&env.SKOLARY_ADMISSION_ENABLED==='true'&&env.SKOLARY_ADMISSION_DIRECTORY_ENABLED==='true',
+        (token,report)=>env.PILOT_REGISTRY.jurisdiction('eu').getByName('skolary-pilot-v1').ingestAnalytics(token,report));
+    }
     if(new URL(request.url).pathname==='/v1/admission/claim') {
       return handleAdmissionRequest(request, env.SKOLARY_ADMISSION_ENABLED==='true',
         (token,session)=>env.PILOT_REGISTRY.jurisdiction('eu').getByName('skolary-pilot-v1').admit(token,session),

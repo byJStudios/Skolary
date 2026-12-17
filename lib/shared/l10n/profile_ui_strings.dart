@@ -5,6 +5,12 @@ enum ProfileUiMessage {
   changePhoto,
   remove,
   photoLocal,
+  photoSync,
+  syncConflict,
+  syncKeepLocal,
+  syncKeepCloud,
+  syncPending,
+  syncUnavailable,
   displayName,
   biography,
   flag,
@@ -37,6 +43,14 @@ class ProfileUiStrings {
       );
   static const _values = <String, Map<ProfileUiMessage, String>>{
     'de': {
+      ProfileUiMessage.photoSync:
+          "Profilbild und Profil werden mit deinem OneDrive synchronisiert.",
+      ProfileUiMessage.syncConflict: "Profilkonflikt",
+      ProfileUiMessage.syncKeepLocal: "Dieses Gerät",
+      ProfileUiMessage.syncKeepCloud: "OneDrive",
+      ProfileUiMessage.syncPending:
+          "Profil lokal gespeichert – Synchronisation ausstehend.",
+      ProfileUiMessage.syncUnavailable: "Profilsynchronisation nicht verfügbar. Lokaler Bestand bleibt erhalten.",
       ProfileUiMessage.edit: "Mein Profil bearbeiten",
       ProfileUiMessage.nameRequired: "Bitte einen Anzeigenamen eintragen.",
       ProfileUiMessage.choosePhoto: "Bild auswählen",
@@ -63,6 +77,14 @@ class ProfileUiStrings {
       ProfileUiMessage.saveFailed: "Profil konnte nicht gespeichert werden",
     },
     'en': {
+      ProfileUiMessage.photoSync:
+          "Your photo and profile sync with your OneDrive.",
+      ProfileUiMessage.syncConflict: "Profile conflict",
+      ProfileUiMessage.syncKeepLocal: "This device",
+      ProfileUiMessage.syncKeepCloud: "OneDrive",
+      ProfileUiMessage.syncPending: "Profile saved locally – sync pending.",
+      ProfileUiMessage.syncUnavailable:
+          "Profile sync unavailable. Local data is retained.",
       ProfileUiMessage.edit: "Edit my profile",
       ProfileUiMessage.nameRequired: "Please enter a display name.",
       ProfileUiMessage.choosePhoto: "Choose photo",
@@ -91,6 +113,15 @@ class ProfileUiStrings {
       ProfileUiMessage.saveFailed: "Could not save profile",
     },
     'lb': {
+      ProfileUiMessage.photoSync:
+          "Profilbild a Profil gi mat dengem OneDrive synchroniséiert.",
+      ProfileUiMessage.syncConflict: "Profilkonflikt",
+      ProfileUiMessage.syncKeepLocal: "Dësen Apparat",
+      ProfileUiMessage.syncKeepCloud: "OneDrive",
+      ProfileUiMessage.syncPending:
+          "Profil lokal gespäichert – Synchronisatioun steet aus.",
+      ProfileUiMessage.syncUnavailable:
+          "Profilsynchronisatioun net verfügbar. Lokal Date bleiwen erhalen.",
       ProfileUiMessage.edit: "Mäi Profil änneren",
       ProfileUiMessage.nameRequired: "Gëff w.e.g. en ugewisenen Numm an.",
       ProfileUiMessage.choosePhoto: "Bild auswielen",
@@ -117,6 +148,14 @@ class ProfileUiStrings {
       ProfileUiMessage.saveFailed: "Profil konnt net gespäichert ginn",
     },
     'ru': {
+      ProfileUiMessage.photoSync: "Фото и профиль синхронизируются с OneDrive.",
+      ProfileUiMessage.syncConflict: "Конфликт профиля",
+      ProfileUiMessage.syncKeepLocal: "Это устройство",
+      ProfileUiMessage.syncKeepCloud: "OneDrive",
+      ProfileUiMessage.syncPending:
+          "Профиль сохранён локально – ожидается синхронизация.",
+      ProfileUiMessage.syncUnavailable:
+          "Синхронизация профиля недоступна. Локальные данные сохранены.",
       ProfileUiMessage.edit: "Изменить мой профиль",
       ProfileUiMessage.nameRequired: "Введи отображаемое имя.",
       ProfileUiMessage.choosePhoto: "Выбрать фото",
@@ -144,6 +183,14 @@ class ProfileUiStrings {
       ProfileUiMessage.saveFailed: "Не удалось сохранить профиль",
     },
     'pl': {
+      ProfileUiMessage.photoSync:
+          "Zdjęcie i profil synchronizują się z OneDrive.",
+      ProfileUiMessage.syncConflict: "Konflikt profilu",
+      ProfileUiMessage.syncKeepLocal: "To urządzenie",
+      ProfileUiMessage.syncKeepCloud: "OneDrive",
+      ProfileUiMessage.syncPending:
+          "Profil zapisany lokalnie – oczekuje na synchronizację.",
+      ProfileUiMessage.syncUnavailable: "Synchronizacja profilu niedostępna. Dane lokalne pozostają zachowane.",
       ProfileUiMessage.edit: "Edytuj mój profil",
       ProfileUiMessage.nameRequired: "Wpisz nazwę wyświetlaną.",
       ProfileUiMessage.choosePhoto: "Wybierz zdjęcie",
@@ -171,6 +218,14 @@ class ProfileUiStrings {
       ProfileUiMessage.saveFailed: "Nie udało się zapisać profilu",
     },
     'tr': {
+      ProfileUiMessage.photoSync: "Fotoğraf ve profil OneDrive ile eşitlenir.",
+      ProfileUiMessage.syncConflict: "Profil çakışması",
+      ProfileUiMessage.syncKeepLocal: "Bu cihaz",
+      ProfileUiMessage.syncKeepCloud: "OneDrive",
+      ProfileUiMessage.syncPending:
+          "Profil yerel olarak kaydedildi – eşitleme bekleniyor.",
+      ProfileUiMessage.syncUnavailable:
+          "Profil eşitlemesi kullanılamıyor. Yerel veriler korunuyor.",
       ProfileUiMessage.edit: "Profilimi düzenle",
       ProfileUiMessage.nameRequired: "Lütfen bir görünen ad gir.",
       ProfileUiMessage.choosePhoto: "Fotoğraf seç",
@@ -199,6 +254,14 @@ class ProfileUiStrings {
       ProfileUiMessage.saveFailed: "Profil kaydedilemedi",
     },
     'uk': {
+      ProfileUiMessage.photoSync: "Фото та профіль синхронізуються з OneDrive.",
+      ProfileUiMessage.syncConflict: "Конфлікт профілю",
+      ProfileUiMessage.syncKeepLocal: "Цей пристрій",
+      ProfileUiMessage.syncKeepCloud: "OneDrive",
+      ProfileUiMessage.syncPending:
+          "Профіль збережено локально – очікується синхронізація.",
+      ProfileUiMessage.syncUnavailable:
+          "Синхронізація профілю недоступна. Локальні дані збережено.",
       ProfileUiMessage.edit: "Редагувати мій профіль",
       ProfileUiMessage.nameRequired: "Введи відображуване ім’я.",
       ProfileUiMessage.choosePhoto: "Вибрати фото",

@@ -178,4 +178,37 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
     },
   );
+  testWidgets(
+    'analytics bridge follows its own admitted lease, not handoff readiness',
+    (tester) async {
+      ValueChanged<bool>? report;
+      final results = <bool>[];
+      bool active = true;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: WebWorkspaceUpdateHost(
+            enabled: true,
+            language: 'en',
+            workspaceActive: () => false,
+            prepare: (_, _) async => null,
+            onAnalyticsResult: results.add,
+            analyticsActive: () => active,
+            bind: (_) => () {},
+            bindAnalytics: (callback) {
+              report = callback;
+              return () => report = null;
+            },
+            child: const Scaffold(body: Text('Workspace')),
+          ),
+        ),
+      );
+      report!(true);
+      expect(results, [true]);
+      active = false;
+      report!(false);
+      expect(results, [true]);
+      await tester.pumpWidget(const SizedBox.shrink());
+      expect(report, isNull);
+    },
+  );
 }

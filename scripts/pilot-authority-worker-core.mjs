@@ -1,5 +1,6 @@
 // Production-target protocol core; no deployment or real keys in this file.
 // Uses standard WebCrypto and a SQLite Durable Object storage interface.
+import {createAnalytics, validatePreference} from './product-analytics.mjs';
 export const CAPACITY = 100;
 export const DOMAIN = 'skolary-pilot-admin-v1';
 export const ISSUER = 'skolary-pilot-authority-v1';
@@ -84,7 +85,7 @@ async function parseCommand(envelope, config, now) {
   if (!Array.isArray(command) || command.length !== 8) fail(400, 'invalid_command');
   const [version, domain, tenant, op, id, timestamp, email, days] = command;
   if (version !== 1 || domain !== DOMAIN || tenant !== config.tenant ||
-      !['issue', 'list', 'migrate', 'snapshot', 'erase', 'approval_list', 'approval_snapshot', 'approve', 'approve_directory', 'revoke'].includes(op) || decode(id, 22).length !== 16 ||
+      !['issue', 'list', 'migrate', 'snapshot', 'erase', 'approval_list', 'approval_snapshot', 'approve', 'approve_directory', 'revoke', 'analytics_summary', 'analytics_accounts', 'analytics_devices', 'analytics_owner_choice', 'analytics_confirm_prior', 'analytics_owner_choice_v2', 'analytics_confirm_prior_v2', 'analytics_dashboard', 'analytics_roster', 'analytics_confirm_prior_v3', 'analytics_archive_status', 'analytics_archive_day', 'analytics_archive_keys'].includes(op) || decode(id, 22).length !== 16 ||
       !Number.isSafeInteger(timestamp) || Math.abs(now - timestamp) > MAX_AGE_MS) {
     fail(403, 'invalid_or_expired_command');
   }
@@ -111,6 +112,19 @@ async function parseCommand(envelope, config, now) {
     } else if (decode(days,43).length !== 32) {
       fail(400, 'invalid_erasure_confirmation');
     }
+  } else if(['analytics_devices','analytics_owner_choice','analytics_confirm_prior','analytics_owner_choice_v2','analytics_confirm_prior_v2','analytics_confirm_prior_v3'].includes(op)){
+    const confirm=['analytics_confirm_prior','analytics_confirm_prior_v2','analytics_confirm_prior_v3'].includes(op);
+    const rangeDevice=op==='analytics_devices'&&Array.isArray(days);
+    if(rangeDevice&&(days.length!==2||![7,30,90].includes(days[1])))fail(400,'invalid_analytics_range');
+    const oid=(confirm||rangeDevice)&&Array.isArray(days)?days[0]:days;
+    if(confirm&&(!Array.isArray(days)||days.length!==2||
+       !(days[1]===null||(typeof days[1]==='string'&&/^[a-f0-9]{32}$/.test(days[1])))))fail(400,'invalid_analytics_choice');
+    if(typeof email!=='string'||email.length>254||email!==email.trim().toLowerCase()||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/u.test(email)||
+      typeof oid!=='string'||!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(oid))fail(400,'invalid_analytics_account');
+  } else if(['analytics_archive_day','analytics_archive_keys'].includes(op)) {
+    if(email!==null||!Number.isSafeInteger(days)||days<0)fail(400,'invalid_analytics_archive_day');
+  } else if(['analytics_summary','analytics_accounts','analytics_dashboard'].includes(op)) {
+    if(email!==null||!(days===null||[7,30,90].includes(days)))fail(400,'invalid_analytics_range');
   } else if (email !== null || days !== null) {
     fail(400, 'invalid_command');
   }
@@ -219,8 +233,46 @@ export async function createRegistry(storage, env, clock = Date.now, scheduleRec
     return first === null ? null : first + RECEIPT_RETENTION_MS;
   };
 
+  const requireAnalyticsAdmission = principal => {
+    if(!config.directoryApprovals||principal?.tenant!==config.tenant||principal.member!==true||
+      !Number.isSafeInteger(principal.expires)||principal.expires<=clock()||
+      !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(principal.oid??''))fail(403,'admission_denied');
+    const {records,erased}=allocation();
+    const bound=rows('SELECT seat FROM account_bindings WHERE oid=?',principal.oid)[0];
+    const record=bound?records[bound.seat-1]:null;
+    if(!record||erased(record)||record.approved!==1)fail(403,'admission_denied');
+    return record.seat;
+  };
+  const analytics=await createAnalytics(storage,env,clock,requireCurrentConfiguration,requireAnalyticsAdmission,scheduleReceiptCleanup);
   return {
     nextReceiptDeadline,
+    async analyticsPreference(principal,request) {
+      if(!analytics)fail(404,'analytics_disabled');
+      try{validatePreference(request);return await analytics.preference(principal,request);}
+      catch(error){
+        if(error?.message==='invalid_analytics_preference')fail(400,'invalid_analytics_preference');
+        if(error?.message==='analytics_choice_changed')fail(409,'analytics_choice_changed');
+        if(error?.message==='analytics_disabled')fail(503,'analytics_disabled');
+        throw error;
+      }
+    },
+    async ingestAnalytics(principal,report) {
+      if(!analytics?.enabled)fail(404,'analytics_disabled');
+      try{return await analytics.ingest(principal,report);}
+      catch(error){
+        if(error?.message==='invalid_analytics_report')fail(400,'invalid_analytics_report');
+        if(error?.message==='analytics_consent_required')fail(403,'analytics_consent_required');
+        if(error?.message==='analytics_detail_disabled')fail(403,'analytics_detail_disabled');
+        if(error?.message==='analytics_daily_capacity')fail(429,'analytics_daily_capacity');
+        throw error;
+      }
+    },
+    async pruneAnalytics(){if(analytics)await analytics.prune();},
+    analyticsEnabled:analytics?.enabled===true,
+    nextCleanupDeadline() {
+      const deadlines=[nextReceiptDeadline(),analytics?.nextDeadline()??null].filter(d=>d!==null);
+      return deadlines.length?Math.min(...deadlines):null;
+    },
     // Internal only: verified dedicated API token. Directory mode accepts only
     // an existing owner-approved object binding and a verified member claim.
     // Legacy first-binding behavior remains separately configured.
@@ -277,6 +329,43 @@ export async function createRegistry(storage, env, clock = Date.now, scheduleRec
       const now = clock();
       if (!Number.isSafeInteger(now) || now < 0) fail(503, 'authority_unavailable');
       const cmd = await parseCommand(envelope, config, now);
+      if(['analytics_accounts','analytics_devices','analytics_owner_choice','analytics_confirm_prior','analytics_owner_choice_v2','analytics_confirm_prior_v2','analytics_confirm_prior_v3'].includes(cmd.op)){
+        if(!analytics?.detailEnabled)fail(503,'analytics_detail_disabled');
+        requireCurrentConfiguration();
+        if(cmd.op==='analytics_accounts')return analytics.accounts(cmd.days??7);
+        const {records,erased}=allocation();
+        const account=records.find(r=>r.email===cmd.email&&!erased(r)&&r.approved===1);
+        const binding=account?rows('SELECT oid FROM account_bindings WHERE seat=?',account.seat)[0]:null;
+        const confirm=['analytics_confirm_prior','analytics_confirm_prior_v2','analytics_confirm_prior_v3'].includes(cmd.op);
+        const rangeDevice=cmd.op==='analytics_devices'&&Array.isArray(cmd.days);
+        const oid=confirm||rangeDevice?cmd.days[0]:cmd.days;
+        if(!binding||binding.oid!==oid)fail(403,'analytics_account_denied');
+        if(cmd.op==='analytics_owner_choice'||cmd.op==='analytics_owner_choice_v2')return analytics.ownerChoice(account.seat,cmd.op.endsWith('_v2')?2:1);
+        if(confirm){
+          try{return await analytics.confirmPriorConsent(account.seat,cmd.days[1],cmd.op==='analytics_confirm_prior'?30:90,cmd.op==='analytics_confirm_prior_v3');}
+          catch(error){if(error?.message==='analytics_choice_changed')fail(409,'analytics_choice_changed');throw error;}
+        }
+        return analytics.devices(account.email,binding.oid,account.seat,rangeDevice?cmd.days[1]:7);
+      }
+      if(['analytics_archive_status','analytics_archive_day','analytics_archive_keys'].includes(cmd.op)){
+        if(!analytics?.detailEnabled)fail(503,'analytics_detail_disabled');
+        requireCurrentConfiguration();
+        if(cmd.op==='analytics_archive_status')return analytics.archive.status();
+        if(!analytics.archive.enabled)fail(503,'analytics_archive_disabled');
+        if(cmd.op==='analytics_archive_keys')return analytics.archive.keys(cmd.days);
+        return await analytics.archive.exportDay(cmd.days);
+      }
+      if(cmd.op==='analytics_dashboard'||cmd.op==='analytics_roster'){
+        if(!analytics?.detailEnabled)fail(503,'analytics_detail_disabled');
+        requireCurrentConfiguration();
+        if(cmd.op==='analytics_roster')return analytics.roster();
+        const days=cmd.days??7;
+        return {...analytics.summary(days),...analytics.dashboard(days),v:2};
+      }
+      if (cmd.op === 'analytics_summary') {
+        if(!analytics)fail(503,'analytics_disabled');
+        return analytics.summary(cmd.days??7);
+      }
       if (cmd.op === 'snapshot' || cmd.op === 'approval_snapshot') {
         const permanent=cmd.op==='approval_snapshot';
         requireCurrentConfiguration();
@@ -330,6 +419,7 @@ export async function createRegistry(storage, env, clock = Date.now, scheduleRec
           if(Math.abs(clock()-cmd.timestamp)>MAX_AGE_MS)fail(403,'invalid_or_expired_command');
           const current=rows('SELECT seat FROM recipients WHERE email=?',cmd.email)[0];
           if(!current)return {revoked:false};
+          analytics?.eraseSeat(current.seat);
           sql.exec('DELETE FROM account_bindings WHERE seat=?',current.seat);
           sql.exec('DELETE FROM permanent_approvals WHERE seat=?',current.seat);
           sql.exec('UPDATE recipients SET email=?,issued=0,expires=1,license=? WHERE seat=?','!erased:'+current.seat,'',current.seat);
@@ -378,6 +468,7 @@ export async function createRegistry(storage, env, clock = Date.now, scheduleRec
             const seat=existing?.seat??records.find(erased)?.seat??records.length+1;
             if(seat>CAPACITY)fail(409,'capacity_reached');
             if(seat<=records.length){
+              analytics?.eraseSeat(seat);
               sql.exec('DELETE FROM account_bindings WHERE seat=?',seat);
               sql.exec('UPDATE recipients SET email=?,issued=?,expires=?,license=? WHERE seat=?',candidate.email,candidate.issued,candidate.expires,candidate.license,seat);
             }else{
@@ -412,6 +503,7 @@ export async function createRegistry(storage, env, clock = Date.now, scheduleRec
           if (Math.abs(clock()-cmd.timestamp)>MAX_AGE_MS) fail(403,'invalid_or_expired_command');
           const current=rows('SELECT seat,email,license FROM recipients WHERE email=?',cmd.email)[0];
           if (!current || current.seat!==existing.seat || current.license!==existing.license) fail(409,'erasure_record_changed');
+          analytics?.eraseSeat(current.seat);
           sql.exec('DELETE FROM account_bindings WHERE seat=?',current.seat);
           sql.exec('DELETE FROM permanent_approvals WHERE seat=?',current.seat);
           sql.exec('UPDATE recipients SET email=?,issued=0,expires=1,license=? WHERE seat=?','!erased:'+current.seat,'',current.seat);

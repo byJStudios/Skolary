@@ -3,6 +3,9 @@ import 'dart:math' show Random;
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
+
+import '../../core/workspace_edit_gate.dart';
+
 import 'package:printing/printing.dart';
 
 import '../../core/app_settings.dart';
@@ -74,10 +77,12 @@ class _JStudiosV074ExcusesState extends State<JStudiosV074Excuses> {
   int _signatureSelectionGeneration = 0;
   int _observedSignatureCloudGeneration = -1;
   bool _signatureTouched = false;
+  VoidCallback? _releaseWorkspaceDraft;
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    _releaseWorkspaceDraft ??= WorkspaceEditScope.maybeOf(context)?.holdDraft();
     final generation =
         SignatureV3Scope.maybeOf(context)?.localGeneration ??
         SignatureSyncScope.maybeOf(context)?.localGeneration ??
@@ -149,6 +154,7 @@ class _JStudiosV074ExcusesState extends State<JStudiosV074Excuses> {
 
   @override
   void dispose() {
+    _releaseWorkspaceDraft?.call();
     for (final controller in [
       _name,
       _dob,

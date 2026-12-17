@@ -15,6 +15,12 @@ try{
  New-Item -ItemType Directory -Path "$root/lib/core","$root/assets/legal" -Force|Out-Null
  Copy-Item "$repo/lib/core/app_version.dart" "$root/lib/core/app_version.dart"
  Copy-Item "$repo/pubspec.yaml" "$root/pubspec.yaml"
+ $actualVersion=[IO.File]::ReadAllText("$root/lib/core/app_version.dart")
+ $actualYaml=[IO.File]::ReadAllText("$root/pubspec.yaml")
+ $historicVersion=$actualVersion.Replace("static const name = '1.1.0';","static const name = '1.0.4';").Replace("static const build = '96';","static const build = '84';").Replace("static const candidate = 'Beta';","static const candidate = 'Stable';").Replace("static const compactCandidate = 'Beta';","static const compactCandidate = 'Stable';")
+ $historicYaml=$actualYaml.Replace('version: 1.1.0+96','version: 1.0.4+84')
+ [IO.File]::WriteAllText("$root/lib/core/app_version.dart",$historicVersion,$utf8)
+ [IO.File]::WriteAllText("$root/pubspec.yaml",$historicYaml,$utf8)
  $c=Get-SkolaryCandidateConfig -Root $root
  Assert ($c.packageVersion -ceq '1.0.4+84' -and $c.compactCandidate -ceq 'Stable') 'metadata matches stable candidate'
  Assert ($c.dartDefines -contains '--dart-define=SKOLARY_STABLE_BRANDING=true') 'stable branding independent of authorization'
@@ -46,7 +52,7 @@ try{
  [IO.File]::WriteAllText("$root/pubspec.yaml",$yaml,$utf8)
  Reject {Get-SkolaryCandidateConfig -Root $root -ApprovedLegalBundleSha256 $pin} 'inconsistent pubspec rejected'
  # The real release policy is now pinned; both Android variants must use it.
- Copy-Item "$repo/pubspec.yaml" "$root/pubspec.yaml" -Force
+ [IO.File]::WriteAllText("$root/pubspec.yaml",$historicYaml,$utf8)
  Reject {Get-SkolaryCandidateConfig -Root $root -ApprovedLegalBundleSha256 $pin -RequireCentralAuthority} 'missing central config rejected'
  New-Item -ItemType Directory -Path "$root/scripts" -Force|Out-Null
  [IO.File]::WriteAllText("$root/scripts/skolary-invitation-public-key.txt",'ebVWLo_mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmQ',$utf8)
@@ -87,7 +93,9 @@ try{
  $nativeHdGuard='HD signature writes are limited to non-OTA inspection builds until reader rollout is accepted'
  foreach($builder in @('Build-AndroidPilotCandidate.ps1','Build-WindowsPilotCandidate.ps1')){
   $builderPath=Join-Path $PSScriptRoot $builder
-  RejectMessage {& $builderPath -ConfirmLocalBuild} 'v1.0.4 b84 is a PWA-only maintenance release' "PWA-only native build rejected: $builder"
+  $historicalBuilder=Join-Path "$root/scripts" $builder
+  Copy-Item -LiteralPath $builderPath -Destination $historicalBuilder
+  RejectMessage {& $historicalBuilder -ConfirmLocalBuild} 'v1.0.4 b84 is a PWA-only maintenance release'  "PWA-only native build rejected: $builder"
   RejectMessage {& $builderPath -EnableSignatureHdWrite -ConfirmLocalBuild} $nativeHdGuard "HD regular build rejected: $builder"
   RejectMessage {& $builderPath -EnableSignatureHdWrite -ConfirmLocalBuild -InspectionOnly -EnableOta} $nativeHdGuard "HD OTA build rejected: $builder"
  }
@@ -176,5 +184,78 @@ try{
  Reject {Get-SkolaryCandidateConfig @parameters -EnableAndroidInstallHandoff} 'owner must not reuse public release key'
  $ownerTrust.publicKey=$authority.publicKey;Save-OwnerTrust
  Reject {Get-SkolaryCandidateConfig @parameters -EnableAndroidInstallHandoff} 'owner must not reuse authority key'
+ # Current local v1.1 lane: preserve all previous fixture assertions.
+ Assert ($ownerActual.packageVersion -ceq '1.1.0+96' -and $ownerActual.compactCandidate -ceq 'Stable') 'actual development version metadata'
+ Assert (!$ownerActual.ownerAnalyticsPanel -and !$webActual.ownerAnalyticsPanel -and $ownerActual.dartDefines -contains '--dart-define=SKOLARY_OWNER_ANALYTICS_PANEL=false') 'owner analytics panel defaults disabled'
+ Reject {Get-SkolaryCandidateConfig -Root $root -EnableOwnerAnalyticsPanel} 'historic analytics owner rejected'
+ Assert (!$ownerActual.profilePreview -and !$webActual.profilePreview -and $ownerActual.dartDefines -notcontains '--dart-define=SKOLARY_PROFILE_SYNC_ENABLED=true') 'profile default disabled'
+ Reject {Get-SkolaryCandidateConfig -Root $repo -TesterCandidate -EnableOta -OtaChannel pilot} 'v110 OTA blocked'
+ $evidence=Join-Path $root 'profile-evidence.json'
+ $fake=[ordered]@{status='OWNER_REPORTED_LIVE_PROFILE_CAS_PASS';source='4a893145d8ab15db66cb27a28da5ac7c4e368e91';staleRejected=$true;raceRejected=$true;cleaned=$true;productionProfileChanged=$false;manifestSha256=('a'*64)}
+ function Save-ProfileFixture{[IO.File]::WriteAllText($evidence,($fake|ConvertTo-Json),$utf8)}
+ Save-ProfileFixture
+ Reject {Get-SkolaryCandidateConfig -Root $root -ProfilePreviewEvidence $evidence} 'historic profile enable rejected'
+ $a=@{Root=$repo;RequireCentralAuthority=$true;AdmissionApiId='11111111-1111-4111-8111-111111111111';EnableDirectoryAdmission=$true;ProfilePreviewEvidence=$evidence}
+ Reject {Get-SkolaryCandidateConfig @a} 'owner/admin profile candidate rejected'
+ Reject {Get-SkolaryCandidateConfig @a -TesterCandidate -EnableOwnerAnalyticsPanel} 'analytics panel tester rejected'
+ Reject {Get-SkolaryCandidateConfig @a -WebCandidate -EnableOwnerAnalyticsPanel} 'analytics panel web rejected'
+ $localOwner=Get-SkolaryCandidateConfig -Root $repo -RequireCentralAuthority -AdmissionApiId '11111111-1111-4111-8111-111111111111' -EnableDirectoryAdmission -EnableOwnerAnalyticsPanel
+ Assert ($localOwner.ownerAnalyticsPanel -and $localOwner.adminEnabled -and !$localOwner.otaEnabled -and $localOwner.dartDefines -contains '--dart-define=SKOLARY_OWNER_ANALYTICS_PANEL=true') 'local private native owner panel'
+ Reject {Get-SkolaryCandidateConfig -Root $repo -EnableOwnerAnalyticsPanel} 'analytics requires directory admission'
+ foreach($variant in @('native','web')){
+  $pc=Get-SkolaryCandidateConfig @a -TesterCandidate:($variant -eq 'native') -WebCandidate:($variant -eq 'web')
+  Assert ($pc.localOnly -and $pc.profilePreview -and !$pc.adminEnabled -and !$pc.otaEnabled -and $pc.profileEvidenceSha256 -ceq (Get-FileHash $evidence).Hash.ToLowerInvariant() -and $pc.dartDefines -contains '--dart-define=SKOLARY_PROFILE_SYNC_ENABLED=true' -and $pc.dartDefines -contains '--dart-define=SKOLARY_PROFILE_GRAPH_CAS_VERIFIED=true') "explicit local profile config $variant (synthetic fixture only)"
+ }
+ $fake.raceRejected=$false;Save-ProfileFixture
+ Reject {Get-SkolaryCandidateConfig @a -TesterCandidate} 'failed race evidence rejected'
+ $fake.raceRejected='true';Save-ProfileFixture
+ Reject {Get-SkolaryCandidateConfig @a -TesterCandidate} 'nonboolean evidence rejected'
+ $fake.raceRejected=$true;Save-ProfileFixture
+ foreach($builder in @('Build-AndroidPilotCandidate.ps1','Build-WindowsPilotCandidate.ps1')){
+  $bp=Join-Path $PSScriptRoot $builder
+  RejectMessage {& $bp -ConfirmLocalBuild -TesterCandidate -EnableOta -ProfilePreviewEvidence $evidence} 'Profile preview requires local ordinary-account native candidate; no inspection or OTA' "profile native OTA blocked $builder"
+ }
+ RejectMessage {& $webBuilder -ProfilePreviewEvidence $evidence -ReleaseApprovalFile 'fixture.json' -CorrespondingSourceCommit ('a'*40)} 'Profile web preview requires isolated synthetic hosted compile check; no release or real-account staging' 'profile web release blocked'
+ [IO.File]::WriteAllText("$root/lib/core/app_version.dart",$actualVersion,$utf8)
+ [IO.File]::WriteAllText("$root/pubspec.yaml",$actualYaml,$utf8)
+ $ownerTrust.publicKey=[Convert]::ToBase64String([byte[]](1..32)).TrimEnd('=').Replace('+','-').Replace('/','_')
+ Save-OwnerTrust
+ $oa=@{Root=$root;ApprovedLegalBundleSha256=$pin;RequireCentralAuthority=$true;AdmissionApiId='11111111-1111-4111-8111-111111111111';EnableDirectoryAdmission=$true;EnableOta=$true;OtaChannel='owner';EnableAndroidInstallHandoff=$true;ProfilePreviewEvidence=$evidence}
+ Reject {Get-SkolaryCandidateConfig @oa} 'b90 owner OTA needs explicit profile opt-in'
+ $oc=Get-SkolaryCandidateConfig @oa -OwnerProfileOta
+ Assert ($oc.ownerProfileOta -and $oc.adminEnabled -and $oc.profilePreview -and $oc.otaTrust.channel -ceq 'owner' -and !$oc.otaTrust.repository -and $oc.dartDefines -contains '--dart-define=SKOLARY_PROFILE_OWNER_ONLY=true') 'explicit isolated owner profile OTA'
+ $ownerAnalytics=Get-SkolaryCandidateConfig @oa -OwnerProfileOta -EnableOwnerAnalyticsPanel
+ Assert ($ownerAnalytics.ownerAnalyticsPanel -and $ownerAnalytics.ownerProfileOta -and $ownerAnalytics.dartDefines -contains '--dart-define=SKOLARY_OWNER_ANALYTICS_PANEL=true') 'private owner OTA analytics panel only'
+ Assert (!$oc.ownerAnalyticsPanel) 'owner profile OTA does not implicitly enable analytics panel'
+ Assert (!$oc.analyticsConsentUi -and $oc.dartDefines -contains '--dart-define=SKOLARY_ANALYTICS_CONSENT_UI=false') 'collection capability defaults disabled'
+ $choiceOwner=Get-SkolaryCandidateConfig @oa -OwnerProfileOta -EnableOwnerAnalyticsPanel -EnableAnalyticsConsentUi
+ Assert ($choiceOwner.analyticsConsentUi -and $choiceOwner.dartDefines -contains '--dart-define=SKOLARY_ANALYTICS_CONSENT_UI=true') 'explicit private owner consent-capable candidate'
+ Reject {Get-SkolaryCandidateConfig -Root $repo -EnableAnalyticsConsentUi} 'consent UI needs approved candidate gate'
+ foreach($variant in @('native','web')){
+  $choiceCandidate=Get-SkolaryCandidateConfig @a -TesterCandidate:($variant -eq 'native') -WebCandidate:($variant -eq 'web') -EnableAnalyticsConsentUi
+  Assert ($choiceCandidate.localOnly -and $choiceCandidate.analyticsConsentUi -and !$choiceCandidate.adminEnabled) "explicit local consent-capable $variant"
+ }
+ Reject {Get-SkolaryCandidateConfig @oa -OwnerProfileOta -TesterCandidate} 'owner profile OTA rejected for testers'
+ Reject {Get-SkolaryCandidateConfig @oa -OwnerProfileOta -WebCandidate} 'owner profile OTA rejected for web'
+ $oa.OtaChannel='pilot'
+ Reject {Get-SkolaryCandidateConfig @oa -OwnerProfileOta} 'owner profile OTA rejected for public pilot'
+ $oa.OtaChannel='owner';$oa.EnableAndroidInstallHandoff=$false
+ Reject {Get-SkolaryCandidateConfig @oa -OwnerProfileOta} 'owner profile OTA requires Android handoff'
+ RejectMessage {& $webBuilder -OwnerProfileAppTest -PilotCompileCheck -ProfilePreviewEvidence $evidence} 'Owner profile app test requires isolated loopback profile-only lane' 'owner app test requires roundtrip and admission evidence'
+ RejectMessage {& $webBuilder -OwnerProfileAppTest -HostedCompileCheck -ProfilePreviewEvidence $evidence -OwnerProfileRoundtripEvidence $evidence} 'Owner profile app test requires isolated loopback profile-only lane' 'owner app test cannot be hosted'
+ RejectMessage {& $webBuilder -OwnerProfileRoundtripEvidence $evidence} 'Owner profile roundtrip evidence requires isolated loopback test' 'roundtrip receipt cannot activate normal build'
+ # The complete native stable configuration is still local-only.
+ $pa=@{Root=$repo;RequireCentralAuthority=$true;AdmissionApiId='11111111-1111-4111-8111-111111111111';EnableDirectoryAdmission=$true;ProfilePreviewEvidence=$evidence;EnableAnalyticsConsentUi=$true;EnableSignatureCloudPreview=$true;EnableVerifiedSignatureV3Preview=$true}
+ Reject {Get-SkolaryCandidateConfig @pa -PublicProfileCandidate} 'public profile requires ordinary-account variant'
+ $pc=Get-SkolaryCandidateConfig @pa -PublicProfileCandidate -WebCandidate
+ Assert ($pc.localOnly -and $pc.publicProfileCandidate -and $pc.profilePreview -and $pc.analyticsConsentUi -and !$pc.adminEnabled -and !$pc.ownerAnalyticsPanel) 'complete public web candidate config remains local'
+ Reject {Get-SkolaryCandidateConfig @pa -PublicProfileCandidate -TesterCandidate -EnableOta -OtaChannel pilot -EnableAndroidInstallHandoff} 'public profile rejects pilot OTA'
+ Reject {Get-SkolaryCandidateConfig @pa -PublicProfileCandidate -TesterCandidate -EnableOta -OtaChannel stable} 'public profile OTA needs handoff'
+ $native=@{Root=$root;ApprovedLegalBundleSha256=$pin;RequireCentralAuthority=$true;AdmissionApiId='11111111-1111-4111-8111-111111111111';EnableDirectoryAdmission=$true;ProfilePreviewEvidence=$evidence;EnableAnalyticsConsentUi=$true;EnableSignatureCloudPreview=$true;EnableVerifiedSignatureV3Preview=$true}
+ $pc=Get-SkolaryCandidateConfig @native -PublicProfileCandidate -TesterCandidate -EnableOta -OtaChannel stable -EnableAndroidInstallHandoff
+ Assert ($pc.localOnly -and $pc.publicProfileCandidate -and $pc.profilePreview -and $pc.analyticsConsentUi -and $pc.otaTrust.channel -ceq 'stable' -and !$pc.adminEnabled -and !$pc.ownerProfileOta) 'complete public Android local candidate with stable trust'
+ Reject {Get-SkolaryCandidateConfig @native -PublicProfileCandidate -TesterCandidate -EnableOta -OtaChannel stable -EnableAndroidInstallHandoff -OwnerProfileOta} 'public owner isolation'
+ $native.EnableAnalyticsConsentUi=$false
+ Reject {Get-SkolaryCandidateConfig @native -PublicProfileCandidate -TesterCandidate -EnableOta -OtaChannel stable -EnableAndroidInstallHandoff} 'incomplete public analytics configuration rejected'
  Write-Host "CANDIDATE_CONFIG_FIXTURE_OK | Checks=$script:count | no production legal approval"
 }finally{Remove-Item -LiteralPath $root -Recurse -Force}

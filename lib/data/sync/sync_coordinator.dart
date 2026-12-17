@@ -13,7 +13,11 @@ import '../../core/microsoft_auth.dart';
 /// account database available; committed writes trigger a debounced sync.
 class JStudiosV080SyncCoordinator extends ChangeNotifier
     with WidgetsBindingObserver {
-  JStudiosV080SyncCoordinator({required this.user, this.canAutoImport}) {
+  JStudiosV080SyncCoordinator({
+    required this.user,
+    this.canAutoImport,
+    this.onAnalyticsResult,
+  }) {
     WidgetsBinding.instance.addObserver(this);
     _timer = Timer.periodic(const Duration(seconds: 6), (_) => _tick());
     unawaited(Future<void>.microtask(synchronize));
@@ -21,6 +25,7 @@ class JStudiosV080SyncCoordinator extends ChangeNotifier
 
   final MicrosoftUser user;
   final bool Function()? canAutoImport;
+  final ValueChanged<bool>? onAnalyticsResult;
   late final JStudiosV080SyncService _service = JStudiosV080SyncService(
     user: user,
     repositoryProvider: () => _monitor!.share(),
@@ -251,9 +256,8 @@ class JStudiosV080SyncCoordinator extends ChangeNotifier
       if (_closed) return;
       final value = await _service.run(
         perform: perform,
-        allowDownload: manual || (canAutoImport?.call() ?? true),
-        mayImport: () =>
-            !_closed && (manual || (canAutoImport?.call() ?? true)),
+        allowDownload: canAutoImport?.call() ?? true,
+        mayImport: () => !_closed && _active && (canAutoImport?.call() ?? true),
         onPhase: (phase) => _phase(phase, elapsed),
       );
       if (_closed) return;
@@ -272,6 +276,16 @@ class JStudiosV080SyncCoordinator extends ChangeNotifier
         );
       }
     } finally {
+      if (perform && !_closed) {
+        try {
+          if (status == JStudiosV080SyncStatus.current) {
+            onAnalyticsResult?.call(true);
+          }
+          if (status == JStudiosV080SyncStatus.error) {
+            onAnalyticsResult?.call(false);
+          }
+        } catch (_) {}
+      }
       developer.log(
         'Abgleich beendet (${elapsed.elapsedMilliseconds} ms)',
         name: 'JStudios.Sync',

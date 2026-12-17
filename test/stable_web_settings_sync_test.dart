@@ -7,13 +7,13 @@ import 'package:schul_manager_2/data/sync/private_web_receive_service.dart';
 import 'package:schul_manager_2/features/settings/private_web_receive_panel.dart';
 
 void main() {
-  testWidgets('sync can resume from settings; stable UI has no preview title', (
+  testWidgets('sync resumes after editing; stable UI has no preview title', (
     tester,
   ) async {
-    var module = 1;
+    var editing = true;
     var calls = 0;
     final center = PrivateWebReceiveCoordinator(
-      canImport: () => privateWebSyncSafeModule(module),
+      canImport: () => !editing,
       run:
           ({
             required interactive,
@@ -47,7 +47,7 @@ void main() {
         expect(find.text(t(SyncMessage.receiveTitle)), findsNothing);
         expect(find.text(t(SyncMessage.webSyncPaused)), findsOneWidget);
       }
-      module = 5;
+      editing = false;
       final action = find.text(
         t(stable ? SyncMessage.syncNow : SyncMessage.refreshStatus),
       );

@@ -6,11 +6,11 @@ import { createRegistry, handleRequest, publicFailure, DOMAIN } from './pilot-au
 const encode = bytes => Buffer.from(bytes).toString('base64url');
 const tenant = 'synthetic-tenant';
 const now = 1800000000000;
-async function fixture() {
+async function fixture(fixtureTenant=tenant) {
   const owner = await crypto.subtle.generateKey('Ed25519', true, ['sign','verify']);
   const authority = await crypto.subtle.generateKey('Ed25519', true, ['sign','verify']);
   const env = {
-    SKOLARY_TENANT: tenant,
+    SKOLARY_TENANT: fixtureTenant,
     SKOLARY_OWNER_PUBLIC_KEY: encode(await crypto.subtle.exportKey('raw', owner.publicKey)),
     SKOLARY_AUTHORITY_PUBLIC_KEY: encode(await crypto.subtle.exportKey('raw', authority.publicKey)),
     SKOLARY_AUTHORITY_PRIVATE_KEY_PKCS8: encode(await crypto.subtle.exportKey('pkcs8', authority.privateKey)),
@@ -31,7 +31,7 @@ async function fixture() {
   };
   const registry = await createRegistry(storage, env, () => now);
   async function command(op, email = null, days = null, options = {}) {
-    const raw = Buffer.from(JSON.stringify([1, DOMAIN, options.tenant ?? tenant, op,
+    const raw = Buffer.from(JSON.stringify([1, DOMAIN, options.tenant ?? fixtureTenant, op,
       options.id ?? encode(crypto.getRandomValues(new Uint8Array(16))),
       options.time ?? now, email, days]));
     return {payload: encode(raw), signature: encode(await crypto.subtle.sign('Ed25519',
@@ -479,5 +479,323 @@ test('directory mode is opt-in and mutually exclusive with browser binding',asyn
     {SKOLARY_ADMISSION_ENABLED:'true',SKOLARY_ADMISSION_DIRECTORY_ENABLED:'true',SKOLARY_ADMISSION_WEB_BINDING_ENABLED:'true'}]){
    await assert.rejects(createRegistry(f.storage,{...f.env,...config},()=>now),/authority_configuration_invalid/);
   }
+ }finally{f.db.close();}
+});
+
+test('synthetic analytics uses actual HTTP, verified token, registry and owner signing', async()=>{
+ const testTenant='44444444-4444-4444-8444-444444444444';
+ const f=await fixture(testTenant);
+ try{
+  const {METRICS,utcDay,handleAnalyticsRequest}=await import('./product-analytics.mjs');
+  const {verifyAdmissionToken}=await import('./pilot-admission.mjs');
+  const {readFileSync,writeFileSync}=await import('node:fs');
+  const oid='11111111-1111-4111-8111-111111111111';
+  const clientId='22222222-2222-4222-8222-222222222222',audience='33333333-3333-4333-8333-333333333333';
+  const principal={tenant:testTenant,oid,member:true,expires:now+60000};
+  const counts=Object.fromEntries(METRICS.map(k=>[k,k==='opens'?3:0]));
+  const report={v:1,day:utcDay(now),installation:'a'.repeat(32),platform:'android',build:85,counts};
+  assert.equal(f.registry.analyticsEnabled,false);
+  assert.equal(f.db.prepare("SELECT count(*) AS n FROM sqlite_master WHERE name='product_daily_v1'").get().n,0);
+  await assert.rejects(f.registry.ingestAnalytics(principal,report));
+  await assert.rejects(f.registry.execute(await f.command('analytics_summary')));
+  const env={...f.env,SKOLARY_ADMISSION_ENABLED:'true',SKOLARY_ADMISSION_DIRECTORY_ENABLED:'true',SKOLARY_ANALYTICS_ENABLED:'true',SKOLARY_ANALYTICS_DETAIL_ENABLED:'true'};
+  let clock=now;const deadlines=[];
+  const registry=await createRegistry(f.storage,env,()=>clock,async d=>deadlines.push(d));
+  const admin=async(op,email=null,arg=null,options={})=>registry.execute(await f.command(op,email,arg,options));
+  await assert.rejects(registry.ingestAnalytics(principal,report),/admission_denied/);
+  await admin('approve_directory','synthetic@example.invalid',[0,oid]);
+  await assert.rejects(registry.ingestAnalytics(principal,report),/analytics_consent_required/);
+  const preference=await registry.analyticsPreference(principal,{v:1,action:'set',enabled:true,revision:null});
+  await assert.rejects(registry.ingestAnalytics({...principal,member:false},report),/admission_denied/);
+  await assert.rejects(registry.ingestAnalytics({...principal,expires:now},report),/admission_denied/);
+  await assert.rejects(registry.ingestAnalytics(principal,{...report,email:'synthetic@example.invalid'}),/invalid_analytics_report/);
+  await assert.rejects(registry.ingestAnalytics(principal,{...report,counts:{...counts,notes:'private'}}),/invalid_analytics_report/);
+  const incoming=process.env.SKOLARY_SYNTHETIC_ANALYTICS_REPORT;
+  const synthetic={...(incoming?JSON.parse(readFileSync(incoming,'utf8')):report),consent:preference.revision};
+  assert.equal(synthetic.day,utcDay(now),'exact Dart wire day (no rewriting)');
+  const rsa=await crypto.subtle.generateKey({name:'RSASSA-PKCS1-v1_5',modulusLength:2048,publicExponent:new Uint8Array([1,0,1]),hash:'SHA-256'},true,['sign','verify']);
+  const jwk={...await crypto.subtle.exportKey('jwk',rsa.publicKey),kid:'synthetic',use:'sig'};
+  const issueToken=async(overrides={})=>{
+   const header=encode(Buffer.from(JSON.stringify({alg:'RS256',kid:'synthetic'})));
+   const claims=encode(Buffer.from(JSON.stringify({ver:'2.0',iss:'https://login.microsoftonline.com/'+testTenant+'/v2.0',aud:audience,tid:testTenant,oid,sub:'synthetic',azp:clientId,scp:'Pilot.Access',acct:0,iat:now/1000-60,nbf:now/1000-60,exp:now/1000+600,...overrides})));
+   return header+'.'+claims+'.'+encode(await crypto.subtle.sign('RSASSA-PKCS1-v1_5',rsa.privateKey,Buffer.from(header+'.'+claims)));
+  };
+  const token=await issueToken();
+  const api='https://authority.example.invalid/v1/analytics/daily';
+  const req=(body,headers={})=>new Request(api,{method:'POST',headers:{authorization:'Bearer '+token,'content-type':'application/json',...headers},body:JSON.stringify(body)});
+  const handle=(request,enabled=true)=>handleAnalyticsRequest(request,enabled,async(bearer,body)=>{
+    let verified;
+    try{verified=await verifyAdmissionToken(bearer,{tenant:testTenant,audience,clientId,requireMember:true},async()=>Response.json({keys:[jwk]}),clock);}
+    catch{return {status:403,body:{error:'analytics_denied'}};}
+    try{return {status:200,body:{result:await registry.ingestAnalytics(verified,body)}};}
+    catch(error){return publicFailure(error);}
+  },()=>clock);
+  assert.equal((await handle(req(synthetic),false)).status,404);
+  assert.equal((await handle(req(synthetic,{origin:'http://localhost:8765'}))).status,403);
+  assert.equal((await handle(req({...synthetic,email:'synthetic@example.invalid'}))).status,400);
+  assert.equal((await handle(req({...synthetic,oversize:'x'.repeat(3000)}))).status,413);
+  assert.equal((await handle(req(synthetic,{authorization:'Bearer '+await issueToken({acct:1})}))).status,403);
+  assert.equal((await handle(req(synthetic,{authorization:'Bearer '+await issueToken({aud:clientId})}))).status,403);
+  assert.equal((await handle(req(synthetic,{origin:'https://skolary-jstudios.pages.dev'}))).status,200);
+  assert.equal((await handle(req(synthetic))).status,200);
+  await registry.ingestAnalytics(principal,{...synthetic,counts:Object.fromEntries(METRICS.map(k=>[k,0]))});
+  const summary=await admin('analytics_summary');
+  assert.equal(summary.installations,1);
+  assert.deepEqual(summary.counts,synthetic.counts);
+  assert.equal(summary.byPlatform[0].platform,synthetic.platform);
+  assert.equal(summary.byBuild[0].build,synthetic.build);
+  await assert.rejects(admin('analytics_summary',null,null,{key:f.authority.privateKey}),/unauthorized/);
+  const persisted=JSON.stringify(f.db.prepare('SELECT * FROM product_daily_v1').all());
+  assert.ok(!persisted.includes(oid)&&!persisted.includes(synthetic.installation)&&!persisted.includes('synthetic@example.invalid'));
+  assert.ok(deadlines.includes((utcDay(now)+30)*86400000));
+  if(process.env.SKOLARY_SYNTHETIC_ANALYTICS_SUMMARY)writeFileSync(process.env.SKOLARY_SYNTHETIC_ANALYTICS_SUMMARY,JSON.stringify(summary));
+  // Cap the number of daily installation/build rows; retransmission still works.
+  for(let i=1;i<=23;i++)await registry.ingestAnalytics(principal,{...synthetic,installation:i.toString(16).padStart(32,'0')});
+  await assert.rejects(registry.ingestAnalytics(principal,{...synthetic,installation:'f'.repeat(32)}),/analytics_daily_capacity/);
+  assert.equal(f.db.prepare('SELECT count(*) AS n FROM product_daily_v1').get().n,24);
+  // Expiry and revocation also work after collection is turned off.
+  f.db.exec('UPDATE product_daily_v1 SET day=day-30 WHERE installation_tag=(SELECT min(installation_tag) FROM product_daily_v1)');
+  const disabled=await createRegistry(f.storage,{...env,SKOLARY_ANALYTICS_ENABLED:'false'},()=>clock);
+  assert.equal(disabled.analyticsEnabled,false);
+  await disabled.pruneAnalytics();
+  assert.equal(f.db.prepare('SELECT count(*) AS n FROM product_daily_v1').get().n,23);
+  const roster=await admin('approval_list');
+  await disabled.execute(await f.command('revoke','synthetic@example.invalid',roster.revision));
+  assert.equal(f.db.prepare('SELECT count(*) AS n FROM product_daily_v1').get().n,0);
+  await assert.rejects(registry.ingestAnalytics(principal,synthetic),/admission_denied/);
+ }finally{f.db.close();}
+});
+
+test('named device analytics joins current approved identity, rejects disabled and stale bindings',async()=>{
+ const tenantId='44444444-4444-4444-8444-444444444444',f=await fixture(tenantId);
+ try{
+  const {METRICS,utcDay}=await import('./product-analytics.mjs');
+  const oid='11111111-1111-4111-8111-111111111111',other='22222222-2222-4222-8222-222222222222';
+  const email='one@example.invalid',email2='two@example.invalid';
+  const principal={tenant:tenantId,oid,member:true,expires:now+60000};
+  const counts=Object.fromEntries(METRICS.map(k=>[k,k==='opens'?3:0]));
+  const {readFileSync,writeFileSync}=await import('node:fs');
+  const input=process.env.SKOLARY_NAMED_SYNTHETIC_REPORT;
+  const report=input?JSON.parse(readFileSync(input,'utf8')):{v:2,day:utcDay(now),installation:'a'.repeat(32),platform:'android',build:87,counts,device:'Samsung SM-S938B',channel:'public'};
+  assert.equal(report.day,utcDay(now));
+  assert.deepEqual(report.counts,counts);
+  const env={...f.env,SKOLARY_ADMISSION_ENABLED:'true',SKOLARY_ADMISSION_DIRECTORY_ENABLED:'true',SKOLARY_ANALYTICS_ENABLED:'true'};
+  const legacy=await createRegistry(f.storage,env,()=>now);
+  const admin=(registry,op,e=null,arg=null,options={})=>f.command(op,e,arg,options).then(c=>registry.execute(c));
+  await admin(legacy,'approve_directory',email,[0,oid]);
+  await assert.rejects(legacy.ingestAnalytics(principal,report),/analytics_detail_disabled/);
+  await assert.rejects(admin(legacy,'analytics_accounts'),/analytics_detail_disabled/);
+  const {device,channel,...old}=report;
+  await assert.rejects(legacy.analyticsPreference(principal,{v:1,action:'set',enabled:true,revision:null}),/analytics_disabled/);
+  const registry=await createRegistry(f.storage,{...env,SKOLARY_ANALYTICS_DETAIL_ENABLED:'true'},()=>now);
+  await admin(registry,'approve_directory',email2,[1,other]);
+  await assert.rejects(registry.ingestAnalytics(principal,report),/analytics_consent_required/);
+  await assert.rejects(admin(registry,'analytics_confirm_prior',email,[other,null]),/analytics_account_denied/);
+  await assert.rejects(admin(registry,'analytics_confirm_prior',email,[oid,null],{key:f.authority.privateKey}),/unauthorized/);
+  assert.deepEqual(await admin(registry,'analytics_owner_choice',email,oid),{v:1,available:true,enabled:false,revision:null});
+  assert.deepEqual(await admin(registry,'analytics_confirm_prior',email,[oid,null]),{v:1,recorded:true,enabled:true});
+  await assert.rejects(admin(registry,'analytics_confirm_prior',email,[oid,null]),/analytics_choice_changed/);
+  assert.equal(f.db.prepare('SELECT source FROM product_analytics_choice_v1 WHERE seat=1').get().source,'owner_attested');
+  const consent=(await registry.analyticsPreference(principal,{v:1,action:'get'})).revision;
+  const consent2=(await registry.analyticsPreference({...principal,oid:other},{v:1,action:'set',enabled:true,revision:null})).revision;
+  await registry.ingestAnalytics(principal,{...report,consent});
+  await registry.ingestAnalytics(principal,{...old,v:1,consent});
+  await registry.ingestAnalytics(principal,{...report,consent,installation:'b'.repeat(32),platform:'web',device:'Chrome / Windows',channel:'pwa'});
+  await registry.ingestAnalytics({...principal,oid:other},{...report,consent:consent2,installation:'c'.repeat(32),platform:'windows',device:'Windows-PC',channel:'windows'});
+  await assert.rejects(registry.ingestAnalytics(principal,{...report,device:'owner@example.invalid'}),/invalid_analytics_report/);
+  await assert.rejects(registry.ingestAnalytics(principal,{...report,channel:'pwa'}),/invalid_analytics_report/);
+  await assert.rejects(registry.ingestAnalytics(principal,{...report,name:'Someone'}),/invalid_analytics_report/);
+  const dashboard=await admin(registry,'analytics_dashboard',null,7);
+  assert.equal(dashboard.v,2);
+  assert.equal(dashboard.activeAccounts,2);
+  assert.equal(dashboard.daily.length,7);
+  assert.deepEqual(dashboard.daily.at(-1),{day:utcDay(now),users:2,opens:9});
+  assert.equal(dashboard.daily[0].opens,0);
+  const roster=await admin(registry,'analytics_roster');
+  assert.equal(roster.accounts.length,2);
+  assert.equal(roster.accounts.find(a=>a.email===email).enabled,true);
+  await assert.rejects(admin(registry,'analytics_roster',null,null,{key:f.authority.privateKey}),/unauthorized/);
+  const accounts=await admin(registry,'analytics_accounts');
+  assert.equal(accounts.accounts.length,2);
+  assert.equal(accounts.accounts.find(x=>x.email===email).installations,2);
+  assert.equal(accounts.accounts.find(x=>x.email===email).opens,6);
+  const details=await admin(registry,'analytics_devices',email,oid);
+  assert.equal(details.devices.length,2);
+  assert.equal(details.devices.find(x=>x.platform==='android').device,device);
+  assert.equal(details.devices.find(x=>x.platform==='web').channel,'pwa');
+  assert.equal(details.devices.find(x=>x.platform==='android').counts.opens,3);
+  assert.ok(!JSON.stringify(details).includes(report.installation));
+  if(process.env.SKOLARY_NAMED_SYNTHETIC_ACCOUNTS)writeFileSync(process.env.SKOLARY_NAMED_SYNTHETIC_ACCOUNTS,JSON.stringify(accounts));
+  if(process.env.SKOLARY_NAMED_SYNTHETIC_DEVICES)writeFileSync(process.env.SKOLARY_NAMED_SYNTHETIC_DEVICES,JSON.stringify(details));
+  await assert.rejects(admin(registry,'analytics_accounts',null,null,{key:f.authority.privateKey}),/unauthorized/);
+  await assert.rejects(admin(registry,'analytics_devices',email,other),/analytics_account_denied/);
+  const withdrawn=await registry.analyticsPreference(principal,{v:1,action:'set',enabled:false,revision:consent});
+  assert.equal(withdrawn.enabled,false);
+  assert.notEqual(withdrawn.revision,consent);
+  await assert.rejects(admin(registry,'analytics_confirm_prior',email,[oid,consent]),/analytics_choice_changed/);
+  assert.equal(f.db.prepare('SELECT source FROM product_analytics_choice_v1 WHERE seat=1').get().source,'account');
+  await assert.rejects(registry.ingestAnalytics(principal,{...report,consent}),/analytics_consent_required/);
+  await assert.rejects(registry.analyticsPreference(principal,{v:1,action:'set',enabled:true,revision:consent}),/analytics_choice_changed/);
+  assert.deepEqual(await admin(registry,'analytics_owner_choice',email,oid),withdrawn);
+  assert.deepEqual(await admin(registry,'analytics_confirm_prior',email,[oid,withdrawn.revision]),{v:1,recorded:true,enabled:true});
+  const renewed=await registry.analyticsPreference(principal,{v:1,action:'get'});
+  assert.notEqual(renewed.revision,withdrawn.revision);
+  await assert.rejects(admin(registry,'analytics_confirm_prior',email,[oid,withdrawn.revision]),/analytics_choice_changed/);
+  assert.equal(f.db.prepare('SELECT source FROM product_analytics_choice_v1 WHERE seat=1').get().source,'owner_attested');
+  await assert.rejects(registry.ingestAnalytics(principal,{...report,consent}),/analytics_consent_required/);
+  await registry.ingestAnalytics(principal,{...report,consent:renewed.revision});
+  await admin(registry,'revoke',email,2);
+  await assert.rejects(admin(registry,'analytics_devices',email,oid),/analytics_account_denied/);
+  assert.equal((await admin(registry,'analytics_accounts')).accounts.length,1);
+  assert.equal(f.db.prepare('SELECT count(*) AS n FROM product_daily_v1').get().n,1);
+ }finally{f.db.close();}
+});
+
+test('90-day consent scope preserves old expiry and supports bounded ranges',async()=>{
+ const tenant='44444444-4444-4444-8444-444444444444',f=await fixture(tenant);
+ try{
+  const {METRICS,utcDay}=await import('./product-analytics.mjs');
+  const oid='11111111-1111-4111-8111-111111111111',email='retention@example.invalid';
+  let clock=now;
+  const registry=await createRegistry(f.storage,{...f.env,SKOLARY_ADMISSION_ENABLED:'true',SKOLARY_ADMISSION_DIRECTORY_ENABLED:'true',SKOLARY_ANALYTICS_ENABLED:'true',SKOLARY_ANALYTICS_DETAIL_ENABLED:'true'},()=>clock);
+  const admin=(op,e=null,a=null,opts={})=>f.command(op,e,a,{time:clock,...opts}).then(c=>registry.execute(c));
+  const principal=()=>({tenant,oid,member:true,expires:clock+60000});
+  const report=()=>({v:2,day:utcDay(clock),installation:'a'.repeat(32),platform:'android',build:90,device:'Synthetic Android',channel:'owner',counts:Object.fromEntries(METRICS.map(k=>[k,k==='opens'?1:0]))});
+  await admin('approve_directory',email,[0,oid]);
+  assert.deepEqual(await admin('analytics_owner_choice_v2',email,oid),{v:2,available:true,enabled:false,revision:null,retentionDays:30});
+  const old=await registry.analyticsPreference(principal(),{v:1,action:'set',enabled:true,revision:null});
+  await registry.ingestAnalytics(principal(),{...report(),consent:old.revision});
+  await assert.rejects(admin('analytics_confirm_prior_v2',email,[oid,null]),/analytics_choice_changed/);
+  assert.deepEqual(await admin('analytics_confirm_prior_v2',email,[oid,old.revision]),{v:1,recorded:true,enabled:true});
+  const extended=await registry.analyticsPreference(principal(),{v:2,action:'get'});
+  assert.equal(extended.retentionDays,90);
+  assert.deepEqual(await registry.analyticsPreference(principal(),{v:1,action:'get'}),old);
+  await registry.ingestAnalytics(principal(),{...report(),consent:old.revision});
+  assert.equal(f.db.prepare('SELECT retention_days FROM product_daily_v1').get().retention_days,30);
+  clock+=86400000;
+  await registry.ingestAnalytics(principal(),{...report(),consent:old.revision});
+  assert.deepEqual(f.db.prepare('SELECT retention_days FROM product_daily_v1 ORDER BY day').all().map(r=>r.retention_days),[30,90]);
+  // Use real pruning and a long window on the registry read path.
+  clock+=30*86400000;
+  assert.equal((await admin('analytics_summary',null,7)).counts.opens,0);
+  assert.equal((await admin('analytics_summary',null,90)).counts.opens,1);
+  assert.equal((await admin('analytics_accounts',null,30)).accounts.length,0);
+  assert.equal((await admin('analytics_accounts',null,90)).accounts[0].opens,1);
+  assert.equal((await admin('analytics_devices',email,[oid,90])).devices[0].counts.opens,1);
+  await registry.pruneAnalytics();
+  assert.deepEqual(f.db.prepare('SELECT retention_days FROM product_daily_v1').all().map(r=>r.retention_days),[90]);
+  await assert.rejects(admin('analytics_summary',null,365),/invalid_analytics_range/);
+  await assert.rejects(admin('analytics_devices',email,[oid,365]),/invalid_analytics_range/);
+  clock+=60*86400000;
+  await registry.pruneAnalytics();
+  assert.equal(f.db.prepare('SELECT count(*) AS n FROM product_daily_v1').get().n,0);
+ }finally{f.db.close();}
+});
+
+test('dashboard counts two identical models as separate installations and one account across builds',async()=>{
+ const tenant='44444444-4444-4444-8444-444444444444',f=await fixture(tenant);
+ try{
+  const {METRICS,utcDay}=await import('./product-analytics.mjs');
+  const oid='11111111-1111-4111-8111-111111111111',email='devices@example.invalid';
+  const env={...f.env,SKOLARY_ADMISSION_ENABLED:'true',SKOLARY_ADMISSION_DIRECTORY_ENABLED:'true',SKOLARY_ANALYTICS_ENABLED:'true',SKOLARY_ANALYTICS_DETAIL_ENABLED:'true'};
+  const registry=await createRegistry(f.storage,env,()=>now);
+  const admin=(op,e=null,a=null,opts={})=>f.command(op,e,a,opts).then(c=>registry.execute(c));
+  const principal={tenant,oid,member:true,expires:now+60000};
+  await admin('approve_directory',email,[0,oid]);
+  assert.equal((await admin('analytics_roster')).accounts[0].enabled,false);
+  assert.equal((await admin('analytics_roster')).accounts[0].revision,null);
+  assert.equal((await admin('analytics_dashboard',null,7)).activeAccounts,0);
+  const choice=await registry.analyticsPreference(principal,{v:2,action:'set',enabled:true,revision:null});
+  const report={v:2,day:utcDay(now),installation:'a'.repeat(32),platform:'android',build:89,counts:Object.fromEntries(METRICS.map(k=>[k,k==='opens'?2:0])),device:'Samsung SM-S938B',channel:'owner',consent:choice.revision};
+  await registry.ingestAnalytics(principal,report);
+  await registry.ingestAnalytics(principal,{...report,build:90});
+  await registry.ingestAnalytics(principal,{...report,installation:'b'.repeat(32),build:90});
+  const dashboard=await admin('analytics_dashboard',null,30);
+  assert.equal(dashboard.activeAccounts,1);
+  assert.equal(dashboard.installations,2);
+  assert.equal(dashboard.daily.length,30);
+  assert.equal(dashboard.counts.opens,6);
+  assert.deepEqual(dashboard.daily.at(-1),{day:utcDay(now),users:1,opens:6});
+  const devices=await admin('analytics_devices',email,[oid,30]);
+  assert.equal(devices.devices.length,2);
+  assert.ok(devices.devices.every(d=>d.device===report.device&&d.build===90));
+  assert.deepEqual(devices.devices.map(d=>d.counts.opens).sort(),[2,4]);
+  assert.equal((await admin('analytics_roster')).accounts[0].retentionDays,90);
+  assert.equal((await admin('analytics_summary')).v,1);
+  await assert.rejects(admin('analytics_dashboard',null,365),/invalid_analytics_range/);
+  await assert.rejects(admin('analytics_dashboard',null,7,{key:f.authority.privateKey}),/unauthorized/);
+  await registry.analyticsPreference(principal,{v:2,action:'set',enabled:false,revision:choice.revision});
+  assert.equal((await admin('analytics_dashboard',null,90)).activeAccounts,0);
+  assert.equal((await admin('analytics_roster')).accounts[0].enabled,false);
+  assert.ok((await admin('analytics_roster')).accounts[0].revision);
+ }finally{f.db.close();}
+});
+
+test('owner OneDrive archive is separately granted, sealed, selectively revocable and expires at 365 days',async()=>{
+ const tenant='44444444-4444-4444-8444-444444444444',f=await fixture(tenant);
+ try{
+  const {METRICS,utcDay}=await import('./product-analytics.mjs');
+  const env={...f.env,SKOLARY_ADMISSION_ENABLED:'true',SKOLARY_ADMISSION_DIRECTORY_ENABLED:'true',SKOLARY_ANALYTICS_ENABLED:'true',SKOLARY_ANALYTICS_DETAIL_ENABLED:'true'};
+  let clock=now;
+  let registry=await createRegistry(f.storage,env,()=>clock);
+  const admin=(op,e=null,a=null,opts={})=>f.command(op,e,a,{time:clock,...opts}).then(c=>registry.execute(c));
+  const owner='archive-first@example.invalid',other='archive-second@example.invalid';
+  const oid='11111111-1111-4111-8111-111111111111',oid2='22222222-2222-4222-8222-222222222222';
+  const principal=id=>({tenant,oid:id,member:true,expires:clock+60000});
+  const report=(consent,install='a'.repeat(32))=>({v:2,day:utcDay(clock),installation:install,platform:'android',build:92,device:'Synthetic Android',channel:'owner',counts:Object.fromEntries(METRICS.map(k=>[k,k==='opens'?3:0])),consent});
+  await admin('approve_directory',owner,[0,oid]);
+  await admin('approve_directory',other,[1,oid2]);
+  const old=await registry.analyticsPreference(principal(oid),{v:2,action:'set',enabled:true,revision:null});
+  const old2=await registry.analyticsPreference(principal(oid2),{v:2,action:'set',enabled:true,revision:null});
+  await registry.ingestAnalytics(principal(oid),report(old.revision));
+  assert.equal((await admin('analytics_archive_status')).enabled,false);
+  assert.equal(f.db.prepare("SELECT count(*) AS n FROM sqlite_master WHERE name='product_archive_keys_v1'").get().n,0);
+  await assert.rejects(admin('analytics_confirm_prior_v3',owner,[oid,old.revision]),/analytics_disabled/);
+  registry=await createRegistry(f.storage,{...env,SKOLARY_ANALYTICS_ARCHIVE_ENABLED:'true'},()=>clock);
+  await assert.rejects(admin('analytics_confirm_prior_v3',owner,[oid,null]),/analytics_choice_changed/);
+  assert.equal((await admin('analytics_confirm_prior_v3',owner,[oid,old.revision])).recorded,true);
+  assert.equal((await admin('analytics_confirm_prior_v3',owner,[oid,old.revision])).recorded,false);
+  await admin('analytics_confirm_prior_v3',other,[oid2,old2.revision]);
+  assert.deepEqual(await registry.analyticsPreference(principal(oid),{v:2,action:'get'}),old);
+  clock+=86400000;
+  const day=utcDay(clock);
+  await registry.ingestAnalytics(principal(oid),report(old.revision));
+  await registry.ingestAnalytics(principal(oid),report(old.revision,'b'.repeat(32)));
+  await registry.ingestAnalytics(principal(oid2),report(old2.revision));
+  await assert.rejects(admin('analytics_archive_day',null,day),/analytics_archive_day/);
+  clock+=2*86400000;
+  assert.deepEqual((await admin('analytics_archive_status')).availableDays,[day]);
+  await assert.rejects(admin('analytics_archive_day',null,day,{key:f.authority.privateKey}),/unauthorized/);
+  const encrypted=await admin('analytics_archive_day',null,day);
+  const keyset=await admin('analytics_archive_keys',null,day);
+  assert.equal(encrypted.blocks.length,2);
+  assert.equal(keyset.keys.length,2);
+  assert.ok(!JSON.stringify(encrypted).includes('@'));
+  const decoded=[];
+  for(const block of encrypted.blocks){
+   const key=keyset.keys.find(k=>k.id===block.id);
+   const aes=await crypto.subtle.importKey('raw',Buffer.from(key.secret,'hex'),'AES-GCM',false,['decrypt']);
+   const clear=await crypto.subtle.decrypt({name:'AES-GCM',iv:Buffer.from(block.nonce,'hex'),additionalData:Buffer.from(JSON.stringify(['skolary-analytics-archive-v1',day,block.id]))},aes,Buffer.from(block.ciphertext,'hex'));
+   decoded.push(JSON.parse(Buffer.from(clear)));
+  }
+  assert.equal(decoded.find(v=>v.oid===oid).reports.length,2);
+  assert.equal(decoded.find(v=>v.oid===oid2).reports.length,1);
+  assert.deepEqual((await admin('analytics_archive_day',null,day)).blocks.map(v=>v.id),encrypted.blocks.map(v=>v.id));
+  const file=process.env.SKOLARY_SYNTHETIC_ARCHIVE_FIXTURE;
+  if(file){const {writeFileSync}=await import('node:fs');writeFileSync(file,JSON.stringify({status:await admin('analytics_archive_status'),encrypted,keyset}));}
+  await registry.analyticsPreference(principal(oid),{v:2,action:'set',enabled:false,revision:old.revision});
+  const remaining=await admin('analytics_archive_keys',null,day);
+  assert.equal(remaining.keys.length,1);
+  assert.equal(remaining.keys[0].id,keyset.keys.find(k=>k.id===remaining.keys[0].id).id);
+  assert.equal(f.db.prepare('SELECT count(*) AS n FROM product_archive_grants_v1').get().n,1);
+  await assert.rejects(admin('analytics_confirm_prior_v3',owner,[oid,old.revision]),/analytics_choice_changed/);
+  clock=(day+90)*86400000;
+  await registry.pruneAnalytics();
+  assert.equal(f.db.prepare('SELECT count(*) AS n FROM product_daily_v1').get().n,0);
+  assert.equal((await admin('analytics_archive_keys',null,day)).keys.length,1);
+  clock=(day+365)*86400000;
+  await registry.pruneAnalytics();
+  assert.equal(f.db.prepare('SELECT count(*) AS n FROM product_archive_keys_v1').get().n,0);
+  await assert.rejects(admin('analytics_archive_keys',null,day),/analytics_archive_day/);
  }finally{f.db.close();}
 });

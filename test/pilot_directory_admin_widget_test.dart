@@ -1,3 +1,8 @@
+import 'dart:io';
+import 'dart:ui' as ui;
+
+import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences_platform_interface/in_memory_shared_preferences_async.dart';
@@ -6,6 +11,8 @@ import 'package:schul_manager_2/core/access_control.dart';
 import 'package:schul_manager_2/core/admin_panel.dart';
 import 'package:schul_manager_2/core/microsoft_auth.dart';
 import 'package:schul_manager_2/core/pilot_directory_lookup.dart';
+import 'package:schul_manager_2/core/product_analytics.dart';
+import 'package:schul_manager_2/core/product_analytics_choice.dart';
 
 const admin = MicrosoftUser(
   id: '11111111-1111-4111-8111-111111111111',
@@ -19,6 +26,125 @@ const objectId = '22222222-2222-4222-8222-222222222222';
 class FixtureAccess extends AccessControl {
   int revision = 3, approvals = 0;
   bool bound = false;
+  bool analyticsFailure = false;
+  int analyticsReads = 0;
+  bool namedAnalytics = false;
+  int deviceReads = 0;
+  int consentWrites = 0;
+  @override
+  Future<Map<String, ({String oid, ProductAnalyticsChoice choice})>>
+  ownerAnalyticsRoster(MicrosoftUser admin) async => bound
+      ? {
+          target: (
+            oid: objectId,
+            choice: const ProductAnalyticsChoice(
+              available: true,
+              enabled: false,
+              revision: '11111111111111111111111111111111',
+            ),
+          ),
+        }
+      : {};
+  @override
+  Future<ProductAnalyticsChoice> ownerAnalyticsChoice(
+    MicrosoftUser admin,
+    IssuedAccess record,
+  ) async => const ProductAnalyticsChoice(
+    available: true,
+    enabled: false,
+    revision: '11111111111111111111111111111111',
+  );
+  @override
+  Future<({bool recorded, bool enabled})> confirmPriorAnalyticsConsent(
+    MicrosoftUser admin,
+    IssuedAccess record,
+    String? expectedRevision,
+  ) async {
+    expect(record.email, target);
+    expect(expectedRevision, '11111111111111111111111111111111');
+    consentWrites++;
+    return (recorded: true, enabled: true);
+  }
+
+  @override
+  Future<List<ProductAnalyticsAccount>> ownerAnalyticsAccounts(
+    MicrosoftUser admin, {
+    int days = 7,
+  }) async => namedAnalytics
+      ? [
+          ProductAnalyticsAccount.fromJson({
+            'email': target,
+            'oid': objectId,
+            'installations': 2,
+            'opens': 7,
+            'lastDay': 20833,
+          }),
+        ]
+      : [];
+
+  @override
+  Future<List<ProductAnalyticsDevice>> ownerAnalyticsDevices(
+    MicrosoftUser admin,
+    ProductAnalyticsAccount account, {
+    int days = 7,
+  }) async {
+    deviceReads++;
+    expect(account.email, target);
+    expect(account.oid, objectId);
+    return [
+      for (final (platform, device, channel) in [
+        ('android', 'Samsung SM-S938B', 'public'),
+        ('web', 'Chrome / Windows', 'pwa'),
+      ])
+        ProductAnalyticsDevice.fromJson({
+          'platform': platform,
+          'device': device,
+          'channel': channel,
+          'build': 87,
+          'lastDay': 20833,
+          'counts': {
+            for (final metric in ProductMetric.values)
+              metric.name: metric == ProductMetric.opens ? 3 : 0,
+          },
+        }),
+    ];
+  }
+
+  @override
+  Future<ProductAnalyticsSummary> ownerAnalytics(
+    MicrosoftUser admin, {
+    int days = 7,
+  }) async {
+    analyticsReads++;
+    if (analyticsFailure) throw StateError('synthetic failure');
+    return ProductAnalyticsSummary.fromJson({
+      'v': 2,
+      'days': days,
+      'activeAccounts': namedAnalytics ? 1 : 0,
+      'daily': [
+        for (var i = 0; i < days; i++)
+          {
+            'day': 20833 - days + 1 + i,
+            'users': i == days - 1 && namedAnalytics ? 1 : 0,
+            'opens': i == days - 1 ? 7 : 0,
+          },
+      ],
+      'installations': 2,
+      'counts': {
+        for (final metric in ProductMetric.values)
+          metric.name: metric == ProductMetric.opens ? 7 : 0,
+      },
+      'byPlatform': [
+        {'platform': 'android', 'installations': 1},
+        {'platform': 'web', 'installations': 1},
+      ],
+      'byBuild': [
+        {'build': 85, 'installations': 2},
+      ],
+      'otherBuilds': 0,
+    });
+  }
+
   IssuedAccess get entry => IssuedAccess(
     email: target,
     issuedAt: DateTime.utc(2026, 1, 1),
@@ -56,6 +182,35 @@ class FixtureAccess extends AccessControl {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  // Optional local screenshot evidence uses the pinned SDK's normal fonts.
+  // Never bundle or copy font files into the evidence directory.
+  const fontRoot = String.fromEnvironment('SKOLARY_SYNTHETIC_OWNER_FONTS');
+  if (fontRoot.isNotEmpty) {
+    setUpAll(() async {
+      final text = FontLoader('Roboto');
+      for (final name in [
+        'roboto-regular.ttf',
+        'roboto-medium.ttf',
+        'roboto-bold.ttf',
+      ]) {
+        text.addFont(
+          Future.value(
+            ByteData.sublistView(File('$fontRoot/$name').readAsBytesSync()),
+          ),
+        );
+      }
+      await text.load();
+      final icons = FontLoader('MaterialIcons')
+        ..addFont(
+          Future.value(
+            ByteData.sublistView(
+              File('$fontRoot/materialicons-regular.otf').readAsBytesSync(),
+            ),
+          ),
+        );
+      await icons.load();
+    });
+  }
   final enabled =
       AccessControl.directoryAdmissionEnabled &&
       AccessControl.adminObjectId == admin.id &&
@@ -110,9 +265,9 @@ void main() {
       expect(button.hitTestable(), findsOneWidget);
       await tester.tap(button.hitTestable());
       await tester.pumpAndSettle();
-      expect(calls, 1);
+      expect(calls, ProductAnalyticsPolicy.ownerPanelEnabled ? 2 : 1);
       expect(access.approvals, 1);
-      expect(find.text('Dauerhaft freigegeben'), findsOneWidget);
+      expect(find.textContaining('Dauerhaft freigegeben'), findsOneWidget);
       expect(find.byTooltip('Einladung anzeigen'), findsNothing);
       expect(find.text('Gültigkeitsdauer'), findsNothing);
       expect(tester.takeException(), isNull);
@@ -140,10 +295,205 @@ void main() {
       await tester.pumpAndSettle();
       expect(access.approvals, 0);
       expect(access.bound, isFalse);
+      // The error card can move the unchanged roster outside the lazy
+      // ListView's viewport; scroll back to the row before inspecting it.
+      await tester.scrollUntilVisible(
+        button,
+        180,
+        scrollable: find.byType(Scrollable).first,
+      );
       expect(find.text('Kontozuordnung ausstehend'), findsOneWidget);
       expect(find.byTooltip('Konto zuordnen'), findsOneWidget);
       expect(tester.takeException(), isNull);
     },
     skip: !enabled,
+  );
+  testWidgets(
+    'Owner Panel navigation, signed-adapter boundary, failure and roster return',
+    (tester) async {
+      final access = FixtureAccess();
+      await open(tester, access, (_) async => throw StateError('not needed'));
+      expect(find.text('JStudios Owner Panel'), findsOneWidget);
+      await tester.tap(find.widgetWithText(ChoiceChip, 'Analytics'));
+      await tester.pumpAndSettle();
+      expect(access.analyticsReads, 1);
+      expect(find.text('Aktive Installationen'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      access.analyticsFailure = true;
+      await tester.tap(find.byTooltip('Analytics aktualisieren'));
+      await tester.pumpAndSettle();
+      expect(access.analyticsReads, 2);
+      expect(find.text('Analytics nicht verfügbar.'), findsOneWidget);
+      expect(find.text('Aktive Installationen'), findsNothing);
+      await tester.tap(find.widgetWithText(ChoiceChip, 'Benutzerverwaltung'));
+      await tester.pumpAndSettle();
+      expect(find.text('Administrator: ${admin.email}'), findsOneWidget);
+    },
+    skip: !enabled || !ProductAnalyticsPolicy.ownerPanelEnabled,
+  );
+
+  testWidgets('ordinary account cannot open owner panel', (tester) async {
+    final access = FixtureAccess();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: JStudiosAdminPanel(
+          admin: const MicrosoftUser(
+            id: objectId,
+            tenantId: MicrosoftAuthService.tenantId,
+            email: target,
+            displayName: 'Fixture',
+          ),
+          access: access,
+          onClose: () {},
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Zugriff verweigert.'), findsOneWidget);
+    expect(access.analyticsReads, 0);
+  }, skip: !enabled || !ProductAnalyticsPolicy.ownerPanelEnabled);
+  for (final size in [
+    const Size(360, 780),
+    const Size(800, 1100),
+    const Size(1440, 900),
+  ]) {
+    testWidgets('integrated Owner Panel responsive at $size', (tester) async {
+      tester.view.physicalSize = size;
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final boundary = GlobalKey();
+      await tester.pumpWidget(
+        RepaintBoundary(
+          key: boundary,
+          child: JStudiosAdminPanel(
+            admin: admin,
+            access: FixtureAccess(),
+            onClose: () {},
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(ChoiceChip, 'Analytics'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Analytics aktualisieren'));
+      await tester.pumpAndSettle();
+      expect(find.text('Aktive Installationen'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      const output = String.fromEnvironment(
+        'SKOLARY_SYNTHETIC_OWNER_SCREENSHOTS',
+      );
+      if (output.isNotEmpty) {
+        await tester.runAsync(() async {
+          final render =
+              boundary.currentContext!.findRenderObject()!
+                  as RenderRepaintBoundary;
+          final image = await render.toImage();
+          try {
+            final bytes = await image.toByteData(
+              format: ui.ImageByteFormat.png,
+            );
+            await File('$output/OwnerPanel_${size.width.toInt()}.png')
+                .writeAsBytes(bytes!.buffer.asUint8List());
+          } finally {
+            image.dispose();
+          }
+        });
+      }
+      await tester.pumpWidget(const SizedBox.shrink());
+    }, skip: !enabled || !ProductAnalyticsPolicy.ownerPanelEnabled);
+  }
+  testWidgets(
+    'named analytics expands verified account and distinct reported devices',
+    (tester) async {
+      final access = FixtureAccess()..namedAnalytics = true;
+      await open(
+        tester,
+        access,
+        (address) async => PilotDirectoryAccount(
+          tenantId: admin.tenantId,
+          objectId: objectId,
+          userPrincipalName: target,
+          displayName: 'Synthetic Student',
+        ),
+      );
+      await tester.tap(find.widgetWithText(ChoiceChip, 'Analytics'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Analytics aktualisieren'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(ChoiceChip, '90 Tage'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Letzte 90 UTC-Kalendertage'), findsOneWidget);
+      final account = find.text(target);
+      await tester.scrollUntilVisible(
+        account,
+        220,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(access.deviceReads, 0);
+      await tester.ensureVisible(account);
+      await tester.pumpAndSettle();
+      await tester.tap(account);
+      await tester.pumpAndSettle();
+      expect(access.deviceReads, 1);
+      expect(find.text('Synthetic Student'), findsOneWidget);
+      final phone = find.textContaining('Samsung SM-S938B');
+      await tester.scrollUntilVisible(
+        phone,
+        160,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(phone, findsOneWidget);
+      expect(find.textContaining('Galaxy S25 Ultra'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      final browser = find.textContaining('Chrome / Windows');
+      await tester.scrollUntilVisible(
+        browser,
+        160,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(browser, findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+    skip: !enabled || !ProductAnalyticsPolicy.ownerPanelEnabled,
+  );
+  testWidgets(
+    'owner reactivation requires renewed confirmation and current revision',
+    (tester) async {
+      final access = FixtureAccess()..bound = true;
+      await open(
+        tester,
+        access,
+        (address) async => PilotDirectoryAccount(
+          tenantId: admin.tenantId,
+          objectId: objectId,
+          userPrincipalName: target,
+        ),
+      );
+      final action = find.byTooltip('Analytics-Status und Freigabe');
+      await tester.scrollUntilVisible(
+        action,
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.ensureVisible(action);
+      await tester.pumpAndSettle();
+      await tester.tap(action);
+      await tester.pumpAndSettle();
+      expect(find.text('Analytics reaktivieren'), findsOneWidget);
+      expect(access.consentWrites, 0);
+      await tester.tap(find.text('Abbrechen'));
+      await tester.pumpAndSettle();
+      expect(access.consentWrites, 0);
+      await tester.ensureVisible(action);
+      await tester.pumpAndSettle();
+      await tester.tap(action);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Reaktivieren'));
+      await tester.pumpAndSettle();
+      expect(access.consentWrites, 1);
+      expect(tester.takeException(), isNull);
+    },
+    skip: !enabled || !ProductAnalyticsPolicy.ownerPanelEnabled,
   );
 }

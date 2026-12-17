@@ -506,4 +506,72 @@ void main() {
       expect(tester.takeException(), isNull);
     });
   }
+  testWidgets('optional analytics is the third legal item; no default grant', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: LegalAcceptanceDialog(
+            bundle: bundle(),
+            language: 'de',
+            analyticsChoiceAvailable: true,
+            analyticsInitial: false,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final analytics = find.byKey(const ValueKey('legal-open-analytics'));
+    final privacy = find.byKey(const ValueKey('legal-open-privacy'));
+    expect(analytics, findsOneWidget);
+    expect(
+      tester.getTopLeft(analytics).dy,
+      greaterThan(tester.getTopLeft(privacy).dy),
+    );
+    await tester.ensureVisible(analytics);
+    await tester.tap(analytics);
+    await tester.pumpAndSettle();
+    expect(find.text('Deaktivieren'), findsOneWidget);
+    await tester.tap(find.text('Deaktivieren'));
+    await tester.pumpAndSettle();
+    expect(find.text('Aus'), findsOneWidget);
+    expect(
+      tester
+          .widget<FilledButton>(find.byKey(const ValueKey('legal-accept')))
+          .onPressed,
+      isNull,
+    );
+  });
+  testWidgets(
+    'existing granted account shows active without an analytics prompt',
+    (tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: LegalAcceptanceDialog(
+              bundle: bundle(),
+              language: 'de',
+              analyticsChoiceAvailable: true,
+              analyticsInitial: true,
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Aktiv'), findsOneWidget);
+      expect(find.text('Details zur Nutzungsstatistik'), findsNothing);
+      final row = find.byKey(const ValueKey('legal-open-analytics'));
+      await tester.ensureVisible(row);
+      await tester.tap(row);
+      await tester.pumpAndSettle();
+      expect(find.text('Aktiv lassen'), findsOneWidget);
+      expect(find.textContaining('Julian Schmitz (JStudios)'), findsNothing);
+      await tester.tap(
+        find.byKey(const ValueKey('analytics-disclosure-details')),
+      );
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Julian Schmitz (JStudios)'), findsOneWidget);
+    },
+  );
 }

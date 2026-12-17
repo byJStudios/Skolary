@@ -1,6 +1,10 @@
 [CmdletBinding()]
 param(
  [switch]$ConfirmLocalBuild,
+ [switch]$PublicProfileCandidate,
+ [switch]$EnableOwnerAnalyticsPanel,
+ [switch]$EnableAnalyticsConsentUi,
+ [string]$ProfilePreviewEvidence,
  [switch]$InspectionOnly,
  [switch]$TesterCandidate,
  [switch]$EnableSignatureCloudPreview,
@@ -15,6 +19,10 @@ param(
  [string]$OutputRoot=(Join-Path $env:USERPROFILE 'Downloads\JStudios')
 )
 $ErrorActionPreference='Stop'
+if($PublicProfileCandidate -and (!$ConfirmLocalBuild -or !$TesterCandidate -or $InspectionOnly -or !$EnableOta -or $OtaChannel -cne 'stable' -or !$EnableWindowsInstallHandoff)){throw 'Public profile release candidate requires explicit local stable native handoff'}
+if($EnableAnalyticsConsentUi -and (!$ConfirmLocalBuild -or $InspectionOnly -or !$EnableDirectoryAdmission -or !$ProfilePreviewEvidence)){throw 'Analytics choice requires a non-inspection gated candidate'}
+if($EnableOwnerAnalyticsPanel -and (!$ConfirmLocalBuild -or $TesterCandidate -or $InspectionOnly -or !$EnableDirectoryAdmission -or !$AdmissionApiId)){throw 'Owner analytics panel requires private native owner candidate'}
+if($ProfilePreviewEvidence -and (!$ConfirmLocalBuild -or !$TesterCandidate -or $InspectionOnly -or ($EnableOta -and !$PublicProfileCandidate) -or !$EnableDirectoryAdmission -or !$AdmissionApiId)){throw 'Profile preview requires local ordinary-account native candidate; no inspection or OTA'}
 if($EnableSignatureHdWrite -and (!$InspectionOnly -or $EnableOta)){throw 'HD signature writes are limited to non-OTA inspection builds until reader rollout is accepted'}
 # v1.0.4 b84 is exclusively a PWA maintenance release.
 # Use the frozen b83 source for an already-approved native reproduction.
@@ -28,7 +36,7 @@ Import-Module (Join-Path $PSScriptRoot 'SkolaryCandidateConfig.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot 'SkolaryDeploymentConfig.psm1') -Force
 $deployment=Get-SkolaryDeploymentConfig -Root $repo -RequireConfigured
 if($AdmissionApiId -and $AdmissionApiId -cne $deployment.admissionApiId){throw 'Admission API differs from configured deployment'}
-$config=Get-SkolaryCandidateConfig -Root $repo -ApprovedLegalBundleSha256 $ApprovedLegalBundleSha256 -TesterCandidate:$TesterCandidate -RequireCentralAuthority -EnableSignatureCloudPreview:$EnableSignatureCloudPreview -EnableVerifiedSignatureV3Preview:$EnableVerifiedSignatureV3Preview -EnableSignatureHdWrite:$EnableSignatureHdWrite -AdmissionApiId $AdmissionApiId -EnableDirectoryAdmission:$EnableDirectoryAdmission -EnableOta:$EnableOta -OtaChannel $OtaChannel -EnableWindowsInstallHandoff:$EnableWindowsInstallHandoff
+$config=Get-SkolaryCandidateConfig -Root $repo -ApprovedLegalBundleSha256 $ApprovedLegalBundleSha256 -TesterCandidate:$TesterCandidate -RequireCentralAuthority -EnableSignatureCloudPreview:$EnableSignatureCloudPreview -EnableVerifiedSignatureV3Preview:$EnableVerifiedSignatureV3Preview -EnableSignatureHdWrite:$EnableSignatureHdWrite -EnableOwnerAnalyticsPanel:$EnableOwnerAnalyticsPanel -EnableAnalyticsConsentUi:$EnableAnalyticsConsentUi -PublicProfileCandidate:$PublicProfileCandidate -ProfilePreviewEvidence $ProfilePreviewEvidence -AdmissionApiId $AdmissionApiId -EnableDirectoryAdmission:$EnableDirectoryAdmission -EnableOta:$EnableOta -OtaChannel $OtaChannel -EnableWindowsInstallHandoff:$EnableWindowsInstallHandoff
 if($EnableWindowsInstallHandoff -and $InspectionOnly){throw 'Windows handoff not allowed in inspection builds'}
 if($EnableOta -and !$config.otaTrust.windowsPublisherSha256 -and
    $config.dartDefines -notcontains '--dart-define=SKOLARY_OTA_WINDOWS_MANIFEST_TRUST=true'){throw 'Windows OTA requires an explicit publisher or manifest-trust handoff'}
@@ -93,7 +101,7 @@ try{
   '{0}  {1}' -f (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant(),$_.FullName.Substring($dist.Length+1).Replace('\','/')
  })
  [IO.File]::WriteAllLines((Join-Path $out 'WindowsSHA256SUMS.txt'),[string[]]$hashes,$utf8)
- $meta=$config|Select-Object name,build,candidate,packageVersion,localOnly,testerCandidate,developerBadge,adminEnabled,centralAuthority,oobe,legalGate,legalPin,signatureCloudPreview,signatureV3Preview,signatureHdWrite,admissionApiId,directoryAdmission,otaEnabled,windowsInstallHandoff,otaTrust
+ $meta=$config|Select-Object name,build,candidate,packageVersion,localOnly,testerCandidate,developerBadge,adminEnabled,centralAuthority,oobe,legalGate,legalPin,publicProfileCandidate,profilePreview,profileEvidenceSha256,ownerAnalyticsPanel,analyticsConsentUi,signatureCloudPreview,signatureV3Preview,signatureHdWrite,admissionApiId,directoryAdmission,otaEnabled,windowsInstallHandoff,otaTrust
  $meta|Add-Member -NotePropertyName inspectionOnly -NotePropertyValue ([bool]$InspectionOnly)
  $meta|Add-Member -NotePropertyName files -NotePropertyValue $files.Count
  $meta|Add-Member -NotePropertyName executableSha256 -NotePropertyValue (Get-FileHash (Join-Path $dist 'schul_manager_2.exe')).Hash.ToLowerInvariant()

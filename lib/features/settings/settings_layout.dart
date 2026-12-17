@@ -197,13 +197,17 @@ class _JStudiosV042SettingsLayoutState
           // There are only eight finite sections. Keep their state mounted:
           // lazily recreating a signature/sync section can change its measured
           // height while scrolling back from About and cause visible jumps.
-          return SingleChildScrollView(
-            key: const ValueKey('v0491-settings-compact-scroll'),
-            primary: false,
-            padding: EdgeInsets.only(bottom: math.max(30.0, bottomClearance)),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: children,
+          return KeyedSubtree(
+            key: const PageStorageKey('v0491-settings-position'),
+            child: SingleChildScrollView(
+              key: const ValueKey('v0491-settings-compact-scroll'),
+              controller: _scroll,
+              primary: false,
+              padding: EdgeInsets.only(bottom: math.max(30.0, bottomClearance)),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: children,
+              ),
             ),
           );
         }
@@ -262,21 +266,24 @@ class _JStudiosV042SettingsLayoutState
                 key: _rightViewportKey,
                 child: NotificationListener<ScrollStartNotification>(
                   onNotification: _handleScrollStart,
-                  child: SingleChildScrollView(
-                    key: const ValueKey('v0491-settings-scroll'),
-                    controller: _scroll,
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        for (var i = 0; i < widget.sections.length; i++) ...[
-                          if (i > 0) const SizedBox(height: 16),
-                          KeyedSubtree(
-                            key: _sectionKeys[i],
-                            child: widget.sections[i],
-                          ),
+                  child: KeyedSubtree(
+                    key: const PageStorageKey('v0491-settings-position'),
+                    child: SingleChildScrollView(
+                      key: const ValueKey('v0491-settings-scroll'),
+                      controller: _scroll,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          for (var i = 0; i < widget.sections.length; i++) ...[
+                            if (i > 0) const SizedBox(height: 16),
+                            KeyedSubtree(
+                              key: _sectionKeys[i],
+                              child: widget.sections[i],
+                            ),
+                          ],
+                          SizedBox(height: math.max(32.0, bottomClearance)),
                         ],
-                        SizedBox(height: math.max(32.0, bottomClearance)),
-                      ],
+                      ),
                     ),
                   ),
                 ),

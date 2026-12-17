@@ -12,10 +12,6 @@ typedef PrivateWebReceiveRunner = Future<PrivateWebReceiveResult> Function({
   required bool Function() mayImport,
 });
 
-/// The overview and settings have no inline school-record editor. A modal
-/// route must still be closed before applying a snapshot.
-bool privateWebSyncSafeModule(int index) => index == 0 || index == 5;
-
 /// School-data sync scheduler. Startup is silent; permission prompts
 /// require user interaction. Imports defer while a school module is edited.
 class PrivateWebReceiveCoordinator extends ChangeNotifier
@@ -23,6 +19,7 @@ class PrivateWebReceiveCoordinator extends ChangeNotifier
   PrivateWebReceiveCoordinator({
     required this.run,
     required this.canImport,
+    this.onAnalyticsResult,
     Duration pollInterval = const Duration(seconds: 75),
     bool startEnabled = false,
   }) {
@@ -37,6 +34,7 @@ class PrivateWebReceiveCoordinator extends ChangeNotifier
   }
   final PrivateWebReceiveRunner run;
   final bool Function() canImport;
+  final ValueChanged<bool>? onAnalyticsResult;
   final _revisionDrain = SyncDrainGate();
   bool get revisionQuiescent => !_closed && _revisionDrain.quiescent;
   late final Timer _timer;
@@ -147,6 +145,18 @@ class PrivateWebReceiveCoordinator extends ChangeNotifier
         );
       }
     } finally {
+      if (!_closed && _enabled) {
+        try {
+          final status = _result?.status;
+          if (status == PrivateWebReceiveStatus.current ||
+              status == PrivateWebReceiveStatus.received) {
+            onAnalyticsResult?.call(true);
+          }
+          if (status == PrivateWebReceiveStatus.blocked) {
+            onAnalyticsResult?.call(false);
+          }
+        } catch (_) {}
+      }
       _busy = false;
       _manualBusy = false;
       _revisionDrain.finish();

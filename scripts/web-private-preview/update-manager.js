@@ -102,10 +102,17 @@ export function startUpdateManager(registration, root = document.documentElement
   }
   async function check() {
     if (checking || waiting() || navigator.onLine === false) return;
+    const report = !setupVisible() && workspaceReady() ? globalThis.skolaryUpdateCheckResult : null;
     checking = true; failed = false; render();
-    try { await registration.update(); observe(registration.installing); }
+    let ok=false;
+    try { await registration.update(); observe(registration.installing); ok=true; }
     catch { failed = true; }
-    finally { checking = false; render(); }
+    finally {
+      checking = false; render();
+      if(typeof report==="function" && report===globalThis.skolaryUpdateCheckResult && !setupVisible() && workspaceReady()) {
+        try { report(ok); } catch {}
+      }
+    }
   }
   later.addEventListener("click",()=>{if(!opening){deferred=true;render();}});
   button.addEventListener("click", () => {

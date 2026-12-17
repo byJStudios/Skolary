@@ -93,6 +93,33 @@ bool FlutterWindow::OnCreate() {
     }
   });
 
+  product_device_channel_ = std::make_unique<flutter::MethodChannel<flutter::EncodableValue>>(
+      flutter_controller_->engine()->messenger(),
+      "jstudios/skolary/product_device", &flutter::StandardMethodCodec::GetInstance());
+  product_device_channel_->SetMethodCallHandler([](const auto& call, auto result) {
+    if (call.method_name() != "model") {
+      result->NotImplemented();
+      return;
+    }
+    // Read only the SMBIOS system product model, not the computer name,
+    // UUID, serial, user name or any other hardware identifier.
+    wchar_t model[81]{};
+    DWORD bytes = sizeof(model);
+    std::string label;
+    if (RegGetValueW(HKEY_LOCAL_MACHINE, L"HARDWARE\\DESCRIPTION\\System\\BIOS",
+                     L"SystemProductName", RRF_RT_REG_SZ, nullptr, model, &bytes) == ERROR_SUCCESS) {
+      for (wchar_t c : model) {
+        if (c == 0) break;
+        if (!((c >= L'A' && c <= L'Z') || (c >= L'a' && c <= L'z') ||
+              (c >= L'0' && c <= L'9') || c == L' ' || c == L'.' ||
+              c == L'_' || c == L'(' || c == L')' || c == L'+' ||
+              c == L'/' || c == L'-')) { label.clear(); break; }
+        label.push_back(static_cast<char>(c));
+      }
+    }
+    result->Success(flutter::EncodableValue(label.empty() ? std::string("Windows-PC") : label));
+  });
+
   ota_inspection_state_ = std::make_shared<OtaInspectionState>();
   ota_inspection_state_->window = GetHandle();
   ota_inspection_channel_ = std::make_unique<flutter::MethodChannel<flutter::EncodableValue>>(
@@ -254,6 +281,7 @@ void FlutterWindow::OnDestroy() {
   }
   ota_inspection_channel_.reset();
   ota_inspection_state_.reset();
+  product_device_channel_.reset();
   caption_channel_.reset();
   if (flutter_controller_) {
     flutter_controller_ = nullptr;

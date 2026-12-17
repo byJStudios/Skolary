@@ -34,6 +34,7 @@ void main() {
     final session = FakeSession(controller);
     var now = DateTime(2026, 12, 5, 10);
     var opens = 0;
+    final analytics = <bool>[];
     final c = OtaWorkspaceCoordinator(
       openSession: () async {
         opens++;
@@ -41,6 +42,7 @@ void main() {
       },
       safeToNotify: () => true,
       clock: () => now,
+      onAnalyticsResult: analytics.add,
     );
     addTearDown(c.close);
     c.start(foreground: false);
@@ -63,6 +65,7 @@ void main() {
     c.setForeground(true);
     await c.check();
     expect(controller.checks, 2);
+    expect(analytics, [true, true]);
     expect(opens, 1);
     expect(controller.downloads, 0);
   });
@@ -487,6 +490,39 @@ void main() {
   );
 
   test(
+    'private owner rechecks a same-day cache on restart and after five minutes',
+    () async {
+      final store = _CachedOfferFixture(manifest)..cached = true;
+      var now = DateTime(2026, 12, 17, 14);
+      final c = OtaWorkspaceCoordinator(
+        openSession: () async => FakeSession(store.newController()),
+        safeToNotify: () => true,
+        successRefreshInterval: const Duration(minutes: 5),
+        clock: () => now,
+      );
+      addTearDown(c.close);
+      c.start(foreground: true);
+      await c.checkAutomatically();
+      expect(store.network, 1);
+      expect(c.takeAnnouncement(), manifest.build);
+      now = now.add(const Duration(minutes: 4, seconds: 59));
+      await c.checkAutomatically();
+      expect(store.network, 1);
+      now = now.add(const Duration(seconds: 1));
+      await c.checkAutomatically();
+      expect(store.network, 2);
+      expect(c.takeAnnouncement(), isNull);
+      c.setForeground(false);
+      now = now.add(const Duration(minutes: 10));
+      await c.checkAutomatically();
+      expect(store.network, 2);
+      c.setForeground(true);
+      await c.checkAutomatically();
+      expect(store.network, 3);
+    },
+  );
+
+  test(
     'failed check retries after backoff, manual check is unrestricted',
     () async {
       final session = FakeSession(FakeController(manifest));
@@ -504,10 +540,10 @@ void main() {
       c.start(foreground: true);
       await c.checkAutomatically();
       expect(attempts, 1);
-      now = now.add(const Duration(minutes: 14));
+      now = now.add(const Duration(seconds: 59));
       await c.checkAutomatically();
       expect(attempts, 1);
-      now = now.add(const Duration(minutes: 1));
+      now = now.add(const Duration(seconds: 1));
       await c.checkAutomatically();
       expect(attempts, 2);
       expect(session.controller.checks, 1);

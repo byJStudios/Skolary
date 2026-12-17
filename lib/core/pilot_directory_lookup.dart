@@ -12,11 +12,13 @@ class PilotDirectoryAccount {
     required this.tenantId,
     required this.objectId,
     required this.userPrincipalName,
+    this.displayName,
   });
 
   final String tenantId;
   final String objectId;
   final String userPrincipalName;
+  final String? displayName;
 }
 
 enum PilotDirectoryFailure {
@@ -133,8 +135,17 @@ class PilotDirectoryLookup {
       tenantId: tenantId,
       objectId: id.toLowerCase(),
       userPrincipalName: target,
+      displayName: _displayName(result['displayName']),
     );
   }
+
+  static String? _displayName(Object? raw) =>
+      raw is String &&
+          raw.trim().isNotEmpty &&
+          raw.length <= 160 &&
+          !raw.codeUnits.any((c) => c < 32 || c == 127)
+      ? raw.trim()
+      : null;
 
   Future<Map<String, dynamic>> _read(
     String target,
@@ -146,7 +157,11 @@ class PilotDirectoryLookup {
       scheme: 'https',
       host: 'graph.microsoft.com',
       pathSegments: ['v1.0', if (directory) 'users', target],
-      queryParameters: {r'$select': 'id,userPrincipalName'},
+      queryParameters: {
+        r'$select': directory
+            ? 'id,userPrincipalName,displayName'
+            : 'id,userPrincipalName',
+      },
     );
     final request = http.Request('GET', uri)
       ..followRedirects = false

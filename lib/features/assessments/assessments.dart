@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/workspace_edit_gate.dart';
+
 import '../../core/app_settings.dart';
 import '../../core/microsoft_auth.dart';
 import '../../data/school_repository.dart';
@@ -121,7 +123,10 @@ class _JStudiosV074AssessmentsState extends State<JStudiosV074Assessments> {
       '${(m ~/ 60).toString().padLeft(2, '0')}:'
       '${(m % 60).toString().padLeft(2, '0')}';
 
-  Future<void> _edit([JStudiosV074Assessment? original]) async {
+  Future<void> _edit([JStudiosV074Assessment? original]) =>
+      WorkspaceEditScope.run(context, () => _editImpl(original));
+
+  Future<void> _editImpl([JStudiosV074Assessment? original]) async {
     if (_store == null || _subjects.isEmpty) {
       return;
     }
@@ -335,7 +340,10 @@ class _JStudiosV074AssessmentsState extends State<JStudiosV074Assessments> {
     return item.toMinute <= now.hour * 60 + now.minute;
   }
 
-  Future<void> _delete(JStudiosV074Assessment item) async {
+  Future<void> _delete(JStudiosV074Assessment item) =>
+      WorkspaceEditScope.run(context, () => _deleteImpl(item));
+
+  Future<void> _deleteImpl(JStudiosV074Assessment item) async {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(

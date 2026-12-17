@@ -4,6 +4,8 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/workspace_edit_gate.dart';
+
 import '../../core/app_settings.dart';
 import '../../core/app_strings.dart';
 import '../../core/microsoft_auth.dart';
@@ -199,7 +201,10 @@ class _JStudiosV050SchoolWorkspaceState
     'differentiation',
   ];
 
-  Future<void> _editSubject([JStudiosSubject? original]) async {
+  Future<void> _editSubject([JStudiosSubject? original]) =>
+      WorkspaceEditScope.run(context, () => _editSubjectImpl(original));
+
+  Future<void> _editSubjectImpl([JStudiosSubject? original]) async {
     var name = original?.name ?? '';
     var category = original?.category ?? 'regular';
     var teacher = original == null
@@ -383,7 +388,10 @@ class _JStudiosV050SchoolWorkspaceState
 
   Future<void> _addGrade() => _editGradeEntry();
 
-  Future<void> _editGradeEntry([JStudiosGrade? original]) async {
+  Future<void> _editGradeEntry([JStudiosGrade? original]) =>
+      WorkspaceEditScope.run(context, () => _editGradeEntryImpl(original));
+
+  Future<void> _editGradeEntryImpl([JStudiosGrade? original]) async {
     if (_subjects.isEmpty) {
       ScaffoldMessenger.maybeOf(context)
           ?.showSnackBar(SnackBar(content: Text(_t('addSubjectFirst'))));
@@ -583,7 +591,10 @@ class _JStudiosV050SchoolWorkspaceState
     return GradeCalculator.fromPercent(value);
   }
 
-  Future<void> _setReportGrade(JStudiosSubject subject) async {
+  Future<void> _setReportGrade(JStudiosSubject subject) =>
+      WorkspaceEditScope.run(context, () => _setReportGradeImpl(subject));
+
+  Future<void> _setReportGradeImpl(JStudiosSubject subject) async {
     final current = _official(subject.id);
     final result = await JStudiosV075ReportGradePicker.show(
       context,
@@ -621,17 +632,26 @@ class _JStudiosV050SchoolWorkspaceState
     ),
   );
 
-  Future<void> _deleteSubject(JStudiosSubject subject) async {
+  Future<void> _deleteSubject(JStudiosSubject subject) =>
+      WorkspaceEditScope.run(context, () => _deleteSubjectImpl(subject));
+
+  Future<void> _deleteSubjectImpl(JStudiosSubject subject) async {
     if (await _confirm(_t('deleteSubjectWarning')) != true || !mounted) return;
     await _perform(() => _repository!.deleteSubject(subject.id));
   }
 
-  Future<void> _deleteGrade(JStudiosGrade grade) async {
+  Future<void> _deleteGrade(JStudiosGrade grade) =>
+      WorkspaceEditScope.run(context, () => _deleteGradeImpl(grade));
+
+  Future<void> _deleteGradeImpl(JStudiosGrade grade) async {
     if (await _confirm(_t('deleteGradeWarning')) != true || !mounted) return;
     await _perform(() => _repository!.deleteGrade(grade.id));
   }
 
-  Future<void> _deleteReportGrade(JStudiosSubject subject) async {
+  Future<void> _deleteReportGrade(JStudiosSubject subject) =>
+      WorkspaceEditScope.run(context, () => _deleteReportGradeImpl(subject));
+
+  Future<void> _deleteReportGradeImpl(JStudiosSubject subject) async {
     if (await _confirm(_t('deleteReportWarning')) != true || !mounted) return;
     await _perform(
       () => _repository!.deleteReportGrade(
@@ -868,7 +888,10 @@ class _JStudiosV050SchoolWorkspaceState
     ],
   );
 
-  Future<void> _editSubjectColor(JStudiosSubject subject) async {
+  Future<void> _editSubjectColor(JStudiosSubject subject) =>
+      WorkspaceEditScope.run(context, () => _editSubjectColorImpl(subject));
+
+  Future<void> _editSubjectColorImpl(JStudiosSubject subject) async {
     final choices = <int>[
       // Klassische kräftige Hefterfarben
       0xFF005A35, 0xFF178647, 0xFFB22132, 0xFFEF3034,

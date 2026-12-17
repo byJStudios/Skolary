@@ -1,6 +1,6 @@
 import 'package:shared_preferences/shared_preferences.dart';
 
-import 'microsoft_auth.dart';
+import 'microsoft_user.dart';
 import 'updates/profile_update_activity.dart';
 
 class LocalUserProfile {

@@ -50,7 +50,15 @@ $sourceFiles=@(
 'lib/data/sync/private_web_sync_baseline.dart',
 'lib/data/sync/revision_probe_scenario.dart',
 'lib/data/sync/revision_probe_transport.dart',
+'lib/core/product_analytics.dart',
+'lib/core/product_analytics_archive.dart',
+'lib/data/sync/owner_analytics_archive_graph.dart',
 'lib/data/sync/signature_v3_graph_transport.dart',
+'lib/data/sync/profile_graph_transport.dart',
+'lib/data/sync/profile_sync_service.dart',
+'lib/domain/sync/profile_document.dart',
+'lib/core/user_profile.dart',
+'lib/core/updates/profile_update_activity.dart',
 'lib/domain/signature_cloud_protocol.dart',
 'lib/features/excuses/signature_v3_sync.dart',
 'lib/core/platform/browser_transaction_lock.dart',
@@ -117,6 +125,8 @@ dependencies:
     sdk: flutter
   material_ui: 1.11.1
   crypto: 3.0.8
+  image: 4.13.1
+  shared_preferences: 2.5.6
   cryptography: 2.9.0
   archive: 4.7.1
   http: 1.6.0

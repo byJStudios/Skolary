@@ -1,6 +1,9 @@
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
+
+import '../../core/workspace_edit_gate.dart';
+
 import 'package:share_plus/share_plus.dart' show SharePlus, ShareParams;
 
 import '../../core/microsoft_user.dart';
@@ -215,7 +218,10 @@ class _SchoolSharePanelState extends State<SchoolSharePanel> {
   };
   String t(int i) => (labels[widget.language] ?? labels['de']!)[i];
 
-  Future<void> _run(
+  Future<void> _run(Future<void> Function(JStudiosSchoolRepository) action) =>
+      WorkspaceEditScope.run(context, () => _runImpl(action));
+
+  Future<void> _runImpl(
     Future<void> Function(JStudiosSchoolRepository) action,
   ) async {
     if (_busy) return;
@@ -280,6 +286,8 @@ class _SchoolSharePanelState extends State<SchoolSharePanel> {
     return await showDialog<int>(
       context: context,
       builder: (ctx) => AlertDialog(
+        buttonPadding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+        actionsOverflowButtonSpacing: 8,
         title: Text(t(5)),
         content: SizedBox(
           width: 560,

@@ -10,6 +10,7 @@ const chrome = process.argv[3];
 const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'skolary-web-probe-'));
 const types = {'.html':'text/html','.js':'text/javascript','.wasm':'application/wasm','.json':'application/json','.png':'image/png','.otf':'font/otf','.bin':'application/octet-stream','.css':'text/css'};
 const canonical = process.argv[4] === 'canonical-sync';
+const profileLocal = process.argv[4] === 'profile-local';
 const host = 'skolary-jstudios.pages.dev';
 const tlsDir = process.env.SKOLARY_TEST_TLS_DIRECTORY;
 const basePath = canonical ? '/private-preview/' : '/';
@@ -39,6 +40,7 @@ let proc;
   const origin = canonical ? 'https://'+host : 'http://127.0.0.1:'+server.address().port;
   const args = ['--headless=new','--disable-gpu','--no-first-run','--no-default-browser-check','--remote-debugging-port=0','--user-data-dir='+profile,'--no-proxy-server','--disable-background-networking'];
   if(canonical) args.push('--host-resolver-rules=MAP '+host+' 127.0.0.1:'+server.address().port+', MAP * ~NOTFOUND, EXCLUDE localhost','--ignore-certificate-errors-spki-list='+pin);
+  if(profileLocal) args.push('--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE 127.0.0.1');
   proc = spawn(chrome,[...args,'about:blank'],{stdio:['ignore','ignore','pipe']});
   proc.stderr.on('data',()=>{});
   const active = path.join(profile,'DevToolsActivePort');
@@ -53,12 +55,12 @@ let proc;
   let n=0;const pending=new Map(),external=[];
   ws.addEventListener('message',e=>{
     const v=JSON.parse(e.data);
-    if(canonical && v.method==='Network.requestWillBeSent' && /^https?:/.test(v.params.request.url) && new URL(v.params.request.url).origin!==origin) external.push('unexpected external request');
+    if((canonical || profileLocal) && v.method==='Network.requestWillBeSent' && /^https?:/.test(v.params.request.url) && new URL(v.params.request.url).origin!==origin) external.push('unexpected external request');
     const p=pending.get(v.id);if(p){clearTimeout(p.timer);pending.delete(v.id);v.error?p.reject(v.error):p.resolve(v.result);}
   });
   const cdp=(method,params={})=>new Promise((resolve,reject)=>{const id=++n;const timer=setTimeout(()=>{pending.delete(id);reject(Error('CDP timeout '+method))},15000);pending.set(id,{resolve,reject,timer});ws.send(JSON.stringify({id,method,params}));});
   await cdp('Page.enable');await cdp('Runtime.enable');await cdp('Network.enable');
-  for(const phase of ['seed','verify']){
+  for(const phase of (profileLocal ? ['seed','verify','deleted'] : ['seed','verify'])){
     await cdp('Page.navigate',{url:origin+basePath+'?phase='+phase});
     let status;
     for(let i=0;i<240;i++){
@@ -72,8 +74,31 @@ let proc;
     if(status?.status!=='passed'||status?.phase!==phase)throw Error('Timed out: '+phase+' '+JSON.stringify(status));
     console.log('BROWSER '+phase+' PASS');
   }
+  if(profileLocal) {
+    await cdp('Page.navigate',{url:origin+basePath+'?phase=parallel-a'});
+    let ready=false;
+    for(let i=0;i<240;i++){
+      await sleep(250);
+      const v=await cdp('Runtime.evaluate',{expression:"localStorage.getItem('profile-ready-parallel-a')",returnByValue:true});
+      if(v.result?.value==='1'){ready=true;break;}
+    }
+    if(!ready)throw Error('Parallel primary did not reach barrier');
+    await cdp('Runtime.evaluate',{expression:"(()=>{const f=document.createElement('iframe');f.id='profile-peer';f.src='?phase=parallel-b';f.style.cssText='position:fixed;left:0;top:0;width:400px;height:300px';document.body.appendChild(f);})()"});
+    let done=false;
+    for(let i=0;i<240;i++){
+      await sleep(500);
+      const v=await cdp('Runtime.evaluate',{expression:"JSON.stringify([document.documentElement,document.getElementById('profile-peer')?.contentDocument?.documentElement].map(x=>[x?.getAttribute('data-probe-status'),x?.getAttribute('data-probe-phase'),x?.getAttribute('data-probe-detail')]))",returnByValue:true});
+      if(!v.result?.value)continue;
+      const states=JSON.parse(v.result.value);
+      if(states.some(s=>s[0]==='failed'))throw Error('Parallel fixture '+JSON.stringify(states));
+      if(states[0][0]==='passed'&&states[0][1]==='parallel-a'&&states[1][0]==='passed'&&states[1][1]==='parallel-b'){done=true;break;}
+    }
+    if(!done)throw Error('Parallel profile fixture timed out');
+    console.log('PROFILE_PARALLEL_DOCUMENTS_OK');
+  }
   if(external.length)throw Error('Fixture attempted external network access');
   if(canonical)console.log('CANONICAL_STABLE_AUTH_COORDINATOR_BIDIRECTIONAL_OK');
+  if(profileLocal)console.log('PROFILE_RELOAD_AND_DELETE_OK');
   ws.close();
   console.log('WEB_STORAGE_PROBE_OK');
 })().catch(e=>{console.error(e);process.exitCode=1;}).finally(()=>{if(proc)proc.kill();server.close();});

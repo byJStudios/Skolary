@@ -24,6 +24,7 @@ class OtaWorkspaceHost extends StatefulWidget {
     required this.child,
     this.openSession,
     this.ownerTokenProvider,
+    this.onAnalyticsResult,
   });
   final bool enabled;
   final String language;
@@ -33,6 +34,7 @@ class OtaWorkspaceHost extends StatefulWidget {
   final Widget child;
   final Future<OtaUpdatePanelSession> Function()? openSession;
   final Future<String> Function()? ownerTokenProvider;
+  final ValueChanged<bool>? onAnalyticsResult;
 
   @override
   State<OtaWorkspaceHost> createState() => _OtaWorkspaceHostState();
@@ -192,7 +194,13 @@ class _OtaWorkspaceHostState extends State<OtaWorkspaceHost>
             config!,
             ownerTokenProvider: widget.ownerTokenProvider,
           ),
+      successRefreshInterval: config?.trust.channel.name == 'owner'
+          ? const Duration(minutes: 5)
+          : null,
       safeToNotify: () => mounted && widget.safeToNotify(),
+      onAnalyticsResult: (ok) {
+        if (mounted) widget.onAnalyticsResult?.call(ok);
+      },
     );
     _coordinator = c;
     c.addListener(_queueNotice);

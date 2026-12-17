@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/product_analytics.dart';
+
 import '../../core/legal_acceptance.dart';
 import '../../core/legal_release_bundle.dart';
 import '../../core/login_strings.dart';
@@ -68,6 +70,8 @@ class _FirstRunReplayState extends State<FirstRunReplay> {
         language: _language,
         fullscreen: true,
         previewOnly: true,
+        analyticsChoiceAvailable: ProductAnalyticsPolicy.canCollect(),
+        analyticsInitial: false,
         palette: firstRunPalette(_choice?.preset),
         step: 4,
       );

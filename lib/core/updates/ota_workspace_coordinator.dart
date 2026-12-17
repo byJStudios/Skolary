@@ -15,29 +15,47 @@ class OtaWorkspaceCoordinator extends ChangeNotifier {
   OtaWorkspaceCoordinator({
     required this.openSession,
     required this.safeToNotify,
-    this.retryInterval = const Duration(minutes: 15),
+    this.onAnalyticsResult,
+    this.retryInterval = const Duration(minutes: 1),
+    this.successRefreshInterval,
     DateTime Function()? clock,
   }) : _clock = clock ?? DateTime.now {
-    if (retryInterval <= Duration.zero) {
+    if (retryInterval <= Duration.zero ||
+        (successRefreshInterval != null &&
+            successRefreshInterval! < retryInterval)) {
       throw ArgumentError('Invalid retry interval');
     }
   }
 
   final Future<OtaUpdatePanelSession> Function() openSession;
   final bool Function() safeToNotify;
+  final ValueChanged<bool>? onAnalyticsResult;
   final Duration retryInterval;
+
+  /// Null retains the normal once-per-calendar-day policy. The private
+  /// owner channel can publish multiple builds per day and revalidates
+  /// on each fresh workspace and at a bounded foreground interval.
+  final Duration? successRefreshInterval;
   final DateTime Function() _clock;
   OtaUpdatePanelSession? _session;
   Future<void>? _checking;
   Future<void>? _closing;
   DateTime? _lastAttempt;
   String? _lastSuccessfulDay;
+  DateTime? _lastSuccessfulCheck;
   Timer? _timer;
   bool _closed = false, _foreground = false, _failed = false;
   int? _announcedBuild;
   OtaUpdatePanelModel? get controller => _session?.controller;
   bool get checking => _checking != null;
   bool get failed => _failed;
+
+  void _reportAnalytics(bool ok) {
+    if (_closed) return;
+    try {
+      onAnalyticsResult?.call(ok);
+    } catch (_) {}
+  }
 
   void _changed() {
     if (!_closed) notifyListeners();
@@ -75,7 +93,15 @@ class OtaWorkspaceCoordinator extends ChangeNotifier {
     if (_checking != null) return _checking!;
     final now = _clock();
     final day = otaLocalDay(now);
-    if (_lastSuccessfulDay == day) return Future.value();
+    final interval = successRefreshInterval;
+    final success = _lastSuccessfulCheck;
+    if (interval == null) {
+      if (_lastSuccessfulDay == day) return Future.value();
+    } else if (success != null &&
+        !now.isBefore(success) &&
+        now.difference(success) < interval) {
+      return Future.value();
+    }
     final last = _lastAttempt;
     if (last != null &&
         otaLocalDay(last) == day &&
@@ -118,7 +144,10 @@ class OtaWorkspaceCoordinator extends ChangeNotifier {
         final c = controller!;
         final attempt = _clock();
         _lastAttempt = attempt;
-        if (automatic && c is OtaDailyCheckModel && c.phase == OtaPhase.idle) {
+        if (automatic &&
+            successRefreshInterval == null &&
+            c is OtaDailyCheckModel &&
+            c.phase == OtaPhase.idle) {
           final restored = await c.restoreDailyCheck();
           if (_closed || !_foreground) return;
           if (restored && _verifiedPhase(c.phase)) {
@@ -138,13 +167,17 @@ class OtaWorkspaceCoordinator extends ChangeNotifier {
         );
         if (_verifiedPhase(c.phase)) {
           _lastSuccessfulDay = otaLocalDay(checkedAt);
+          _lastSuccessfulCheck = checkedAt;
+          _reportAnalytics(true);
         } else {
           _failed = c.phase == OtaPhase.failed || c.phase == OtaPhase.rejected;
+          if (_failed) _reportAnalytics(false);
         }
       } catch (_) {
         debugPrint('SKOLARY_OTA check_failed');
         _lastAttempt = _clock();
         _failed = true;
+        _reportAnalytics(false);
       } finally {
         _checking = null;
         _changed();

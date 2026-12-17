@@ -11,6 +11,7 @@ import 'package:shared_preferences_platform_interface/shared_preferences_async_p
 import 'package:schul_manager_2/core/access_control.dart';
 import 'package:schul_manager_2/core/central_pilot_authority.dart';
 import 'package:schul_manager_2/core/microsoft_auth.dart';
+import 'package:schul_manager_2/core/product_analytics.dart';
 
 import 'access_control_test.dart'
     show createTestLicense, encodeBytes, fakeUser, testPublicKey;
@@ -128,6 +129,49 @@ void main() {
         client: transport,
         clock: () => fixedNow,
       );
+
+  test('analytics dashboard uses the existing signed owner protocol', () async {
+    final summary = await client(
+      MockClient((request) async {
+        final command = await checkEnvelope(request);
+        expect(command[3], 'analytics_dashboard');
+        expect(command[6], isNull);
+        expect(command[7], 90);
+        return success({
+          'v': 2,
+          'days': 90,
+          'activeAccounts': 1,
+          'daily': [
+            for (var i = 0; i < 90; i++)
+              {
+                'day': 20833 - 89 + i,
+                'users': i == 89 ? 1 : 0,
+                'opens': i == 89 ? 3 : 0,
+              },
+          ],
+          'installations': 1,
+          'counts': {
+            for (final metric in ProductMetric.values)
+              metric.name: metric == ProductMetric.opens ? 3 : 0,
+          },
+          'byPlatform': [
+            {'platform': 'android', 'installations': 1},
+          ],
+          'byBuild': [
+            {'build': 90, 'installations': 1},
+          ],
+          'otherBuilds': 0,
+        });
+      }),
+    ).analyticsSummary(owner, days: 90);
+    expect(summary.days, 90);
+    expect(summary.activeAccounts, 1);
+    expect(summary.installations, 1);
+    expect(summary.counts[ProductMetric.opens], 3);
+    expect(summary.daily.length, 90);
+    expect(summary.daily.last.users, 1);
+    expect(summary.daily.last.opens, 3);
+  });
 
   test('public RFC test pin and independent v2 verification', () async {
     expect(

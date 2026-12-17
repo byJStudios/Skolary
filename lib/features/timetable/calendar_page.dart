@@ -4,7 +4,10 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/workspace_edit_gate.dart';
+
 import '../../core/app_settings.dart';
+import '../../core/product_analytics.dart';
 import '../../core/excuse_strings.dart';
 import '../../shared/l10n/calendar_ui_strings.dart';
 import '../../core/microsoft_auth.dart';
@@ -40,6 +43,7 @@ class JStudiosV070Calendar extends StatefulWidget {
     this.initialView = 'calendar',
     this.initialRecordsFilter = 'all',
     this.onCreateExcuse,
+    this.onProductMetric,
     this.initializeDefaultTemplateOnOpen = true,
   });
   final MicrosoftUser user;
@@ -60,6 +64,7 @@ class JStudiosV070Calendar extends StatefulWidget {
 
   /// Opens the existing, account-scoped excuse module with a transient prefill.
   final ValueChanged<JStudiosV074ExcusePrefill>? onCreateExcuse;
+  final ValueChanged<ProductMetric>? onProductMetric;
 
   /// Connected to the wide-screen app-bar glass controls; optional in tests.
   final ValueNotifier<DateTime>? weekSelection;
@@ -124,7 +129,20 @@ class _JStudiosV070CalendarState extends State<JStudiosV070Calendar> {
         ? widget.initialRecordsFilter
         : 'all';
     widget.weekSelection?.addListener(_onExternalDay);
+    _recordView();
     unawaited(_open());
+  }
+
+  void _recordView() {
+    widget.onProductMetric?.call(
+      _view == 'calendar' ? ProductMetric.calendar : ProductMetric.absences,
+    );
+  }
+
+  void _selectView(String value) {
+    if (value == _view) return;
+    setState(() => _view = value);
+    _recordView();
   }
 
   @override
@@ -363,7 +381,10 @@ class _JStudiosV070CalendarState extends State<JStudiosV070Calendar> {
     );
   }
 
-  Future<void> _chooseTemplate() async {
+  Future<void> _chooseTemplate() =>
+      WorkspaceEditScope.run(context, () => _chooseTemplateImpl());
+
+  Future<void> _chooseTemplateImpl() async {
     final store = _store;
     if (store == null) {
       return;
@@ -454,7 +475,10 @@ class _JStudiosV070CalendarState extends State<JStudiosV070Calendar> {
         language: widget.settings.effectiveLanguage,
       );
 
-  Future<void> _editSlot(DateTime date, JStudiosV070Slot? original) async {
+  Future<void> _editSlot(DateTime date, JStudiosV070Slot? original) =>
+      WorkspaceEditScope.run(context, () => _editSlotImpl(date, original));
+
+  Future<void> _editSlotImpl(DateTime date, JStudiosV070Slot? original) async {
     if (_store == null) {
       return;
     }
@@ -682,7 +706,13 @@ class _JStudiosV070CalendarState extends State<JStudiosV070Calendar> {
     }
   }
 
-  Future<void> _editGroup(DateTime day, List<JStudiosV070Slot> slots) async {
+  Future<void> _editGroup(DateTime day, List<JStudiosV070Slot> slots) =>
+      WorkspaceEditScope.run(context, () => _editGroupImpl(day, slots));
+
+  Future<void> _editGroupImpl(
+    DateTime day,
+    List<JStudiosV070Slot> slots,
+  ) async {
     if (slots.length < 2 || !mounted) {
       if (slots.isNotEmpty) {
         await _editSlot(day, slots.first);
@@ -784,7 +814,10 @@ class _JStudiosV070CalendarState extends State<JStudiosV070Calendar> {
     }
   }
 
-  Future<void> _editWholeBlock(
+  Future<void> _editWholeBlock(DateTime day, List<JStudiosV070Slot> original) =>
+      WorkspaceEditScope.run(context, () => _editWholeBlockImpl(day, original));
+
+  Future<void> _editWholeBlockImpl(
     DateTime day,
     List<JStudiosV070Slot> original,
   ) async {
@@ -935,7 +968,10 @@ class _JStudiosV070CalendarState extends State<JStudiosV070Calendar> {
     }
   }
 
-  Future<void> _resetDay(DateTime date) async {
+  Future<void> _resetDay(DateTime date) =>
+      WorkspaceEditScope.run(context, () => _resetDayImpl(date));
+
+  Future<void> _resetDayImpl(DateTime date) async {
     try {
       await _store!.resetDayOverride(date);
       await _refresh();
@@ -944,7 +980,10 @@ class _JStudiosV070CalendarState extends State<JStudiosV070Calendar> {
     }
   }
 
-  Future<void> _quickAbsence(DateTime date, JStudiosV070Slot slot) async {
+  Future<void> _quickAbsence(DateTime date, JStudiosV070Slot slot) =>
+      WorkspaceEditScope.run(context, () => _quickAbsenceImpl(date, slot));
+
+  Future<void> _quickAbsenceImpl(DateTime date, JStudiosV070Slot slot) async {
     final yes = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -971,6 +1010,15 @@ class _JStudiosV070CalendarState extends State<JStudiosV070Calendar> {
   }
 
   Future<void> _absenceEditor(
+    DateTime date,
+    JStudiosV070Slot? slot, {
+    String initialMode = 'time',
+  }) => WorkspaceEditScope.run(
+    context,
+    () => _absenceEditorImpl(date, slot, initialMode: initialMode),
+  );
+
+  Future<void> _absenceEditorImpl(
     DateTime date,
     JStudiosV070Slot? slot, {
     String initialMode = 'time',
@@ -1602,6 +1650,14 @@ class _JStudiosV070CalendarState extends State<JStudiosV070Calendar> {
   Future<void> _compactLessonDetails(
     DateTime date,
     List<JStudiosV070Slot> slots,
+  ) => WorkspaceEditScope.run(
+    context,
+    () => _compactLessonDetailsImpl(date, slots),
+  );
+
+  Future<void> _compactLessonDetailsImpl(
+    DateTime date,
+    List<JStudiosV070Slot> slots,
   ) async {
     if (slots.isEmpty || !mounted) {
       return;
@@ -2076,7 +2132,10 @@ class _JStudiosV070CalendarState extends State<JStudiosV070Calendar> {
   /// A pending minute record can launch the EXISTING excuse editor with
   /// its date, net time and note already filled. Opening the share sheet
   /// deliberately never modifies the absence status.
-  Future<void> _openRecordActions(JStudiosV070TimedAbsence item) async {
+  Future<void> _openRecordActions(JStudiosV070TimedAbsence item) =>
+      WorkspaceEditScope.run(context, () => _openRecordActionsImpl(item));
+
+  Future<void> _openRecordActionsImpl(JStudiosV070TimedAbsence item) async {
     if (item.status == 'excused') {
       await _changeStatus(item);
       return;
@@ -2139,7 +2198,10 @@ class _JStudiosV070CalendarState extends State<JStudiosV070Calendar> {
     }
   }
 
-  Future<void> _changeStatus(JStudiosV070TimedAbsence item) async {
+  Future<void> _changeStatus(JStudiosV070TimedAbsence item) =>
+      WorkspaceEditScope.run(context, () => _changeStatusImpl(item));
+
+  Future<void> _changeStatusImpl(JStudiosV070TimedAbsence item) async {
     final selected = await showSkolaryFloatingSheet<String>(
       context: context,
       showDragHandle: true,
@@ -2326,7 +2388,7 @@ class _JStudiosV070CalendarState extends State<JStudiosV070Calendar> {
                               child: InkWell(
                                 key: ValueKey('v074-slab-tab-$id'),
                                 borderRadius: BorderRadius.circular(13),
-                                onTap: () => setState(() => _view = id),
+                                onTap: () => _selectView(id),
                                 child: SizedBox(
                                   height: 42,
                                   child: Center(
@@ -2368,7 +2430,7 @@ class _JStudiosV070CalendarState extends State<JStudiosV070Calendar> {
                         overflow: TextOverflow.ellipsis,
                       ),
                       selected: _view == id,
-                      onSelected: (_) => setState(() => _view = id),
+                      onSelected: (_) => _selectView(id),
                     ),
                 ],
               ),
@@ -2522,7 +2584,7 @@ class _JStudiosV070CalendarState extends State<JStudiosV070Calendar> {
                       } else if (value == 'absence') {
                         unawaited(_absenceEditor(_selectedDay, null));
                       } else {
-                        setState(() => _view = value);
+                        _selectView(value);
                       }
                     },
                     itemBuilder: (_) => [

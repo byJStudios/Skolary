@@ -43,7 +43,11 @@ void main() {
       expect(req.url.scheme, 'https');
       expect(req.url.host, 'graph.microsoft.com');
       expect(req.followRedirects, isFalse);
-      expect(req.url.queryParameters, {r'$select': 'id,userPrincipalName'});
+      expect(req.url.queryParameters, {
+        r'$select': req.url.path == '/v1.0/me'
+            ? 'id,userPrincipalName'
+            : 'id,userPrincipalName,displayName',
+      });
       expect(req.headers['authorization'], 'Bearer synthetic.fixture.token');
       if (req.url.path == '/v1.0/me') {
         return http.Response(
@@ -55,7 +59,11 @@ void main() {
       if (loseSession) active = false;
       return http.Response(
         rawBody ??
-            jsonEncode({'id': returnedId, 'userPrincipalName': returnedUpn}),
+            jsonEncode({
+              'id': returnedId,
+              'userPrincipalName': returnedUpn,
+              'displayName': 'Synthetic Student',
+            }),
         status,
       );
     });

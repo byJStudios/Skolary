@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:schul_manager_2/core/workspace_edit_gate.dart';
 import 'package:schul_manager_2/data/sync/private_web_receive_coordinator.dart';
 import 'package:schul_manager_2/data/sync/private_web_receive_service.dart';
 
@@ -10,9 +11,11 @@ void main() {
     'manual retry is visible and explicit reconnect preserves the account gate',
     (tester) async {
       final calls = <bool>[];
+      final analytics = <bool>[];
       final pending = Completer<void>();
       final center = PrivateWebReceiveCoordinator(
         startEnabled: true,
+        onAnalyticsResult: analytics.add,
         canImport: () => true,
         run:
             ({
@@ -39,6 +42,7 @@ void main() {
         await retry;
         expect(center.manualBusy, isFalse);
         expect(center.result?.diagnosticCode, 'W01');
+        expect(analytics, [false, false]);
       } finally {
         center.dispose();
       }
@@ -134,10 +138,16 @@ void main() {
     },
   );
 
-  test('web sync permits only overview and settings, not school editors', () {
-    for (var index = 0; index < 8; index++) {
-      expect(privateWebSyncSafeModule(index), index == 0 || index == 5);
-    }
+  test('read-only destinations do not restrict sync; editing does', () {
+    var idle = 0;
+    final gate = WorkspaceEditGate(canBegin: () => true, onIdle: () => idle++);
+    expect(gate.active, isFalse);
+    final edit = gate.tryBegin()!;
+    expect(gate.active, isTrue);
+    edit();
+    expect(gate.active, isFalse);
+    expect(idle, 1);
+    gate.close();
   });
   testWidgets('explicit enable, dashboard polling, lifecycle and disable', (
     tester,

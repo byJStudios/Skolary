@@ -1,3 +1,4 @@
+import 'dart:typed_data';
 import 'dart:async';
 import 'dart:convert';
 
@@ -197,6 +198,31 @@ class MicrosoftAuthService {
   String? _graphSessionDigest;
   DateTime? _graphExpiresAt;
 
+  // Native auth service instances share one secure session record. Serialize
+  // refresh/read/rotate transactions across them, not just within an instance.
+  // Injected stores remain isolated from one another in tests.
+  static final _nativeSessionTails = <Object, Future<void>>{};
+
+  Object get _nativeSessionKey => _sessionStore is SecureMicrosoftSessionStore
+      ? SecureMicrosoftSessionStore
+      : _sessionStore;
+
+  Future<T> _withNativeSessionLock<T>(Future<T> Function() work) async {
+    final key = _nativeSessionKey;
+    final previous = _nativeSessionTails[key];
+    final done = Completer<void>();
+    _nativeSessionTails[key] = done.future;
+    try {
+      if (previous != null) await previous;
+      return await work();
+    } finally {
+      if (identical(_nativeSessionTails[key], done.future)) {
+        _nativeSessionTails.remove(key);
+      }
+      done.complete();
+    }
+  }
+
   void invalidateGraphToken() {
     _graphToken = null;
     _graphSessionDigest = null;
@@ -323,11 +349,15 @@ class MicrosoftAuthService {
       scopes: scopes,
       exchangeCode: _exchangeCode,
       readUser: _readMicrosoftUser,
-      saveSession: _saveSession,
-      clearSession: () async {
+      saveSession:
+          ({required MicrosoftUser user, required String refreshToken}) =>
+              _withNativeSessionLock(
+                () => _saveSession(user: user, refreshToken: refreshToken),
+              ),
+      clearSession: () => _withNativeSessionLock(() async {
         await _sessionStore.clear();
         _sessionSaved = false;
-      },
+      }),
     );
   }
 
@@ -340,6 +370,10 @@ class MicrosoftAuthService {
     if (kIsWeb) {
       return browserAuthProbe ? _requireBrowserSession().restore() : null;
     }
+    return _withNativeSessionLock(_restoreNativeSession);
+  }
+
+  Future<MicrosoftUser?> _restoreNativeSession() async {
     final stored = await _sessionStore.read();
 
     if (stored == null || stored.isEmpty) {
@@ -1019,6 +1053,190 @@ class MicrosoftAuthService {
     }
   }
 
+  Future<({bool staleRejected, bool raceRejected, bool cleaned})>
+  runProfileCasDiagnostic(
+    MicrosoftUser expected, {
+    required String nonce,
+    required Uint8List syntheticPhoto,
+    required bool Function() active,
+  }) async {
+    bool allowed() =>
+        active() &&
+        const bool.fromEnvironment('SKOLARY_PROFILE_CAS_DIAGNOSTIC') &&
+        (!kIsWeb ||
+            (Uri.base.origin == 'http://localhost:8765' &&
+                browserIdentityMatches(expected)));
+    if (!allowed()) {
+      throw const MicrosoftSessionException('Profile diagnostic unavailable.');
+    }
+    Future<String> acquire() async {
+      if (!allowed()) {
+        throw const MicrosoftSessionException('Profile diagnostic ended.');
+      }
+      final token = kIsWeb
+          ? await _requireBrowserSession().acquireAppFolderToken(expected)
+          : await graphAccessTokenFor(expected);
+      if (!allowed()) {
+        throw const MicrosoftSessionException('Profile diagnostic ended.');
+      }
+      return token;
+    }
+
+    return ProfileGraphCapabilityProbe(
+      identity: expected,
+      client: _client,
+      tokenProvider: acquire,
+      active: allowed,
+    ).run(nonce: nonce, syntheticPhoto: syntheticPhoto);
+  }
+
+  /// Profile cloud is an independent AppFolder file on the same admitted
+  /// Microsoft session. The actual provider CAS gate must be explicitly
+  /// enabled in a reviewed build; no new scopes and no interactive prompt.
+  /// Local owner-only feature acceptance. The production workspace never
+  /// uses this entry point. No other Graph file or account is exposed.
+  Future<ProfileGraphTransport> openOwnerProfileWebTest(
+    MicrosoftUser expected, {
+    required bool Function() active,
+  }) async {
+    const owner = String.fromEnvironment('JSTUDIOS_ADMIN_OBJECT_ID');
+    bool allowed() =>
+        kIsWeb &&
+        const bool.fromEnvironment('SKOLARY_PROFILE_WEB_OWNER_TEST') &&
+        JStudiosAppVersion.profileGraphCasVerified &&
+        JStudiosAppVersion.pilotWeb &&
+        Uri.base.origin == 'http://localhost:8765' &&
+        Uri.base.path == '/' &&
+        !_revisionDisposed &&
+        !_revisionClosing &&
+        active() &&
+        owner.isNotEmpty &&
+        expected.id.toLowerCase() == owner.toLowerCase() &&
+        expected.tenantId.toLowerCase() == tenantId.toLowerCase() &&
+        browserIdentityMatches(expected);
+    if (!allowed()) {
+      throw const MicrosoftSessionException('Owner profile test unavailable.');
+    }
+    Future<String> acquire() async {
+      if (!allowed()) throw StateError('Owner profile test ended');
+      final token = await _requireBrowserSession().acquireAppFolderToken(
+        expected,
+      );
+      if (!allowed()) throw StateError('Owner profile test ended');
+      return token;
+    }
+
+    return ProfileGraphTransport(
+      identity: expected,
+      client: _client,
+      tokenProvider: acquire,
+      active: allowed,
+      conditionalWritesVerified: true,
+    );
+  }
+
+  Future<ProfileGraphTransport> openProfileCloud(
+    MicrosoftUser expected, {
+    required bool Function() active,
+  }) async {
+    bool allowed() =>
+        active() &&
+        JStudiosAppVersion.profileSyncEnabled &&
+        JStudiosAppVersion.profileGraphCasVerified &&
+        (!JStudiosAppVersion.profileOwnerOnly ||
+            (!kIsWeb &&
+                expected.id.toLowerCase() ==
+                    const String.fromEnvironment('JSTUDIOS_ADMIN_OBJECT_ID')
+                        .toLowerCase() &&
+                expected.tenantId.toLowerCase() == tenantId)) &&
+        !_revisionDisposed &&
+        !_revisionClosing &&
+        !JStudiosAppVersion.nativePilotInspection &&
+        (!JStudiosAppVersion.profileOwnerWebAppTest ||
+            (kIsWeb &&
+                JStudiosAppVersion.permitsOwnerProfileWebApp(
+                  Uri.base,
+                  expected.tenantId,
+                  expected.id,
+                ))) &&
+        (!kIsWeb ||
+            (browserIdentityMatches(expected) &&
+                (JStudiosAppVersion.permitsOwnerProfileWebApp(
+                      Uri.base,
+                      expected.tenantId,
+                      expected.id,
+                    ) ||
+                    (Uri.base.origin == 'https://skolary-jstudios.pages.dev' &&
+                        Uri.base.path == '/private-preview/' &&
+                        JStudiosAppVersion.permitsStableWebWriter(
+                          expected.tenantId,
+                          expected.id,
+                        )) ||
+                    JStudiosAppVersion.permitsSyntheticWebWriter(
+                      expected.tenantId,
+                      expected.id,
+                    ))));
+    if (!allowed()) {
+      throw const MicrosoftSessionException('Profile cloud unavailable.');
+    }
+    Future<String> acquire() async {
+      if (!allowed()) {
+        throw const MicrosoftSessionException('Profile session ended.');
+      }
+      final token = kIsWeb
+          ? await _requireBrowserSession().acquireAppFolderToken(expected)
+          : await graphAccessTokenFor(expected);
+      if (!allowed()) {
+        throw const MicrosoftSessionException('Profile session ended.');
+      }
+      return token;
+    }
+
+    return ProfileGraphTransport(
+      identity: expected,
+      client: _client,
+      tokenProvider: acquire,
+      active: allowed,
+      conditionalWritesVerified: JStudiosAppVersion.profileGraphCasVerified,
+    );
+  }
+
+  Future<OwnerAnalyticsArchiveGraph> openOwnerAnalyticsArchive(
+    MicrosoftUser expected, {
+    required bool Function() active,
+  }) async {
+    bool allowed() =>
+        active() &&
+        !kIsWeb &&
+        const bool.fromEnvironment('SKOLARY_OWNER_ANALYTICS_PANEL') &&
+        expected.id.toLowerCase() ==
+            const String.fromEnvironment('JSTUDIOS_ADMIN_OBJECT_ID')
+                .toLowerCase() &&
+        expected.tenantId.toLowerCase() == tenantId &&
+        JStudiosAppVersion.profileGraphCasVerified &&
+        !_revisionDisposed &&
+        !_revisionClosing &&
+        !JStudiosAppVersion.nativePilotInspection;
+    if (!allowed()) {
+      throw const MicrosoftSessionException('Owner archive unavailable');
+    }
+    return OwnerAnalyticsArchiveGraph(
+      identity: expected,
+      client: _client,
+      active: allowed,
+      tokenProvider: () async {
+        if (!allowed()) {
+          throw const MicrosoftSessionException('Owner archive session ended');
+        }
+        final token = await graphAccessTokenFor(expected);
+        if (!allowed()) {
+          throw const MicrosoftSessionException('Owner archive session ended');
+        }
+        return token;
+      },
+    );
+  }
+
   /// Automatic signature sync reuses the established account-scoped Graph
   /// session. No additional password or interactive token request.
   Future<SignatureV3Transport> openSignatureV3Cloud(
@@ -1197,6 +1415,15 @@ class MicrosoftAuthService {
     if (kIsWeb) {
       return _requireBrowserSession().acquireAdmissionToken(expected, scope);
     }
+    return _withNativeSessionLock(
+      () => _nativeAdmissionAccessTokenFor(expected, scope),
+    );
+  }
+
+  Future<String> _nativeAdmissionAccessTokenFor(
+    MicrosoftUser expected,
+    String scope,
+  ) async {
     final stored = await _sessionStore.read();
     if (stored == null) {
       throw const MicrosoftSessionException('Admission session unavailable.');
@@ -1244,6 +1471,10 @@ class MicrosoftAuthService {
         'OneDrive-Synchronisation im Browser noch nicht freigegeben.',
       );
     }
+    return _withNativeSessionLock(() => _nativeGraphAccessTokenFor(expected));
+  }
+
+  Future<String> _nativeGraphAccessTokenFor(MicrosoftUser expected) async {
     final stored = await _sessionStore.read();
     if (stored == null || stored.isEmpty) {
       throw const MicrosoftSessionException(
@@ -1309,6 +1540,9 @@ class MicrosoftAuthService {
     final refresh = rotated is String && rotated.isNotEmpty
         ? rotated
         : session.refreshToken;
+    if (await _sessionStore.read() != stored) {
+      throw const MicrosoftSessionException('Graph session changed.');
+    }
     await _saveSession(user: verified, refreshToken: refresh);
     final expiresIn = int.tryParse('${data['expires_in']}');
     if (expiresIn != null && expiresIn > 120) {
@@ -1329,9 +1563,11 @@ class MicrosoftAuthService {
         await _browserSession?.signOut();
         return;
       }
-      invalidateGraphToken();
-      await _sessionStore.clear();
-      _sessionSaved = false;
+      await _withNativeSessionLock(() async {
+        invalidateGraphToken();
+        await _sessionStore.clear();
+        _sessionSaved = false;
+      });
     } finally {
       _revisionClosing = false;
     }

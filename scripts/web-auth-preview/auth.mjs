@@ -1,7 +1,7 @@
 import { PublicClientApplication, InteractionRequiredAuthError } from "@azure/msal-browser";
 import * as config from "./config.mjs";
 const {clientId,tenantId}=config;
-import { acquireAppFolder, acquireAdmission, restoreIdentity, interactiveIdentity, createExitGuard, browserAuthConfiguration, requiresInteractiveAppFolder, appFolderFailureCode } from "./appfolder-auth.mjs";
+import { acquireAppFolder, acquireAdmission, restoreIdentity, interactiveIdentity, createExitGuard, browserAuthConfiguration, requiresInteractiveAppFolder, appFolderFailureCode, withInteractiveGesture } from "./appfolder-auth.mjs";
 
 if (location.origin !== "http://localhost:8765") {
   throw new Error("Local preview origin required");
@@ -49,9 +49,15 @@ Object.defineProperty(globalThis, "skolaryBrowserAuth", {
         return sharedSessionEnabled
           ? await navigator.locks.request('skolary-auth-interactive-v1',{mode:'exclusive',ifAvailable:true},lock=>{
               if(!lock)throw Error('auth_busy');
-              return signIn();
+              // The session lock still protects the shared identity. Apple
+              // WebKit requires a fresh gesture when the lock callback is async.
+              const appleWebKit = /AppleWebKit/i.test(navigator.userAgent) &&
+                (/iPhone|iPad|iPod/i.test(navigator.userAgent) ||
+                 (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1) ||
+                 !/Chrome|Chromium|Edg|OPR/i.test(navigator.userAgent));
+              return withInteractiveGesture(signIn,{requiresGesture:appleWebKit});
             })
-          : await signIn();
+          : await withInteractiveGesture(signIn);
       } catch {
         throw new Error("browser_auth_failed");
       } finally {
@@ -78,7 +84,8 @@ Object.defineProperty(globalThis, "skolaryBrowserAuth", {
       if (busy) return {failureCode:"A06"};
       busy = true;
       try {
-        const result=await acquireAppFolder(pca, binding, {tenantId, objectId, interactive});
+        const acquire=()=>acquireAppFolder(pca,binding,{tenantId,objectId,interactive});
+        const result=interactive?await withInteractiveGesture(acquire):await acquire();
         if(revoked||(sharedSessionEnabled&&exitGuard.blocked()))throw Error('session_ended');
         return result;
       } catch (error) {

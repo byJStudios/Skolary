@@ -53,9 +53,11 @@ final class LegalAcceptanceIntent {
     required this.uiLanguage,
     required this.termsAccepted,
     required this.privacyAcknowledged,
+    this.analyticsChoice,
   });
 
   final String bundleFingerprint, uiLanguage;
+  final bool? analyticsChoice;
   final bool termsAccepted, privacyAcknowledged;
 }
 

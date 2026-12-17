@@ -8,6 +8,7 @@ import 'updates/profile_update_activity.dart';
 import 'storage/profile_photo_store.dart';
 import 'storage/profile_photo_store_unsupported.dart'
     if (dart.library.io) 'storage/profile_photo_store_native.dart'
+    if (dart.library.js_interop) 'storage/profile_photo_store_web.dart'
     as platform;
 
 // Skolary by JStudios - v0.3.5

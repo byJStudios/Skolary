@@ -17,6 +17,7 @@ class RevisionSyncCoordinator extends ChangeNotifier
     required this.runStep,
     required Stream<void> changes,
     required this.sessionActive,
+    this.onAnalyticsResult,
     this.pollInterval = const Duration(seconds: 75),
     this.debounce = const Duration(seconds: 2),
     bool startEnabled = true,
@@ -32,6 +33,7 @@ class RevisionSyncCoordinator extends ChangeNotifier
   }
   final RevisionStep runStep;
   final bool Function() sessionActive;
+  final ValueChanged<bool>? onAnalyticsResult;
   final Duration pollInterval, debounce;
   late final StreamSubscription<void> _subscription;
   late final Timer _poll;
@@ -91,6 +93,17 @@ class RevisionSyncCoordinator extends ChangeNotifier
     if (value) unawaited(check());
   }
 
+  void _report(RevisionReplicaStatus status) {
+    try {
+      if (status == RevisionReplicaStatus.current) {
+        onAnalyticsResult?.call(true);
+      }
+      if (status == RevisionReplicaStatus.blocked) {
+        onAnalyticsResult?.call(false);
+      }
+    } catch (_) {}
+  }
+
   Future<void> check() async {
     if (!canRun) return;
     if (_busy) {
@@ -111,6 +124,7 @@ class RevisionSyncCoordinator extends ChangeNotifier
       if (_enabled && sessionActive() && generation == _generation) {
         if (result.imported) _revision++;
         _result = result;
+        _report(result.status);
         if (result.status == RevisionReplicaStatus.current && !_dirty) {
           _lastConfirmed = DateTime.now();
         }
@@ -132,6 +146,7 @@ class RevisionSyncCoordinator extends ChangeNotifier
           _lastConfirmed = null;
         } else if (_enabled && generation == _generation) {
           _result = const RevisionReplicaResult(RevisionReplicaStatus.blocked);
+          _report(RevisionReplicaStatus.blocked);
         }
       }
     } finally {

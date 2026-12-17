@@ -29,11 +29,17 @@ class JStudiosProfileEditor extends StatefulWidget {
     required this.profile,
     required this.initialPhoto,
     this.language = 'de',
+    this.cloudProfile = false,
+    this.syncPending = false,
+    this.onSave,
   });
 
   final LocalUserProfile profile;
   final Uint8List? initialPhoto;
   final String language;
+  final bool cloudProfile;
+  final bool syncPending;
+  final Future<void> Function(ProfileEditResult)? onSave;
 
   @override
   State<JStudiosProfileEditor> createState() => _JStudiosProfileEditorState();
@@ -49,6 +55,7 @@ class _JStudiosProfileEditorState extends State<JStudiosProfileEditor> {
   Uint8List? _photo;
   bool _photoChanged = false;
   bool _loadingPhoto = false;
+  bool _saving = false;
 
   String? _photoError;
 
@@ -121,8 +128,8 @@ class _JStudiosProfileEditorState extends State<JStudiosProfileEditor> {
     });
   }
 
-  void _save() {
-    if (_loadingPhoto) return;
+  Future<void> _save() async {
+    if (_loadingPhoto || _saving) return;
 
     final displayName = _name.text.trim();
 
@@ -133,176 +140,218 @@ class _JStudiosProfileEditorState extends State<JStudiosProfileEditor> {
       return;
     }
 
-    Navigator.of(context).pop(
-      ProfileEditResult(
-        profile: LocalUserProfile(
-          displayName: displayName,
-          biography: _bio.text.trim(),
-          country: _country,
-        ),
-        photo: _photo,
-        photoChanged: _photoChanged,
+    final result = ProfileEditResult(
+      profile: LocalUserProfile(
+        displayName: displayName,
+        biography: _bio.text.trim(),
+        country: _country,
       ),
+      photo: _photo,
+      photoChanged: _photoChanged,
     );
+    final save = widget.onSave;
+    if (save != null) {
+      setState(() {
+        _saving = true;
+        _photoError = null;
+      });
+      try {
+        await save(result);
+      } catch (_) {
+        if (mounted) {
+          setState(() {
+            _saving = false;
+            _photoError = _u(ProfileUiMessage.saveFailed);
+          });
+        }
+        return;
+      }
+      if (!mounted) return;
+      setState(() => _saving = false);
+    }
+    Navigator.of(context).pop(result);
   }
 
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
 
-    return AlertDialog(
-      title: Text(_u(ProfileUiMessage.edit)),
-      content: SizedBox(
-        width: 460,
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Center(
-                child: CircleAvatar(
-                  radius: 55,
-                  backgroundColor: colorScheme.primaryContainer,
-                  foregroundImage: _photo == null ? null : MemoryImage(_photo!),
-                  child: _photo == null
-                      ? Icon(
-                          Icons.person_outline,
-                          size: 55,
-                          color: colorScheme.onPrimaryContainer,
-                        )
-                      : null,
-                ),
-              ),
-
-              const SizedBox(height: 15),
-
-              Wrap(
-                alignment: WrapAlignment.center,
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  OutlinedButton.icon(
-                    onPressed: _loadingPhoto ? null : _choosePhoto,
-                    icon: _loadingPhoto
-                        ? const SizedBox(
-                            width: 17,
-                            height: 17,
-                            child: CircularProgressIndicator(strokeWidth: 2),
+    return PopScope(
+      canPop: !_saving,
+      child: AlertDialog(
+        title: Text(_u(ProfileUiMessage.edit)),
+        content: SizedBox(
+          width: 460,
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Center(
+                  child: CircleAvatar(
+                    radius: 55,
+                    backgroundColor: colorScheme.primaryContainer,
+                    foregroundImage: _photo == null
+                        ? null
+                        : MemoryImage(_photo!),
+                    child: _photo == null
+                        ? Icon(
+                            Icons.person_outline,
+                            size: 55,
+                            color: colorScheme.onPrimaryContainer,
                           )
-                        : const Icon(Icons.add_photo_alternate_outlined),
-                    label: Text(
-                      _photo == null
-                          ? _u(ProfileUiMessage.choosePhoto)
-                          : _u(ProfileUiMessage.changePhoto),
-                    ),
+                        : null,
                   ),
-
-                  if (_photo != null)
-                    TextButton.icon(
-                      onPressed: _loadingPhoto ? null : _removePhoto,
-                      icon: const Icon(Icons.delete_outline),
-                      label: Text(_u(ProfileUiMessage.remove)),
-                    ),
-                ],
-              ),
-
-              const SizedBox(height: 8),
-
-              Text(
-                _u(ProfileUiMessage.photoLocal),
-                textAlign: TextAlign.center,
-                style: Theme.of(context).textTheme.bodySmall,
-              ),
-
-              if (_photoError != null) ...[
-                const SizedBox(height: 12),
-                Text(
-                  _photoError!,
-                  style: TextStyle(color: colorScheme.error),
-                  textAlign: TextAlign.center,
                 ),
-              ],
 
-              const SizedBox(height: 24),
+                const SizedBox(height: 15),
 
-              TextField(
-                controller: _name,
-                maxLength: 40,
-                decoration: InputDecoration(
-                  labelText: _u(ProfileUiMessage.displayName),
-                  border: const OutlineInputBorder(),
-                  prefixIcon: const Icon(Icons.badge_outlined),
-                ),
-              ),
-
-              const SizedBox(height: 8),
-
-              TextField(
-                controller: _bio,
-                maxLength: 200,
-                maxLines: 3,
-                decoration: InputDecoration(
-                  labelText: _u(ProfileUiMessage.biography),
-                  border: const OutlineInputBorder(),
-                  prefixIcon: const Icon(Icons.description_outlined),
-                ),
-              ),
-
-              const SizedBox(height: 8),
-
-              DropdownButtonFormField<String>(
-                initialValue: _country,
-                isExpanded: true,
-                decoration: InputDecoration(
-                  labelText: _u(ProfileUiMessage.flag),
-                  border: const OutlineInputBorder(),
-                  prefixIcon: const Icon(Icons.flag_outlined),
-                ),
-                items: [
-                  for (final item in europeanCountries.entries)
-                    DropdownMenuItem<String>(
-                      value: item.key,
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          JStudiosFlag(code: item.key, size: 30),
-                          const SizedBox(width: 12),
-                          Flexible(
-                            child: Text(
-                              jstudiosCountryName(
-                                item.key,
-                                language: widget.language,
-                              ),
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                        ],
+                Wrap(
+                  alignment: WrapAlignment.center,
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    OutlinedButton.icon(
+                      onPressed: _loadingPhoto || _saving ? null : _choosePhoto,
+                      icon: _loadingPhoto
+                          ? const SizedBox(
+                              width: 17,
+                              height: 17,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                          : const Icon(Icons.add_photo_alternate_outlined),
+                      label: Text(
+                        _photo == null
+                            ? _u(ProfileUiMessage.choosePhoto)
+                            : _u(ProfileUiMessage.changePhoto),
                       ),
                     ),
+
+                    if (_photo != null)
+                      TextButton.icon(
+                        onPressed: _loadingPhoto || _saving
+                            ? null
+                            : _removePhoto,
+                        icon: const Icon(Icons.delete_outline),
+                        label: Text(_u(ProfileUiMessage.remove)),
+                      ),
+                  ],
+                ),
+
+                const SizedBox(height: 8),
+
+                Text(
+                  _u(
+                    widget.cloudProfile
+                        ? (widget.syncPending
+                              ? ProfileUiMessage.syncPending
+                              : ProfileUiMessage.photoSync)
+                        : ProfileUiMessage.photoLocal,
+                  ),
+                  textAlign: TextAlign.center,
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+
+                if (_photoError != null) ...[
+                  const SizedBox(height: 12),
+                  Text(
+                    _photoError!,
+                    style: TextStyle(color: colorScheme.error),
+                    textAlign: TextAlign.center,
+                  ),
                 ],
-                onChanged: (value) {
-                  if (value != null) {
-                    setState(() {
-                      _country = value;
-                    });
-                  }
-                },
-              ),
-            ],
+
+                const SizedBox(height: 24),
+
+                TextField(
+                  controller: _name,
+                  enabled: !_saving,
+                  maxLength: 40,
+                  decoration: InputDecoration(
+                    labelText: _u(ProfileUiMessage.displayName),
+                    border: const OutlineInputBorder(),
+                    prefixIcon: const Icon(Icons.badge_outlined),
+                  ),
+                ),
+
+                const SizedBox(height: 8),
+
+                TextField(
+                  controller: _bio,
+                  enabled: !_saving,
+                  maxLength: 200,
+                  maxLines: 3,
+                  decoration: InputDecoration(
+                    labelText: _u(ProfileUiMessage.biography),
+                    border: const OutlineInputBorder(),
+                    prefixIcon: const Icon(Icons.description_outlined),
+                  ),
+                ),
+
+                const SizedBox(height: 8),
+
+                DropdownButtonFormField<String>(
+                  initialValue: _country,
+                  isExpanded: true,
+                  decoration: InputDecoration(
+                    labelText: _u(ProfileUiMessage.flag),
+                    border: const OutlineInputBorder(),
+                    prefixIcon: const Icon(Icons.flag_outlined),
+                  ),
+                  items: [
+                    for (final item in europeanCountries.entries)
+                      DropdownMenuItem<String>(
+                        value: item.key,
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            JStudiosFlag(code: item.key, size: 30),
+                            const SizedBox(width: 12),
+                            Flexible(
+                              child: Text(
+                                jstudiosCountryName(
+                                  item.key,
+                                  language: widget.language,
+                                ),
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                  ],
+                  onChanged: _saving
+                      ? null
+                      : (value) {
+                          if (value != null) {
+                            setState(() {
+                              _country = value;
+                            });
+                          }
+                        },
+                ),
+              ],
+            ),
           ),
         ),
+        actions: [
+          TextButton(
+            onPressed: _saving ? null : () => Navigator.of(context).pop(),
+            child: Text(_u(ProfileUiMessage.cancel)),
+          ),
+          FilledButton.icon(
+            onPressed: _loadingPhoto || _saving ? null : _save,
+            icon: _saving
+                ? const SizedBox(
+                    width: 16,
+                    height: 16,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : const Icon(Icons.save_outlined),
+            label: Text(_u(ProfileUiMessage.save)),
+          ),
+        ],
       ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: Text(_u(ProfileUiMessage.cancel)),
-        ),
-        FilledButton.icon(
-          onPressed: _loadingPhoto ? null : _save,
-          icon: const Icon(Icons.save_outlined),
-          label: Text(_u(ProfileUiMessage.save)),
-        ),
-      ],
     );
   }
 }

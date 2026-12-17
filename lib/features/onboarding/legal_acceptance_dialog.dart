@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/legal_acceptance.dart';
 import '../../core/legal_strings.dart';
+import '../profile/analytics_choice_dialog.dart';
 import 'first_run_frame.dart';
 import 'setup_visibility.dart';
 import '../../shared/widgets/skolary_wordmark.dart';
@@ -17,13 +18,16 @@ class LegalAcceptanceDialog extends StatefulWidget {
     required this.language,
     this.fullscreen = false,
     this.previewOnly = false,
+    this.analyticsChoiceAvailable = false,
+    this.analyticsInitial,
     this.palette,
     this.step = 3,
   });
 
   final LegalDocumentBundle bundle;
   final String language;
-  final bool fullscreen, previewOnly;
+  final bool fullscreen, previewOnly, analyticsChoiceAvailable;
+  final bool? analyticsInitial;
   final JStudiosV073GlassTheme? palette;
   final int step;
 
@@ -33,6 +37,8 @@ class LegalAcceptanceDialog extends StatefulWidget {
     required String language,
     bool fullscreen = false,
     bool previewOnly = false,
+    bool analyticsChoiceAvailable = false,
+    bool? analyticsInitial,
     ThemeData? appearanceTheme,
     JStudiosV073GlassTheme? palette,
     int step = 3,
@@ -51,6 +57,8 @@ class LegalAcceptanceDialog extends StatefulWidget {
                   language: language,
                   fullscreen: true,
                   previewOnly: previewOnly,
+                  analyticsChoiceAvailable: analyticsChoiceAvailable,
+                  analyticsInitial: analyticsInitial,
                   palette: palette,
                   step: step,
                 ),
@@ -67,6 +75,8 @@ class LegalAcceptanceDialog extends StatefulWidget {
                   bundle: bundle,
                   language: language,
                   previewOnly: previewOnly,
+                  analyticsChoiceAvailable: analyticsChoiceAvailable,
+                  analyticsInitial: analyticsInitial,
                   palette: palette,
                   step: step,
                 ),
@@ -84,6 +94,8 @@ class LegalAcceptanceDialog extends StatefulWidget {
 
 class _LegalAcceptanceDialogState extends State<LegalAcceptanceDialog> {
   final _confirmed = <LegalDocumentKind>{};
+  bool? _analyticsChoice;
+  bool? get _effectiveAnalytics => _analyticsChoice ?? widget.analyticsInitial;
 
   @override
   void didUpdateWidget(covariant LegalAcceptanceDialog oldWidget) {
@@ -92,6 +104,7 @@ class _LegalAcceptanceDialogState extends State<LegalAcceptanceDialog> {
         oldWidget.language != widget.language ||
         oldWidget.previewOnly != widget.previewOnly) {
       _confirmed.clear();
+      _analyticsChoice = null;
     }
   }
 
@@ -202,6 +215,55 @@ class _LegalAcceptanceDialogState extends State<LegalAcceptanceDialog> {
         documentButton(widget.bundle.terms),
         const SizedBox(height: 12),
         documentButton(widget.bundle.privacy),
+        if (widget.analyticsChoiceAvailable) ...[
+          const SizedBox(height: 12),
+          OutlinedButton(
+            key: const ValueKey('legal-open-analytics'),
+            style: OutlinedButton.styleFrom(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(20),
+              ),
+            ),
+            onPressed: () async {
+              final result = await AnalyticsDisclosure.select(
+                context,
+                widget.language,
+                current: _effectiveAnalytics,
+                allowEnable: widget.analyticsInitial != null,
+              );
+              if (mounted && result != null) {
+                setState(() => _analyticsChoice = result);
+              }
+            },
+            child: Row(
+              children: [
+                const Icon(Icons.bar_chart_outlined),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(AnalyticsChoiceDialog.label(widget.language)),
+                      Text(
+                        AnalyticsChoiceDialog.statusLabel(
+                          widget.language,
+                          _effectiveAnalytics,
+                        ),
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
+                    ],
+                  ),
+                ),
+                Icon(
+                  _effectiveAnalytics == true
+                      ? Icons.check_circle_outline
+                      : Icons.chevron_right,
+                ),
+              ],
+            ),
+          ),
+        ],
       ],
     );
     final actions = <Widget>[
@@ -220,6 +282,11 @@ class _LegalAcceptanceDialogState extends State<LegalAcceptanceDialog> {
                   uiLanguage: widget.language,
                   termsAccepted: true,
                   privacyAcknowledged: true,
+                  analyticsChoice:
+                      widget.previewOnly ||
+                          _analyticsChoice == widget.analyticsInitial
+                      ? null
+                      : _analyticsChoice,
                 ),
               )
             : null,

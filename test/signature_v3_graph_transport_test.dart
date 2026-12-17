@@ -39,6 +39,7 @@ class GraphFixture {
     'eTag': etag,
     'size': utf8.encode(raw!).length,
     'parentReference': {'id': root, 'driveId': drive},
+    'file': <String, dynamic>{},
     '@microsoft.graph.downloadUrl': 'https://fixture.files.1drv.com/synthetic',
   };
   late final client = MockClient((request) async {
@@ -52,6 +53,12 @@ class GraphFixture {
         return json({
           'id': root,
           'parentReference': {'driveId': drive},
+          'folder': {'childCount': raw == null ? 0 : 1},
+        });
+      }
+      if (path == '/v1.0/me/drive/items/$root/children') {
+        return json({
+          'value': raw == null ? [] : [metadata],
         });
       }
       if (path == named && request.method == 'GET') {

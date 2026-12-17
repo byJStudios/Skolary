@@ -4,9 +4,10 @@ $ErrorActionPreference='Stop'
 $target=Get-Content (Join-Path $ArtifactDirectory 'PilotTarget.json') -Raw|ConvertFrom-Json
 $origin='https://skolary-jstudios.pages.dev'
 $stable=$target.stableWebRelease -eq $true
-if($stable -and ($target.release -cnotin @('1.0.3+83','1.0.4+84') -or $target.releaseBuild -ne $true -or $target.testOnly -ne $false -or $target.localOnly -ne $false -or $target.ownerRevisionOptIn -ne $false -or $target.schoolWriterCompilePreview -eq $true -or $target.parallelSignaturePortalPreview -eq $true)){throw 'Invalid stable deployment target'}
+if($stable -and ($target.release -cnotin @('1.0.3+83','1.0.4+84','1.1.0+96') -or $target.releaseBuild -ne $true -or $target.testOnly -ne $false -or $target.localOnly -ne $false -or $target.ownerRevisionOptIn -ne $false -or $target.schoolWriterCompilePreview -eq $true -or $target.parallelSignaturePortalPreview -eq $true)){throw 'Invalid stable deployment target'}
 if($target.origin -cne $origin -or $target.cloudUploads -ne ($stable -or $target.ownerRevisionOptIn -eq $true) -or
    $target.revisionCutover -ne $false){throw 'Unexpected deployment target'}
+if($target.release -ceq '1.1.0+96' -and ($target.publicProfileCandidate -ne $true -or $target.profilePreview -ne $true -or $target.analyticsConsentUi -ne $true -or $target.ownerProfileAppTest -ne $false)){throw 'Incomplete v1.1.0 deployment target'}
 $web=Join-Path $ArtifactDirectory 'web'
 $expected=@{}
 foreach($line in Get-Content (Join-Path $ArtifactDirectory 'WebSHA256SUMS.txt')){

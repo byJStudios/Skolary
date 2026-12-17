@@ -1,4 +1,7 @@
 import 'dart:math';
+import 'dart:typed_data';
+
+import 'package:image/image.dart' as img;
 
 import 'package:material_ui/material_ui.dart';
 
@@ -34,6 +37,17 @@ Future<CasResult> runNativeCas(bool Function() active) async {
       16,
       (_) => random.nextInt(256).toRadixString(16).padLeft(2, '0'),
     ).join();
+    if (const bool.fromEnvironment('SKOLARY_PROFILE_CAS_DIAGNOSTIC')) {
+      final photo = Uint8List.fromList(
+        img.encodeJpg(img.Image(width: 256, height: 256)),
+      );
+      return await auth.runProfileCasDiagnostic(
+        user,
+        nonce: nonce,
+        syntheticPhoto: photo,
+        active: active,
+      );
+    }
     return await auth.runSignatureCasDiagnostic(
       user,
       nonce: nonce,
@@ -51,7 +65,9 @@ class SignatureCasProbeApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) => MaterialApp(
     debugShowCheckedModeBanner: false,
-    title: 'Skolary | OneDrive-Test (Dart)',
+    title: const bool.fromEnvironment('SKOLARY_PROFILE_CAS_DIAGNOSTIC')
+        ? 'Skolary | Profil-OneDrive-Test'
+        : 'Skolary | OneDrive-Test (Dart)',
     theme: ThemeData(
       brightness: Brightness.dark,
       useMaterial3: true,
@@ -94,7 +110,9 @@ class _ProbePageState extends State<_ProbePage> {
       if (mounted) {
         setState(
           () => _status =
-              'Test nicht bestätigt. Keine echten Unterschriften verwendet.',
+              const bool.fromEnvironment('SKOLARY_PROFILE_CAS_DIAGNOSTIC')
+              ? 'Profiltest nicht bestätigt. Keine echten Profildaten verwendet.'
+              : 'Test nicht bestätigt. Keine echten Unterschriften verwendet.',
         );
       }
     } finally {
@@ -129,7 +147,9 @@ class _ProbePageState extends State<_ProbePage> {
                 ),
                 const SizedBox(height: 12),
                 Text(
-                  'OneDrive-Test (Dart)',
+                  const bool.fromEnvironment('SKOLARY_PROFILE_CAS_DIAGNOSTIC')
+                      ? 'Profil-OneDrive-Test'
+                      : 'OneDrive-Test (Dart)',
                   style: Theme.of(context).textTheme.headlineSmall,
                 ),
                 const SizedBox(height: 12),

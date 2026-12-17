@@ -6,6 +6,9 @@ import 'package:cryptography/cryptography.dart';
 import 'package:http/http.dart' as http;
 
 import 'pilot_directory_lookup.dart';
+import 'product_analytics.dart';
+import 'product_analytics_choice.dart';
+import 'product_analytics_archive.dart';
 
 /// Version 2 invitations are signed only by the authoritative registry.
 /// The owner device's signing key authenticates admin requests, never v2
@@ -470,6 +473,153 @@ class CentralPilotAdminClient {
   static const maximumUsers = 100;
   static const _maximumResponse = 256 * 1024;
   static const _timeout = Duration(seconds: 15);
+
+  Future<ProductAnalyticsSummary> analyticsSummary(
+    SimpleKeyPair key, {
+    int days = 7,
+  }) async {
+    final summary = ProductAnalyticsSummary.fromJson(
+      await _execute(key, 'analytics_dashboard', null, analyticsRange(days)),
+    );
+    if (summary.days != days) {
+      throw const FormatException('Analytics range mismatch');
+    }
+    return summary;
+  }
+
+  Future<List<ProductAnalyticsAccount>> analyticsAccounts(
+    SimpleKeyPair key, {
+    int days = 7,
+  }) async => decodeProductAnalyticsAccounts(
+    await _execute(key, 'analytics_accounts', null, analyticsRange(days)),
+    days: days,
+  );
+
+  Future<List<ProductAnalyticsDevice>> analyticsDevices(
+    SimpleKeyPair key,
+    ProductAnalyticsAccount account, {
+    int days = 7,
+  }) async => decodeProductAnalyticsDevices(
+    await _execute(key, 'analytics_devices', account.email, [
+      account.oid,
+      analyticsRange(days),
+    ], maximumResponse: 1024 * 1024),
+    account,
+    days: days,
+  );
+
+  Future<Map<String, ({String oid, ProductAnalyticsChoice choice})>>
+  analyticsRoster(SimpleKeyPair key) async {
+    final raw = await _execute(key, 'analytics_roster', null, null);
+    final items = raw['accounts'];
+    if (raw.length != 2 ||
+        raw['v'] != 1 ||
+        items is! List ||
+        items.length > 100) {
+      throw const FormatException('Analytics roster');
+    }
+    final result = <String, ({String oid, ProductAnalyticsChoice choice})>{};
+    final oids = <String>{};
+    for (final item in items) {
+      if (item is! Map || item.length != 7) {
+        throw const FormatException('Analytics roster');
+      }
+      final email = item['email'], oid = item['oid'];
+      if (email is! String ||
+          email.length > 254 ||
+          email != email.trim().toLowerCase() ||
+          !RegExp(r'^[^\s@]+@[^\s@]+\.[^\s@]+$').hasMatch(email) ||
+          oid is! String ||
+          !RegExp(
+            r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$',
+          ).hasMatch(oid) ||
+          result.containsKey(email) ||
+          !oids.add(oid)) {
+        throw const FormatException('Analytics roster identity');
+      }
+      result[email] = (
+        oid: oid,
+        choice: ProductAnalyticsChoice.fromJson({
+          'v': item['v'],
+          'available': item['available'],
+          'enabled': item['enabled'],
+          'revision': item['revision'],
+          'retentionDays': item['retentionDays'],
+        }),
+      );
+    }
+    return Map.unmodifiable(result);
+  }
+
+  Future<ProductAnalyticsChoice> ownerAnalyticsChoice(
+    SimpleKeyPair key,
+    String email,
+    String oid,
+  ) async => ProductAnalyticsChoice.fromJson(
+    await _execute(key, 'analytics_owner_choice_v2', email, oid),
+  );
+
+  Future<({bool recorded, bool enabled})> confirmPriorAnalyticsConsent(
+    SimpleKeyPair key,
+    String email,
+    String oid,
+    String? expectedRevision,
+  ) async {
+    final raw = await _execute(key, 'analytics_confirm_prior_v2', email, [
+      oid,
+      expectedRevision,
+    ]);
+    if (raw.length != 3 ||
+        raw['v'] != 1 ||
+        raw['recorded'] is! bool ||
+        raw['enabled'] is! bool ||
+        (raw['recorded'] == true && raw['enabled'] != true)) {
+      throw const FormatException('Analytics consent receipt');
+    }
+    return (recorded: raw['recorded'] as bool, enabled: raw['enabled'] as bool);
+  }
+
+  Future<AnalyticsArchiveStatus> archiveStatus(SimpleKeyPair key) async =>
+      AnalyticsArchiveStatus.fromJson(
+        await _execute(key, 'analytics_archive_status', null, null),
+        clock(),
+      );
+
+  Future<AnalyticsArchiveDay> archiveDay(SimpleKeyPair key, int day) async =>
+      AnalyticsArchiveDay.decode(
+        jsonEncode(
+          await _execute(
+            key,
+            'analytics_archive_day',
+            null,
+            day,
+            maximumResponse: analyticsArchiveMaxBytes,
+          ),
+        ),
+        day,
+      );
+
+  Future<Map<String, dynamic>> archiveKeys(SimpleKeyPair key, int day) =>
+      _execute(key, 'analytics_archive_keys', null, day);
+
+  Future<({bool recorded, bool enabled})> confirmArchiveConsent(
+    SimpleKeyPair key,
+    String email,
+    String oid,
+    String? revision,
+  ) async {
+    final raw = await _execute(key, 'analytics_confirm_prior_v3', email, [
+      oid,
+      revision,
+    ]);
+    if (raw.length != 3 ||
+        raw['v'] != 1 ||
+        raw['recorded'] is! bool ||
+        raw['enabled'] != true) {
+      throw const FormatException('Archive consent receipt');
+    }
+    return (recorded: raw['recorded'] as bool, enabled: true);
+  }
 
   Future<List<CentralPilotLicense>> list(SimpleKeyPair key) async =>
       (await listState(key)).records;

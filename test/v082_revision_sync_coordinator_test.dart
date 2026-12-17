@@ -55,6 +55,7 @@ void main() {
     'published then received continues until confirmed, conflict stops loop',
     (tester) async {
       final stream = StreamController<void>.broadcast();
+      final analytics = <bool>[];
       final results = [
         RevisionReplicaStatus.published,
         RevisionReplicaStatus.received,
@@ -65,6 +66,7 @@ void main() {
       final center = RevisionSyncCoordinator(
         changes: stream.stream,
         sessionActive: () => true,
+        onAnalyticsResult: analytics.add,
         pollInterval: const Duration(minutes: 10),
         debounce: const Duration(seconds: 1),
         runStep: () async {
@@ -89,6 +91,7 @@ void main() {
         await tester.pump(const Duration(seconds: 10));
         expect(calls, 4);
         expect(center.result!.status, RevisionReplicaStatus.conflict);
+        expect(analytics, [true]);
       } finally {
         center.dispose();
         await stream.close();

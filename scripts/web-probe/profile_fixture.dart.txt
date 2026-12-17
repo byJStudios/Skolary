@@ -1,0 +1,154 @@
+import 'dart:typed_data';
+import 'dart:convert';
+
+import 'package:flutter/material.dart';
+import 'package:image/image.dart' as image;
+import 'package:web/web.dart' as web;
+import 'package:schul_manager_2/core/microsoft_user.dart';
+import 'package:schul_manager_2/core/profile_photo.dart';
+import 'package:schul_manager_2/core/user_profile.dart';
+import 'package:schul_manager_2/data/sync/profile_sync_session.dart';
+import 'package:schul_manager_2/data/sync/profile_sync_service.dart';
+import 'package:schul_manager_2/domain/sync/profile_document.dart';
+
+/// Synthetic CAS endpoint for the browser fixture only. No Graph or real account.
+final class FixtureCloud implements ProfileTransport {
+  static const key = 'synthetic-profile-cloud-fixture';
+  @override
+  Future<ProfileRemote?> read() async {
+    final raw = web.window.localStorage.getItem(key);
+    if (raw == null) return null;
+    final value = jsonDecode(raw) as List;
+    return (version: value[0] as String, raw: value[1] as String);
+  }
+  @override
+  Future<ProfileRemote> commit(ProfileRemote? expected, String raw) async {
+    final observed = await read();
+    if (observed != expected) throw const ProfileConflict();
+    final version = ((int.tryParse(observed?.version ?? '0') ?? 0) + 1).toString();
+    web.window.localStorage.setItem(key, jsonEncode([version, raw]));
+    return (version: version, raw: raw);
+  }
+  @override
+  void close() {}
+}
+
+void check(bool value, String message) {
+  if (!value) throw StateError(message);
+}
+
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  runApp(const MaterialApp(home: Scaffold(body: Center(child: Text('Skolary synthetic profile storage probe')))));
+  final root = web.document.documentElement!;
+  final phase = Uri.base.queryParameters['phase'] ?? 'seed';
+  root.setAttribute('data-probe-status', 'running');
+  const first = MicrosoftUser(id: 'synthetic-a', tenantId: 'synthetic-tenant', email: 'a@example.invalid', displayName: 'Synthetic A');
+  const second = MicrosoftUser(id: 'synthetic-b', tenantId: 'synthetic-tenant', email: 'b@example.invalid', displayName: 'Synthetic B');
+  final photos = ProfilePhotoRepository();
+  final profiles = UserProfileRepository();
+  final pixels = Uint8List.fromList(image.encodeJpg(image.Image(width: 256, height: 256)));
+  ProfileSyncSession? session;
+  final cloud = FixtureCloud();
+  final account = ProfileDocument.accountFor(first);
+  ProfileDocument doc(String name, String bio, String country, Uint8List? photo) =>
+      ProfileDocument(account: account, profile: LocalUserProfile(displayName: name, biography: bio, country: country), photo: photo);
+  try {
+    if (phase == 'parallel-a' || phase == 'parallel-b') {
+      final left = phase == 'parallel-a';
+      final peer = left ? 'parallel-b' : 'parallel-a';
+      final storage = web.window.localStorage;
+      Future<void> waitFor(String key) async {
+        for (var i = 0; i < 240; i++) {
+          if (storage.getItem(key) == '1') return;
+          await Future<void>.delayed(const Duration(milliseconds: 100));
+        }
+        throw StateError('Parallel fixture barrier timed out');
+      }
+      session = await ProfileSyncSession.open(
+        user: first, legacy: doc('Legacy A', '', 'DE', pixels),
+        workspaceActive: () => true, cloudAllowed: () => true,
+        openTransport: (_) async => cloud,
+      );
+      final before = session.state.draft;
+      check(before.profile.displayName == 'Offline A' &&
+          before.profile.biography == 'remote bio', 'both editors start with same checkpoint');
+      storage.setItem('profile-ready-$phase', '1');
+      await waitFor('profile-ready-$peer');
+      await session.edit(before, left
+          ? doc('Parallel A', before.profile.biography, before.profile.country, null)
+          : doc(before.profile.displayName, 'Parallel B', before.profile.country, null));
+      storage.setItem('profile-edited-$phase', '1');
+      await waitFor('profile-edited-$peer');
+      await session.synchronize();
+      storage.setItem('profile-synced-$phase', '1');
+      await waitFor('profile-synced-$peer');
+      final observed = await cloud.read();
+      final finalDoc = ProfileDocument.decode(observed!.raw, account);
+      check(finalDoc.profile.displayName == 'Parallel A' &&
+          finalDoc.profile.biography == 'Parallel B' &&
+          finalDoc.photo == null, 'parallel document edits preserved');
+      check(observed.version == '3', 'single cloud write from concurrent sessions');
+      root.setAttribute('data-probe-status', 'passed');
+      root.setAttribute('data-probe-phase', phase);
+      return;
+    }
+    if (phase == 'seed') {
+      check(await photos.load(first) == null, 'fresh first account');
+      await profiles.save(first, const LocalUserProfile(displayName: 'Edited A', biography: 'synthetic biography', country: 'LU'));
+      await photos.save(first, pixels);
+      await photos.save(second, pixels);
+      check((await profiles.load(second)).displayName == 'Synthetic B', 'account isolation');
+    } else if (phase == 'verify') {
+      final profile = await profiles.load(first);
+      check(profile.displayName == 'Edited A' && profile.biography == 'synthetic biography' && profile.country == 'LU', 'profile after full browser document reload');
+      final bytes = await photos.load(first);
+      check(bytes != null && bytes.length == pixels.length && List.generate(pixels.length, (i) => bytes[i] == pixels[i]).every((x) => x), 'photo bytes after reload');
+      await photos.remove(first);
+      check(await photos.load(second) != null, 'other account photo preserved');
+    } else if (phase == 'deleted') {
+      check(await photos.load(first) == null, 'deleted photo not restored after second reload');
+      check(await photos.load(second) != null, 'other account retained');
+      check((await profiles.load(first)).displayName == 'Edited A', 'profile unaffected by photo deletion');
+    } else {
+      throw StateError('Unknown phase');
+    }
+    session = await ProfileSyncSession.open(
+      user: first, legacy: doc('Legacy A', '', 'DE', pixels),
+      workspaceActive: () => true,
+      cloudAllowed: () => phase != 'seed',
+      openTransport: (_) async => cloud,
+    );
+    if (phase == 'seed') {
+      await session.edit(session.state.draft, doc('Offline A', 'offline bio', 'LU', pixels));
+      await session.synchronize();
+      check(await cloud.read() == null && session.pending, 'offline journal without network');
+    } else if (phase == 'verify') {
+      check(session.state.draft.profile.displayName == 'Offline A' &&
+          session.state.draft.profile.biography == 'offline bio' &&
+          session.state.draft.profile.country == 'LU' &&
+          session.state.draft.photoEncoded == base64Encode(pixels), 'offline journal survives full reload');
+      await session.synchronize();
+      check(!session.pending && session.state.cloudEstablished, 'synthetic cloud commit verified');
+      final observed = await cloud.read();
+      await cloud.commit(observed, doc('Offline A', 'remote bio', 'LU', null).encode());
+      await session.synchronize();
+      check(session.state.draft.profile.biography == 'remote bio' &&
+          session.state.draft.photo == null && !session.pending, 'remote profile and tombstone received');
+    } else {
+      check(session.state.draft.photo == null && session.state.cloudEstablished &&
+          session.state.draft.profile.biography == 'remote bio', 'remote tombstone survives reload despite legacy photo');
+      await session.synchronize();
+      final observed = await cloud.read();
+      check(observed != null && ProfileDocument.decode(observed.raw, account).photo == null &&
+          !session.pending, 'deleted photo not resurrected in synthetic cloud');
+    }
+    root.setAttribute('data-probe-status', 'passed');
+    root.setAttribute('data-probe-phase', phase);
+  } catch (error) {
+    root.setAttribute('data-probe-status', 'failed');
+    root.setAttribute('data-probe-detail', error.toString());
+  } finally {
+    session?.dispose();
+  }
+}

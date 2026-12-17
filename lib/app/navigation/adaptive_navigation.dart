@@ -805,13 +805,19 @@ class JStudiosV040Navigation extends StatelessWidget {
               final compact = mode == JStudiosLayoutMode.compact;
 
               final captionInset = WindowsCaptionFrame.supported ? 12.0 : 0.0;
+              // One real Scaffold header, including the Windows caption.
+              final toolbarHeight = compact ? 68.0 : 64.0;
+              final headerHeight = toolbarHeight + captionInset;
               Widget buildAppBar(bool collapsed) => WindowsCaptionFrame(
                 builder: (context, dragKey, captionControls) => ColoredBox(
                   color: _surface(theme.colorScheme),
                   child: Padding(
                     padding: EdgeInsets.only(top: captionInset),
                     child: AppBar(
-                      toolbarHeight: compact ? 62 : 58,
+                      toolbarHeight: toolbarHeight,
+                      centerTitle: false,
+                      elevation: 0,
+                      scrolledUnderElevation: 0,
                       automaticallyImplyLeading: false,
                       leadingWidth: !compact && collapsed ? 62 : 0,
                       leading:
@@ -840,33 +846,49 @@ class JStudiosV040Navigation extends StatelessWidget {
                           : null,
                       backgroundColor: _surface(theme.colorScheme),
                       surfaceTintColor: Colors.transparent,
-                      titleSpacing: compact ? 20 : 24,
+                      shape: Border(
+                        bottom: BorderSide(
+                          color: theme.colorScheme.outlineVariant.withValues(
+                            alpha: oled ? 0.28 : 0.45,
+                          ),
+                        ),
+                      ),
+                      titleSpacing: compact ? 16 : 24,
                       title: Row(
                         key: dragKey,
                         mainAxisSize: dragKey == null
                             ? MainAxisSize.min
                             : MainAxisSize.max,
+                        crossAxisAlignment: CrossAxisAlignment.center,
                         children: [
                           Flexible(
-                            child: SkolaryWordmark(
-                              width: compact ? 136 : 168,
-                              session: brandSession,
-                              reduceMotion: reduceMotion,
+                            flex: 3,
+                            child: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              alignment: Alignment.centerLeft,
+                              child: SkolaryWordmark(
+                                key: const ValueKey(
+                                  'skolary-workspace-wordmark',
+                                ),
+                                width: compact ? 158 : 184,
+                                session: brandSession,
+                                reduceMotion: reduceMotion,
+                              ),
                             ),
                           ),
-                          if (showDeveloperBadge) const SizedBox(width: 9),
+                          if (showDeveloperBadge) const SizedBox(width: 8),
                           if (showDeveloperBadge)
-                            Transform.translate(
-                              offset: const Offset(0, -2),
+                            Flexible(
+                              flex: 2,
                               child: Container(
                                 key: const ValueKey('v071-version-badge'),
                                 padding: const EdgeInsets.symmetric(
-                                  horizontal: 9,
-                                  vertical: 5,
+                                  horizontal: 8,
+                                  vertical: 4,
                                 ),
                                 decoration: BoxDecoration(
                                   color: theme.colorScheme.primaryContainer,
-                                  borderRadius: BorderRadius.circular(18),
+                                  borderRadius: BorderRadius.circular(14),
                                   border: Border.all(
                                     color: theme.colorScheme.outline,
                                   ),
@@ -875,6 +897,8 @@ class JStudiosV040Navigation extends StatelessWidget {
                                   compact && JStudiosAppVersion.pilotWeb
                                       ? JStudiosAppVersion.compactCandidate
                                       : JStudiosAppVersion.badge,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
                                   style: TextStyle(
                                     fontSize: compact ? 10 : 11,
                                     color: theme.colorScheme.onPrimaryContainer,
@@ -911,16 +935,23 @@ class JStudiosV040Navigation extends StatelessWidget {
                         else if (!compact) ...[
                           Padding(
                             padding: const EdgeInsets.only(right: 18),
-                            child: Chip(
-                              avatar: Icon(
-                                icons[selectedIndex],
-                                size: 17,
-                                color: theme.colorScheme.primary,
+                            child: ConstrainedBox(
+                              constraints: BoxConstraints(
+                                maxWidth: mode == JStudiosLayoutMode.medium
+                                    ? 150
+                                    : 240,
                               ),
-                              label: Text(
-                                titles[selectedIndex],
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
+                              child: Chip(
+                                avatar: Icon(
+                                  icons[selectedIndex],
+                                  size: 17,
+                                  color: theme.colorScheme.primary,
+                                ),
+                                label: Text(
+                                  titles[selectedIndex],
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
                               ),
                             ),
                           ),
@@ -934,13 +965,11 @@ class JStudiosV040Navigation extends StatelessWidget {
               return Scaffold(
                 appBar: compact || railCollapseController == null
                     ? PreferredSize(
-                        preferredSize: Size.fromHeight(
-                          (compact ? 62 : 58) + captionInset,
-                        ),
+                        preferredSize: Size.fromHeight(headerHeight),
                         child: buildAppBar(false),
                       )
                     : PreferredSize(
-                        preferredSize: Size.fromHeight(58 + captionInset),
+                        preferredSize: Size.fromHeight(headerHeight),
                         child: ValueListenableBuilder<bool>(
                           valueListenable: railCollapseController!,
                           builder: (context, collapsed, _) =>

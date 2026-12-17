@@ -5,7 +5,8 @@ import 'shared/widgets/web_source_offer.dart';
 import 'core/app_version.dart';
 
 import 'package:material_ui/material_ui.dart';
-import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/foundation.dart'
+    show kIsWeb, defaultTargetPlatform, TargetPlatform;
 import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:sqflite/sqflite.dart' as sqlite;
@@ -15,6 +16,13 @@ import 'core/platform/private_browser_exit.dart';
 import 'diagnostics/diagnostics_app_unsupported.dart'
     if (dart.library.io) 'diagnostics/diagnostics_app.dart';
 import 'core/admin_panel.dart';
+
+import 'dart:async';
+
+import 'core/product_analytics.dart';
+import 'core/product_analytics_choice.dart';
+import 'core/product_analytics_archive.dart';
+import 'core/product_device.dart';
 import 'core/app_settings.dart';
 import 'core/storage/oobe_local_evidence.dart';
 import 'features/onboarding/oobe_guide.dart';
@@ -42,6 +50,8 @@ import 'core/user_profile.dart';
 import 'core/updates/profile_update_activity.dart';
 import 'data/school_repository.dart';
 import 'data/sync/private_web_sync_inspector.dart';
+import 'data/sync/profile_sync_session.dart';
+import 'domain/sync/profile_document.dart';
 import 'data/sync/private_web_sync_baseline.dart';
 import 'data/sync/private_web_receive_service.dart';
 import 'data/sync/revision_owned_session.dart';
@@ -50,6 +60,7 @@ import 'data/sync/revision_startup_policy.dart';
 import 'data/storage/sqlite_sync_storage.dart';
 import 'domain/sync/snapshot_protocol.dart';
 import 'features/profile/profile_editor.dart';
+import 'features/profile/profile_conflict_dialog.dart';
 import 'features/settings/revision_sync_panel.dart';
 import 'features/excuses/signature_portal.dart';
 import 'features/excuses/signature_sync_controller.dart';
@@ -109,7 +120,8 @@ class JStudiosAccessGate extends StatefulWidget {
   State<JStudiosAccessGate> createState() => _JStudiosAccessGateState();
 }
 
-class _JStudiosAccessGateState extends State<JStudiosAccessGate> {
+class _JStudiosAccessGateState extends State<JStudiosAccessGate>
+    with WidgetsBindingObserver {
   final _brandSession = SkolaryWordmarkSession();
   final MicrosoftAuthService _auth = MicrosoftAuthService();
   final UserProfileRepository _profiles = UserProfileRepository();
@@ -136,6 +148,13 @@ class _JStudiosAccessGateState extends State<JStudiosAccessGate> {
   AppSettingsController? _settings;
 
   Uint8List? _avatar;
+  ProfileSyncSession? _profileSync;
+  ProductAnalyticsSession? _productAnalytics;
+  ProductAnalyticsChoiceController? _analyticsChoice;
+  OwnerAnalyticsArchiveSync? _ownerArchive;
+  String? _analyticsSessionRevision;
+  String? _analyticsCleanupKey;
+  bool _profileSyncLoadFailed = false;
 
   bool _busy = false;
   bool _restoring = true;
@@ -270,6 +289,7 @@ class _JStudiosAccessGateState extends State<JStudiosAccessGate> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) {
         _bootstrapLogin();
@@ -423,7 +443,12 @@ class _JStudiosAccessGateState extends State<JStudiosAccessGate> {
     });
 
     try {
-      if (!await _legalDocumentsReady()) return;
+      // The verified bundle was loaded before the login screen became ready.
+      // Avoid an asynchronous boundary before browser popup authentication.
+      if (LegalReleaseBundle.enabled && _verifiedLegalBundle == null) {
+        if (!await _legalDocumentsReady()) return;
+      }
+      if (!mounted || _webExitInProgress) return;
       final user = await _auth.signIn(connectOneDrive: connectOneDrive);
 
       final allowed = await _authorizeUser(user);
@@ -481,6 +506,8 @@ class _JStudiosAccessGateState extends State<JStudiosAccessGate> {
         _loginLanguage,
         WidgetsBinding.instance.platformDispatcher.locale.languageCode,
       );
+      bool? analyticsIntent;
+      ProductAnalyticsChoice? analyticsInitial;
       final result = scope == null
           ? LegalEntryOutcome.unavailable
           : await _legalGate.authorize(
@@ -528,8 +555,26 @@ class _JStudiosAccessGateState extends State<JStudiosAccessGate> {
                 if (!active() || !navigator.mounted) {
                   throw StateError('Legal prompt unavailable.');
                 }
-                return LegalAcceptanceDialog.open(
+                if (_analyticsEligible) {
+                  final transport = ProductAnalyticsChoiceTransport(
+                    endpoint: Uri.parse(AccessControl.centralAuthorityEndpoint)
+                        .replace(path: '/v1/analytics/preference'),
+                    token: () => _auth.admissionAccessTokenFor(user),
+                    active: active,
+                  );
+                  try {
+                    analyticsInitial = await transport
+                        .request({'v': 2, 'action': 'get'})
+                        .timeout(const Duration(seconds: 5));
+                  } catch (_) {}
+                }
+                if (!active() || !navigator.mounted) {
+                  throw StateError('Legal prompt unavailable.');
+                }
+                final intent = await LegalAcceptanceDialog.open(
                   navigator.context,
+                  analyticsChoiceAvailable: _analyticsEligible,
+                  analyticsInitial: analyticsInitial?.enabled,
                   bundle: bundle,
                   language: language,
                   fullscreen: _firstLanguageEnabled && savedTheme == null,
@@ -539,9 +584,43 @@ class _JStudiosAccessGateState extends State<JStudiosAccessGate> {
                       : firstRunPalette(_earlyChoice?.preset),
                   step: _earlyChoice == null ? 3 : 4,
                 );
+                analyticsIntent = intent?.analyticsChoice;
+                return intent;
               },
             );
-      if (result == LegalEntryOutcome.accepted && active()) return true;
+      if (result == LegalEntryOutcome.accepted && active()) {
+        final choice = analyticsIntent;
+        if (choice != null && _analyticsEligible) {
+          final transport = ProductAnalyticsChoiceTransport(
+            endpoint: Uri.parse(AccessControl.centralAuthorityEndpoint)
+                .replace(path: '/v1/analytics/preference'),
+            token: () => _auth.admissionAccessTokenFor(user),
+            active: active,
+          );
+          final controller = ProductAnalyticsChoiceController(
+            accountScope: ProfileDocument.accountFor(user),
+            request: transport.request,
+            active: active,
+            foreground: () => true,
+            noticeVersion: 2,
+          );
+          try {
+            await controller.refresh();
+            if (active() &&
+                (!choice ||
+                    (analyticsInitial != null &&
+                        controller.choice?.revision ==
+                            analyticsInitial!.revision))) {
+              await controller.change(choice);
+            }
+          } catch (_) {
+            // Optional analytics does not gate admission.
+          } finally {
+            controller.dispose();
+          }
+        }
+        return active();
+      }
       // Explicit decline may be followed by a local-only export before
       // sign-out. Never register or initialize the writable school workspace.
       final openReadOnly = kIsWeb
@@ -843,6 +922,58 @@ class _JStudiosAccessGateState extends State<JStudiosAccessGate> {
         return;
       }
 
+      ProfileSyncSession? profileSync;
+      var profileSyncLoadFailed = false;
+      if (JStudiosAppVersion.profileSyncEnabled &&
+          (!JStudiosAppVersion.profileOwnerOnly ||
+              AccessControl.isAdmin(user)) &&
+          (!JStudiosAppVersion.profileOwnerWebAppTest ||
+              (kIsWeb &&
+                  JStudiosAppVersion.permitsOwnerProfileWebApp(
+                    Uri.base,
+                    user.tenantId,
+                    user.id,
+                  ))) &&
+          !JStudiosAppVersion.nativePilotInspection &&
+          !revisionOnly) {
+        try {
+          bool active() =>
+              mounted &&
+              !_webExitInProgress &&
+              (opening ||
+                  (!_signatureSigningOut &&
+                      identical(_user, user) &&
+                      !_revisionOnly));
+          profileSync = await ProfileSyncSession.open(
+            user: user,
+            legacyFactory: () => ProfileDocument(
+              account: ProfileDocument.accountFor(user),
+              profile: profile,
+              photo: photo,
+            ),
+            workspaceActive: active,
+            cloudAllowed: () =>
+                active() &&
+                JStudiosAppVersion.profileGraphCasVerified &&
+                (!kIsWeb ||
+                    (settings.privateWebReceiveEnabled ??
+                        JStudiosAppVersion.privateWebSilentReceive)),
+            openTransport: (admitted) =>
+                _auth.openProfileCloud(user, active: admitted),
+          );
+        } catch (_) {
+          // A malformed/corrupt journal is not overwritten or re-migrated.
+          // Preserve login and legacy data; editing is blocked until recovery.
+          profileSyncLoadFailed = true;
+        }
+      }
+      if (!mounted || _webExitInProgress) {
+        profileSync?.dispose();
+        await revisionOwner?.close();
+        settings.dispose();
+        return;
+      }
+
       final completedFirstRun = _firstRunSession;
       setState(() {
         _revisionOnly = revisionOnly;
@@ -852,9 +983,11 @@ class _JStudiosAccessGateState extends State<JStudiosAccessGate> {
         _firstRunSession = false;
         _earlyChoice = null;
         _pendingUser = null;
-        _profile = profile;
+        _profileSync = profileSync;
+        _profileSyncLoadFailed = profileSyncLoadFailed;
+        _profile = profileSync?.state.draft.profile ?? profile;
         _settings = settings;
-        _avatar = photo;
+        _avatar = profileSync == null ? photo : profileSync.state.draft.photo;
 
         _busy = false;
         _restoring = false;
@@ -863,6 +996,22 @@ class _JStudiosAccessGateState extends State<JStudiosAccessGate> {
         _adminPanelOpen = false;
       });
       opening = false;
+      _startProductAnalytics(user);
+      _startOwnerArchive(user);
+      final syncedProfile = profileSync;
+      if (syncedProfile != null) {
+        syncedProfile.addListener(() {
+          if (mounted &&
+              identical(_user, user) &&
+              identical(_profileSync, syncedProfile)) {
+            setState(() {
+              _profile = syncedProfile.state.draft.profile;
+              _avatar = syncedProfile.state.draft.photo;
+            });
+          }
+        });
+        syncedProfile.start();
+      }
       if (completedFirstRun) {
         try {
           await _loginLanguageStore.clearPendingAppearance();
@@ -924,6 +1073,20 @@ class _JStudiosAccessGateState extends State<JStudiosAccessGate> {
 
     if (user == null) return;
 
+    if (_profileSyncLoadFailed) throw StateError('Profile journal unavailable');
+    final sync = _profileSync;
+    if (sync != null) {
+      final before = sync.state.draft;
+      await sync.edit(
+        before,
+        ProfileDocument(
+          account: before.account,
+          profile: newProfile,
+          photo: before.photo,
+        ),
+      );
+      return;
+    }
     await _profiles.save(user, newProfile);
 
     if (mounted && identical(_user, user)) {
@@ -933,12 +1096,29 @@ class _JStudiosAccessGateState extends State<JStudiosAccessGate> {
     }
   }
 
-  Future<void> _saveEditedProfile(ProfileEditResult result) async {
+  Future<void> _saveEditedProfile(
+    ProfileEditResult result, {
+    ProfileDocument? editorBase,
+  }) async {
     final user = _user;
     if (user == null) {
       return;
     }
 
+    if (_profileSyncLoadFailed) throw StateError('Profile journal unavailable');
+    final sync = _profileSync;
+    if (sync != null) {
+      final before = editorBase ?? sync.state.draft;
+      await sync.edit(
+        before,
+        ProfileDocument(
+          account: before.account,
+          profile: result.profile,
+          photo: result.photoChanged ? result.photo : before.photo,
+        ),
+      );
+      return;
+    }
     await ProfileUpdateActivity.run(user, () async {
       final photo = result.photo;
       if (result.photoChanged) {
@@ -959,10 +1139,173 @@ class _JStudiosAccessGateState extends State<JStudiosAccessGate> {
     });
   }
 
+  bool get _analyticsEligible =>
+      ProductAnalyticsPolicy.canCollect() &&
+      AccessControl.directoryAdmissionEnabled &&
+      !(kIsWeb && RevisionAccountSyncPreview.preflightOnly) &&
+      !_isolatedSignaturePortal &&
+      !JStudiosAppVersion.nativePilotInspection &&
+      !JStudiosAppVersion.profileOwnerWebAppTest;
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state != AppLifecycleState.resumed || !mounted) return;
+    final archive = _ownerArchive;
+    if (archive != null) unawaited(archive.sync());
+    final controller = _analyticsChoice;
+    if (controller == null) return;
+    unawaited(() async {
+      await controller.refresh();
+      if (!mounted || !identical(_analyticsChoice, controller)) return;
+      await _productAnalytics?.flush();
+    }());
+  }
+
+  void _startOwnerArchive(MicrosoftUser user) {
+    if (kIsWeb ||
+        !ProductAnalyticsPolicy.ownerPanelEnabled ||
+        !AccessControl.isAdmin(user) ||
+        !JStudiosAppVersion.profileGraphCasVerified ||
+        JStudiosAppVersion.nativePilotInspection) {
+      return;
+    }
+    bool active() =>
+        mounted &&
+        identical(_user, user) &&
+        !_webExitInProgress &&
+        !_signatureSigningOut &&
+        AccessControl.isAdmin(user) &&
+        (WidgetsBinding.instance.lifecycleState == null ||
+            WidgetsBinding.instance.lifecycleState ==
+                AppLifecycleState.resumed);
+    final archive = OwnerAnalyticsArchiveSync(
+      accountScope: ProfileDocument.accountFor(user),
+      active: active,
+      fetchStatus: () => _access.ownerArchiveStatus(user),
+      fetchDay: (day) => _access.ownerArchiveDay(user, day),
+      fetchKeys: (day) => _access.ownerArchiveKeys(user, day),
+      openCloud: () => _auth.openOwnerAnalyticsArchive(user, active: active),
+    );
+    _ownerArchive = archive;
+    archive.start();
+  }
+
+  void _startProductAnalytics(MicrosoftUser user) {
+    _stopProductAnalytics();
+    if (!_analyticsEligible) return;
+    final platform = kIsWeb
+        ? ProductPlatform.web
+        : switch (defaultTargetPlatform) {
+            TargetPlatform.android => ProductPlatform.android,
+            TargetPlatform.windows => ProductPlatform.windows,
+            _ => null,
+          };
+    if (platform == null) return;
+    bool active() =>
+        mounted &&
+        identical(_user, user) &&
+        !_webExitInProgress &&
+        !_signatureSigningOut;
+    bool foreground() =>
+        WidgetsBinding.instance.lifecycleState == null ||
+        WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
+    final accountScope = ProfileDocument.accountFor(user);
+    final endpoint = Uri.parse(AccessControl.centralAuthorityEndpoint);
+    final transport = ProductAnalyticsChoiceTransport(
+      endpoint: endpoint.replace(path: '/v1/analytics/preference'),
+      token: () => _auth.admissionAccessTokenFor(user),
+      active: active,
+    );
+    final controller = ProductAnalyticsChoiceController(
+      accountScope: accountScope,
+      request: transport.request,
+      active: active,
+      foreground: foreground,
+      noticeVersion: 2,
+    );
+    _analyticsChoice = controller;
+    var previouslyPermitted = false;
+    controller.addListener(() {
+      if (!active() || !identical(_analyticsChoice, controller)) return;
+      final choice = controller.choice;
+      final revision = choice?.revision;
+      final permitted = revision != null && controller.permits(revision);
+      final recovered = permitted && !previouslyPermitted;
+      previouslyPermitted = permitted;
+      if (controller.pendingWithdrawal || choice?.enabled == false) {
+        _closeAnalyticsSession();
+        final cleanupKey = controller.pendingWithdrawal
+            ? 'pending'
+            : 'off:$revision';
+        if (_analyticsCleanupKey != cleanupKey) {
+          _analyticsCleanupKey = cleanupKey;
+          unawaited(
+            ProductAnalyticsJournal.discardAccount(accountScope)
+                .catchError((Object _) {}),
+          );
+        }
+        return;
+      }
+      if (revision == null || !controller.permits(revision)) return;
+      if (_analyticsSessionRevision == revision && _productAnalytics != null) {
+        if (recovered) unawaited(_productAnalytics!.flush());
+        return;
+      }
+      _closeAnalyticsSession();
+      _analyticsCleanupKey = null;
+      try {
+        final session = ProductAnalyticsSession(
+          accountScope: accountScope,
+          platform: platform,
+          build: int.parse(JStudiosAppVersion.build),
+          endpoint: endpoint.replace(path: '/v1/analytics/daily'),
+          token: () => _auth.admissionAccessTokenFor(user),
+          active: () => active() && identical(_analyticsChoice, controller),
+          enabled: () => controller.permits(revision),
+          consentRevision: revision,
+          deviceProvider: () => readProductDevice(platform),
+          channel: productChannelForBuild(platform),
+          foreground: foreground,
+        );
+        _analyticsSessionRevision = revision;
+        _productAnalytics = session;
+        _revisionOwner?.center.setAnalyticsResult(
+          (ok) => session.record(
+            ok ? ProductMetric.syncOk : ProductMetric.syncError,
+          ),
+        );
+        session.start();
+      } catch (_) {
+        _closeAnalyticsSession();
+      }
+    });
+    controller.start();
+  }
+
+  void _closeAnalyticsSession() {
+    _revisionOwner?.center.setAnalyticsResult(null);
+    _productAnalytics?.close();
+    _productAnalytics = null;
+    _analyticsSessionRevision = null;
+  }
+
+  void _stopProductAnalytics() {
+    _ownerArchive?.dispose();
+    _ownerArchive = null;
+    _analyticsChoice?.dispose();
+    _analyticsChoice = null;
+    _analyticsCleanupKey = null;
+    _closeAnalyticsSession();
+  }
+
   Future<void> _exitPrivateWebWorkspace() async {
     if (_webExitInProgress || !mounted) return;
+    _stopProductAnalytics();
     final oldSettings = _settings;
     _revisionOwner?.revoke();
+    _profileSync?.dispose();
+    _profileSync = null;
+    _profileSyncLoadFailed = false;
     setState(() {
       _revisionOwner = null;
       _revisionOnly = false;
@@ -1003,6 +1346,7 @@ class _JStudiosAccessGateState extends State<JStudiosAccessGate> {
   Future<void> _signOut() async {
     if (_signatureSigningOut) return;
     _signatureSigningOut = true;
+    _stopProductAnalytics();
     if (kIsWeb) {
       await _exitPrivateWebWorkspace();
       return;
@@ -1023,6 +1367,9 @@ class _JStudiosAccessGateState extends State<JStudiosAccessGate> {
     if (!mounted) return;
 
     final oldSettings = _settings;
+    _profileSync?.dispose();
+    _profileSync = null;
+    _profileSyncLoadFailed = false;
 
     setState(() {
       _user = null;
@@ -1049,6 +1396,9 @@ class _JStudiosAccessGateState extends State<JStudiosAccessGate> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _stopProductAnalytics();
+    _profileSync?.dispose();
     _settings?.dispose();
     _licenseController.dispose();
     _auth.dispose();
@@ -1295,8 +1645,18 @@ class _JStudiosAccessGateState extends State<JStudiosAccessGate> {
         onSignOut: _signOut,
       );
     }
+    final analytics = _analyticsChoice;
     return previous.SchulManagerApp(
       settings: _settings!,
+      analyticsChoice: analytics,
+      onProductMetric: analytics == null
+          ? null
+          : (metric) {
+              if (identical(_analyticsChoice, analytics) &&
+                  identical(_user, user)) {
+                _productAnalytics?.record(metric);
+              }
+            },
       prepareRevision: user != null && _canPrepareRevision(user)
           ? () => _prepareRevisionDevice(user)
           : null,
@@ -1330,6 +1690,52 @@ class _JStudiosAccessGateState extends State<JStudiosAccessGate> {
   }
 
   Future<void> _editProfile(BuildContext context) async {
+    final user = _user;
+    final sync = _profileSync;
+    final u = ProfileUiStrings(_settings?.effectiveLanguage ?? 'de');
+    if (_profileSyncLoadFailed || sync?.remoteMissing == true) {
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(u(ProfileUiMessage.syncUnavailable))),
+      );
+      return;
+    }
+    final conflicts = sync?.state.conflicts ?? const <ProfileField>{};
+    if (sync != null && conflicts.isNotEmpty) {
+      final conflictSnapshot = sync.state.encode();
+      final keepLocal = await showDialog<Set<ProfileField>>(
+        context: context,
+        builder: (_) => ProfileConflictDialog(
+          local: sync.state.draft,
+          remote: sync.state.conflictRemote!,
+          fields: conflicts,
+          language: _settings?.effectiveLanguage ?? 'de',
+        ),
+      );
+      if (!mounted ||
+          !context.mounted ||
+          keepLocal == null ||
+          !identical(_user, user) ||
+          !identical(_profileSync, sync)) {
+        return;
+      }
+      // Conflict state may have changed while the dialog was open.
+      if (sync.state.encode() != conflictSnapshot) {
+        return;
+      }
+      try {
+        await sync.resolve(keepLocal, expected: conflictSnapshot);
+      } catch (_) {
+        if (context.mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text(u(ProfileUiMessage.syncUnavailable))),
+          );
+        }
+        return;
+      }
+    }
+    if (!mounted || !context.mounted || !identical(_user, user)) return;
+    final editorBase = sync?.state.draft;
     final profile = _profile;
 
     if (profile == null) return;
@@ -1342,14 +1748,33 @@ class _JStudiosAccessGateState extends State<JStudiosAccessGate> {
           profile: profile,
           initialPhoto: _avatar,
           language: _settings?.effectiveLanguage ?? 'de',
+          cloudProfile: sync != null,
+          syncPending: sync?.pending ?? false,
+          onSave: sync == null
+              ? null
+              : (draft) async {
+                  if (!mounted ||
+                      !identical(_user, user) ||
+                      !identical(_profileSync, sync)) {
+                    throw StateError('Profile workspace closed');
+                  }
+                  await _saveEditedProfile(draft, editorBase: editorBase);
+                },
         );
       },
     );
 
-    if (result == null || !mounted) return;
+    if (result == null ||
+        !mounted ||
+        !identical(_user, user) ||
+        !identical(_profileSync, sync)) {
+      return;
+    }
 
     try {
-      await _saveEditedProfile(result);
+      if (sync == null) {
+        await _saveEditedProfile(result, editorBase: editorBase);
+      }
     } catch (error) {
       if (!context.mounted) return;
 
@@ -1611,30 +2036,48 @@ class _JStudiosAccessGateState extends State<JStudiosAccessGate> {
               _adminPanelOpen &&
               AccessControl.isAdmin(user))
             Positioned.fill(
-              child: JStudiosAdminPanel(
-                admin: user,
-                oled: _settings?.themeMode == AppThemeMode.oled,
-                oledGlass: _settings?.oledGlassColor,
-                oledAccent: _settings?.themeMode == AppThemeMode.oled
-                    ? _settings?.oledAccentColor
-                    : _settings?.accentColor,
-                access: _access,
-                directoryLookup: AccessControl.directoryAdmissionEnabled
-                    ? (address) => _auth.lookupPilotDirectoryAccount(
-                        user,
-                        address,
-                        active: () =>
-                            mounted &&
-                            _adminPanelOpen &&
-                            identical(_user, user) &&
-                            !_signatureSigningOut &&
-                            !_webExitInProgress,
-                      )
-                    : null,
-                onClose: () {
-                  setState(() {
-                    _adminPanelOpen = false;
-                  });
+              child: ListenableBuilder(
+                listenable: _settings!,
+                builder: (context, _) {
+                  final settings = _settings!;
+                  return JStudiosAdminPanel(
+                    admin: user,
+                    workspaceTheme:
+                        previous.SchulManagerApp.buildThemeForSettings(
+                          settings,
+                          Brightness.light,
+                        ),
+                    workspaceDarkTheme:
+                        previous.SchulManagerApp.buildThemeForSettings(
+                          settings,
+                          Brightness.dark,
+                          oled: settings.themeMode == AppThemeMode.oled,
+                        ),
+                    workspaceThemeMode: switch (settings.themeMode) {
+                      AppThemeMode.system => ThemeMode.system,
+                      AppThemeMode.light => ThemeMode.light,
+                      AppThemeMode.dark || AppThemeMode.oled => ThemeMode.dark,
+                    },
+                    access: _access,
+                    archive: _ownerArchive,
+                    directoryLookup: AccessControl.directoryAdmissionEnabled
+                        ? (address) => _auth.lookupPilotDirectoryAccount(
+                            user,
+                            address,
+                            active: () =>
+                                mounted &&
+                                _adminPanelOpen &&
+                                identical(_user, user) &&
+                                !_signatureSigningOut &&
+                                !_webExitInProgress,
+                          )
+                        : null,
+                    onClose: () {
+                      setState(() {
+                        _adminPanelOpen = false;
+                      });
+                    },
+                  );
                 },
               ),
             ),

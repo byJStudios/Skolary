@@ -26,3 +26,17 @@ void Function() bindWebWorkspaceUpdate(WebWorkspaceUpdateHandler handler) {
     if (_current == callback) _current = null;
   };
 }
+
+@JS('skolaryUpdateCheckResult')
+external JSFunction? get _checkResult;
+@JS('skolaryUpdateCheckResult')
+external set _checkResult(JSFunction? callback);
+
+void Function() bindWebUpdateCheckResult(void Function(bool) handler) {
+  void report(JSBoolean ok) => handler(ok.toDart);
+  final callback = report.toJS;
+  _checkResult = callback;
+  return () {
+    if (_checkResult == callback) _checkResult = null;
+  };
+}

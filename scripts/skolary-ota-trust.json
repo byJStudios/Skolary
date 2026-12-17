@@ -4,6 +4,10 @@
                      "pilot":  {
                                    "keyId":  "pilot-2026-v1",
                                    "publicKey":  "W2X1RHi5Ax2HTFVPvZxJUaHe_Fo6n_m4cRpj5mUHRDs"
-                               }
+                               },
+                     "stable":  {
+                                    "keyId":  "stable-2026-v1",
+                                    "publicKey":  "gssj7wiyK6I7Hcw1P4SvGvVl7VKOt-TDbzQI8oY-0HY"
+                                }
                  }
 }

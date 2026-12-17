@@ -7,6 +7,11 @@ param(
  [switch]$RevisionPreflightOnly,
  [switch]$PilotCompileCheck,
  [switch]$HostedCompileCheck,
+ [switch]$EnableAnalyticsConsentUi,
+ [switch]$PublicProfileCandidate,
+ [string]$ProfilePreviewEvidence,
+ [switch]$OwnerProfileAppTest,
+ [string]$OwnerProfileRoundtripEvidence,
  [switch]$DeviceStaging,
  [switch]$EnableOwnerRevisionOptIn,
  [switch]$EnableSignatureCloudPreview,
@@ -23,6 +28,11 @@ param(
 )
 $ErrorActionPreference='Stop'
 $releaseBuild=![string]::IsNullOrWhiteSpace($ReleaseApprovalFile)
+if($PublicProfileCandidate -and (!$releaseBuild -or !$ProfilePreviewEvidence -or !$EnableAnalyticsConsentUi -or $OwnerProfileAppTest -or $HostedCompileCheck -or $PilotCompileCheck -or $DeviceStaging)){throw 'Public profile web candidate requires separate build review and complete ordinary-account configuration'}
+if($EnableAnalyticsConsentUi -and ((!$HostedCompileCheck -and !$PublicProfileCandidate) -or ($releaseBuild -and !$PublicProfileCandidate) -or !$ProfilePreviewEvidence -or $OwnerProfileAppTest)){throw 'Analytics choice requires isolated hosted compile fixture'}
+if($ProfilePreviewEvidence -and !$OwnerProfileAppTest -and !$PublicProfileCandidate -and (!$HostedCompileCheck -or !$EnableSchoolWriterCompilePreview -or $releaseBuild -or $DeviceStaging -or $PilotCompileCheck)){throw 'Profile web preview requires isolated synthetic hosted compile check; no release or real-account staging'}
+if($OwnerProfileAppTest -and (!$PilotCompileCheck -or !$ProfilePreviewEvidence -or !$OwnerProfileRoundtripEvidence -or !$EnableDirectoryAdmission -or !$AdmissionApiId -or !$ApprovedLegalBundleSha256 -or $HostedCompileCheck -or $PilotOrigin -or $releaseBuild -or $CorrespondingSourceCommit -or $DeviceStaging -or $EnableSchoolWriterCompilePreview -or $EnableSignatureCloudPreview -or $EnableVerifiedSignatureV3Preview -or $EnableSignatureHdWrite -or $EnableParallelSignaturePortalPreview -or $EnableOwnerRevisionOptIn -or $RevisionCompileCheck -or $ConfirmRevisionPreview -or $RevisionPreflightOnly -or $ApprovedRevisionScope)){throw 'Owner profile app test requires isolated loopback profile-only lane'}
+if($OwnerProfileRoundtripEvidence -and !$OwnerProfileAppTest){throw 'Owner profile roundtrip evidence requires isolated loopback test'}
 # The immutable public source pin is independent of the private build commit.
 if(($releaseBuild -or $CorrespondingSourceCommit) -and $CorrespondingSourceCommit -cnotmatch '^[a-f0-9]{40}$'){throw 'Exact public corresponding-source commit required'}
 if($EnableSchoolWriterCompilePreview -and (!$HostedCompileCheck -or $releaseBuild -or $DeviceStaging -or $PilotCompileCheck -or $RevisionCompileCheck -or $ConfirmRevisionPreview -or $EnableOwnerRevisionOptIn -or !$EnableDirectoryAdmission -or !$EnableVerifiedSignatureV3Preview -or !$EnableSignatureCloudPreview)){throw 'School writer compile preview requires isolated hosted V3 fixture; no real-account writes or deployment'}
@@ -83,13 +93,24 @@ $repo=Split-Path $PSScriptRoot -Parent
 $head=(git -C $repo rev-parse HEAD).Trim()
 if($LASTEXITCODE -ne 0 -or @(git -C $repo status --porcelain).Count){throw 'Clean source required'}
 Import-Module (Join-Path $PSScriptRoot 'SkolaryCandidateConfig.psm1') -Force
-$config=Get-SkolaryCandidateConfig -Root $repo -ApprovedLegalBundleSha256 $ApprovedLegalBundleSha256 -WebCandidate -RequireCentralAuthority -EnableSignatureCloudPreview:$EnableSignatureCloudPreview -EnableVerifiedSignatureV3Preview:$EnableVerifiedSignatureV3Preview -EnableSignatureHdWrite:$EnableSignatureHdWrite -AdmissionApiId $AdmissionApiId -EnableDirectoryAdmission:$EnableDirectoryAdmission
+$config=Get-SkolaryCandidateConfig -Root $repo -ApprovedLegalBundleSha256 $ApprovedLegalBundleSha256 -WebCandidate -RequireCentralAuthority -EnableAnalyticsConsentUi:$EnableAnalyticsConsentUi -PublicProfileCandidate:$PublicProfileCandidate -EnableSignatureCloudPreview:$EnableSignatureCloudPreview -EnableVerifiedSignatureV3Preview:$EnableVerifiedSignatureV3Preview -EnableSignatureHdWrite:$EnableSignatureHdWrite -ProfilePreviewEvidence $ProfilePreviewEvidence -AdmissionApiId $AdmissionApiId -EnableDirectoryAdmission:$EnableDirectoryAdmission
+if($OwnerProfileAppTest){
+ $receipt=Get-Content -LiteralPath $OwnerProfileRoundtripEvidence -Raw|ConvertFrom-Json
+ if($receipt.status -cne 'OWNER_CONFIRMED_AUTHENTICATED_WEB_ROUNDTRIP' -or $receipt.source -cne '9725ad00e650fa78510e80c75d31862543d0b3b2' -or $receipt.artifactManifestSha256 -cne '43e3344db1a8d8546b914330a33d8ab3b5a78798f443fd070574727ccc0e6d1d'){throw 'Exact owner Web roundtrip required'}
+ foreach($field in @('initialCloudReceive','localPhotoAfterBrowserRestart','pendingDraftAfterReload','cloudCommitConfirmed','crossDeviceReceiveOwnerConfirmed')){
+  if($receipt.$field -isnot [bool] -or !$receipt.$field){throw 'Incomplete owner Web roundtrip evidence'}
+ }
+ $owner=(Get-Content (Join-Path $repo 'config/jstudios_admin_oid.txt') -Raw).Trim()
+ if($owner -cnotmatch '^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$' -or $owner -ceq '00000000-0000-0000-0000-000000000000'){throw 'Configured owner required'}
+ $revisionArgs+=@('--dart-define=SKOLARY_PROFILE_OWNER_WEB_APP_TEST=true',('--dart-define=SKOLARY_PROFILE_WEB_OWNER_ID='+$owner))
+}
 $releaseApproval=$null
 $stableRelease=$false
 if($releaseBuild){
+ if($config.packageVersion -ceq '1.1.0+96' -and !$config.publicProfileCandidate){throw 'v1.1.0 requires complete public profile candidate configuration'}
  if(Test-Path (Join-Path $repo 'assets/legal_review')){throw 'Private legal review assets cannot enter a hosted release'}
  Import-Module (Join-Path $PSScriptRoot 'SkolaryWebReleaseApproval.psm1') -Force
- $releaseApproval=Read-SkolaryWebReleaseApproval -Path $ReleaseApprovalFile -Commit $head -Release $config.packageVersion -LegalPin $config.legalPin
+ $releaseApproval=Read-SkolaryWebReleaseApproval -Path $ReleaseApprovalFile -Commit $head -Release $config.packageVersion -LegalPin $config.legalPin -BuildReviewOnly:$config.publicProfileCandidate
  $stableRelease=$releaseApproval.stable
  if($stableRelease){
   $revisionArgs+='--dart-define=SKOLARY_STABLE_WEB_RELEASE=true'
@@ -289,7 +310,8 @@ if($pilot){
   [IO.File]::WriteAllText((Join-Path $web '_redirects'),"/ /private-preview/ 302`n/signatures /private-preview/?view=signatures 302`n/signatures/ /private-preview/?view=signatures 302`n",$utf8)
  }
  [IO.File]::WriteAllText((Join-Path $out 'PilotTarget.json'),(@{
-  correspondingSourceCommit=$CorrespondingSourceCommit;
+  correspondingSourceCommit=$CorrespondingSourceCommit;publicProfileCandidate=$config.publicProfileCandidate;profilePreview=$config.profilePreview;profileEvidenceSha256=$config.profileEvidenceSha256;analyticsConsentUi=$config.analyticsConsentUi;
+  ownerProfileAppTest=[bool]$OwnerProfileAppTest;ownerProfileRoundtripSha256=if($OwnerProfileAppTest){(Get-FileHash -LiteralPath $OwnerProfileRoundtripEvidence).Hash.ToLowerInvariant()}else{$null};
   origin=$origin;redirectUri="$origin/skolary-auth/redirect.html";
   testOnly=[bool]($PilotCompileCheck -or $HostedCompileCheck -or $DeviceStaging);deviceStaging=[bool]$DeviceStaging;release=$config.packageVersion;candidate=$config.candidate;
   localOnly=($config.localOnly -and !$DeviceStaging -and !$releaseBuild);releaseBuild=$releaseBuild;releaseApprovalSha256=if($releaseApproval){$releaseApproval.sha256}else{$null};centralAuthority=$config.centralAuthority;adminEnabled=$config.adminEnabled;oobe=$config.oobe;legalGate=$config.legalGate;legalPin=$config.legalPin;signatureCloudPreview=$config.signatureCloudPreview;signatureV3Preview=$config.signatureV3Preview;signatureHdWrite=$config.signatureHdWrite;admissionApiId=$config.admissionApiId;directoryAdmission=$config.directoryAdmission;
@@ -320,6 +342,6 @@ if($pilot){
  [IO.File]::WriteAllLines((Join-Path $out 'WebSHA256SUMS.txt'),[string[]]$hashes,$utf8)
 }
 if((git -C $repo rev-parse HEAD).Trim() -ne $head -or @(git -C $repo status --porcelain).Count){throw 'Source changed during build'}
-$mode=if($stableRelease){'hosted stable candidate, reviewed source and legal pin, bidirectional sync and parallel portal, not deployed'}elseif($releaseBuild){'hosted public beta candidate, reviewed source and legal pin, receive-only, not deployed'}elseif($DeviceStaging){'Public Beta device staging disabled'}elseif($HostedCompileCheck){'Public Beta hosted-origin compile fixture, local-only and not deployable'}elseif($PilotCompileCheck){'Public Beta local-only pilot compile check, no deployment'}elseif($EnableOwnerRevisionOptIn){'hosted pilot candidate, owner opt-in only, not deployed'}elseif($PilotOrigin){'hosted pilot candidate, receive-only, not deployed'}elseif($RevisionCompileCheck){'synthetic revision compile check, no real account allowed'}elseif($RevisionPreflightOnly){'explicit account-bound GET-only preflight, not deployed'}elseif($ConfirmRevisionPreview){'explicit account-bound revision preview, not deployed'}else{'legacy private preview'}
+$mode=if($OwnerProfileAppTest){'private loopback owner profile app acceptance; no deployment or school writes'}elseif($stableRelease){'hosted stable candidate, reviewed source and legal pin, bidirectional sync and parallel portal, not deployed'}elseif($releaseBuild){'hosted public beta candidate, reviewed source and legal pin, receive-only, not deployed'}elseif($DeviceStaging){'Public Beta device staging disabled'}elseif($HostedCompileCheck){'Public Beta hosted-origin compile fixture, local-only and not deployable'}elseif($PilotCompileCheck){'Public Beta local-only pilot compile check, no deployment'}elseif($EnableOwnerRevisionOptIn){'hosted pilot candidate, owner opt-in only, not deployed'}elseif($PilotOrigin){'hosted pilot candidate, receive-only, not deployed'}elseif($RevisionCompileCheck){'synthetic revision compile check, no real account allowed'}elseif($RevisionPreflightOnly){'explicit account-bound GET-only preflight, not deployed'}elseif($ConfirmRevisionPreview){'explicit account-bound revision preview, not deployed'}else{'legacy private preview'}
 [IO.File]::WriteAllText((Join-Path $out 'Source.txt'),"Commit: $head | $mode | build only; no app or cloud activation",$utf8)
 Write-Host "PRIVATE_WEB_BUILD_OK | $out"

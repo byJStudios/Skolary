@@ -14,6 +14,10 @@ import 'access_control.dart';
 import 'central_pilot_registry_backup.dart';
 import 'microsoft_auth.dart';
 import 'pilot_directory_lookup.dart';
+import 'product_analytics.dart';
+import 'product_analytics_choice.dart';
+import 'product_analytics_archive.dart';
+import 'product_analytics_panel.dart';
 
 // Skolary by JStudios
 // Admin Panel - Version 0.3.1
@@ -105,8 +109,15 @@ class JStudiosAdminPanel extends StatelessWidget {
     this.oledGlass,
     this.oledAccent,
     this.oled = false,
+    this.workspaceTheme,
+    this.workspaceDarkTheme,
+    this.workspaceThemeMode,
+    this.archive,
   });
+  final OwnerAnalyticsArchiveSync? archive;
 
+  final ThemeData? workspaceTheme, workspaceDarkTheme;
+  final ThemeMode? workspaceThemeMode;
   final Color? oledGlass;
   final Color? oledAccent;
   final bool oled;
@@ -121,19 +132,26 @@ class JStudiosAdminPanel extends StatelessWidget {
       return const Scaffold(body: Center(child: Text('Zugriff verweigert.')));
     }
     return MaterialApp(
-      title: 'JStudios Admin Panel',
+      title: ProductAnalyticsPolicy.ownerPanelEnabled
+          ? 'JStudios Owner Panel'
+          : 'JStudios Admin Panel',
       debugShowCheckedModeBanner: false,
-      theme: JStudiosV075AdminTheme.create(
-        Theme.of(context),
-        oledGlass: oledGlass,
-        oledAccent: oledAccent,
-        oled: oled,
-      ),
+      theme:
+          workspaceTheme ??
+          JStudiosV075AdminTheme.create(
+            Theme.of(context),
+            oledGlass: oledGlass,
+            oledAccent: oledAccent,
+            oled: oled,
+          ),
+      darkTheme: workspaceDarkTheme,
+      themeMode: workspaceThemeMode ?? ThemeMode.system,
       home: _AdminPanelScreen(
         admin: admin,
         access: access,
         onClose: onClose,
         directoryLookup: directoryLookup,
+        archive: archive,
       ),
     );
   }
@@ -145,8 +163,10 @@ class _AdminPanelScreen extends StatefulWidget {
     required this.access,
     required this.onClose,
     this.directoryLookup,
+    this.archive,
   });
 
+  final OwnerAnalyticsArchiveSync? archive;
   final MicrosoftUser admin;
   final AccessControl access;
   final VoidCallback onClose;
@@ -159,7 +179,17 @@ class _AdminPanelScreen extends StatefulWidget {
 class _AdminPanelScreenState extends State<_AdminPanelScreen> {
   final TextEditingController _emailController = TextEditingController();
 
+  ProductAnalyticsSummary? _analytics;
+  List<ProductAnalyticsAccount>? _analyticsAccounts;
+  bool _analyticsAccountsUnavailable = false;
+  String? _analyticsError;
+  bool _analyticsLoading = false;
+  int _analyticsGeneration = 0;
+  int _analyticsDays = 7;
+  bool _showAnalytics = false;
   List<IssuedAccess> _issued = [];
+  Map<String, ProductAnalyticsChoice> _rosterChoices = {};
+  Map<String, String> _rosterNames = {};
   int _consumed = 0;
   int? _approvalRevision;
   List<IssuedAccess> _legacy = [];
@@ -177,11 +207,26 @@ class _AdminPanelScreenState extends State<_AdminPanelScreen> {
   @override
   void initState() {
     super.initState();
+    widget.archive?.addListener(_archiveChanged);
     _refresh();
+  }
+
+  void _archiveChanged() {
+    if (mounted) setState(() {});
+  }
+
+  @override
+  void didUpdateWidget(covariant _AdminPanelScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.archive != widget.archive) {
+      oldWidget.archive?.removeListener(_archiveChanged);
+      widget.archive?.addListener(_archiveChanged);
+    }
   }
 
   @override
   void dispose() {
+    widget.archive?.removeListener(_archiveChanged);
     _emailController.dispose();
     super.dispose();
   }
@@ -193,12 +238,20 @@ class _AdminPanelScreenState extends State<_AdminPanelScreen> {
 
   Future<void> _refresh() async {
     final generation = ++_refreshGeneration;
+    ++_analyticsGeneration;
+    _analytics = null;
+    _analyticsAccounts = null;
+    _analyticsAccountsUnavailable = false;
+    _analyticsError = null;
+    _analyticsLoading = false;
     if (!mounted) return;
     setState(() {
       _refreshing = true;
       _registryConfirmed = false;
       _approvalRevision = null;
       _issued = [];
+      _rosterChoices = {};
+      _rosterNames = {};
       _legacy = [];
       _legacyError = null;
       _error = null;
@@ -228,14 +281,184 @@ class _AdminPanelScreenState extends State<_AdminPanelScreen> {
         _legacyError = legacyError;
         _registryConfirmed = true;
       });
+      if (ProductAnalyticsPolicy.ownerPanelEnabled &&
+          AccessControl.directoryAdmissionEnabled &&
+          _ready) {
+        await _loadRosterPresentation(generation, state.records);
+      }
     } catch (error) {
       if (!mounted || generation != _refreshGeneration) return;
       setState(() => _error = error.toString());
     } finally {
       if (mounted && generation == _refreshGeneration) {
         setState(() => _refreshing = false);
+        if (_showAnalytics &&
+            _ready &&
+            !_analyticsLoading &&
+            _analytics == null &&
+            _analyticsError == null) {
+          await _loadAnalytics();
+        }
       }
     }
+  }
+
+  Future<void> _loadRosterPresentation(
+    int generation,
+    List<IssuedAccess> records,
+  ) async {
+    bool active() =>
+        mounted &&
+        generation == _refreshGeneration &&
+        _registryConfirmed &&
+        _ready &&
+        AccessControl.isAdmin(widget.admin);
+    final approved = records
+        .where((r) => r.approved && r.objectId != null)
+        .toList();
+    try {
+      final roster = await widget.access.ownerAnalyticsRoster(widget.admin);
+      if (!active()) return;
+      setState(
+        () => _rosterChoices = {
+          for (final r in approved)
+            if (roster[r.email]?.oid == r.objectId)
+              r.email: roster[r.email]!.choice,
+        },
+      );
+    } catch (_) {}
+    final lookup = widget.directoryLookup;
+    if (lookup == null) return;
+    for (var i = 0; i < approved.length; i += 4) {
+      if (!active()) return;
+      final names = await Future.wait(
+        approved.skip(i).take(4).map((r) async {
+          try {
+            final resolved = await lookup(r.email);
+            if (resolved.objectId == r.objectId &&
+                resolved.userPrincipalName == r.email &&
+                resolved.tenantId == widget.admin.tenantId) {
+              return (r.email, resolved.displayName);
+            }
+          } catch (_) {}
+          return (r.email, null);
+        }),
+      );
+      if (!active()) return;
+      setState(() {
+        for (final (email, name) in names) {
+          if (name != null && name.trim().isNotEmpty) {
+            _rosterNames[email] = name;
+          }
+        }
+      });
+    }
+  }
+
+  String _analyticsRosterLabel(IssuedAccess record) {
+    final choice = _rosterChoices[record.email];
+    if (choice == null) return 'Analytics: Status unbekannt';
+    if (choice.enabled) {
+      final archived =
+          widget.archive?.status?.grants[record.objectId] == choice.revision &&
+          choice.revision != null;
+      return archived
+          ? 'Analytics: Aktiv · Jahresarchiv'
+          : 'Analytics: Aktiv · ${choice.retentionDays} Tage';
+    }
+    return choice.revision == null
+        ? 'Analytics: Freigabe offen'
+        : 'Analytics: Aus';
+  }
+
+  Future<void> _loadAnalytics() async {
+    if (!ProductAnalyticsPolicy.ownerPanelEnabled ||
+        !_ready ||
+        !AccessControl.isAdmin(widget.admin) ||
+        _analyticsLoading) {
+      return;
+    }
+    final generation = ++_analyticsGeneration;
+    setState(() {
+      _analyticsLoading = true;
+      _analytics = null;
+      _analyticsAccounts = null;
+      _analyticsAccountsUnavailable = false;
+      _analyticsError = null;
+    });
+    try {
+      final summary = await widget.access.ownerAnalytics(
+        widget.admin,
+        days: _analyticsDays,
+      );
+      if (mounted &&
+          generation == _analyticsGeneration &&
+          AccessControl.isAdmin(widget.admin)) {
+        setState(() => _analytics = summary);
+        try {
+          final accounts = await widget.access.ownerAnalyticsAccounts(
+            widget.admin,
+            days: _analyticsDays,
+          );
+          if (mounted &&
+              generation == _analyticsGeneration &&
+              AccessControl.isAdmin(widget.admin)) {
+            setState(() => _analyticsAccounts = accounts);
+          }
+        } catch (_) {
+          if (mounted && generation == _analyticsGeneration) {
+            setState(() => _analyticsAccountsUnavailable = true);
+          }
+        }
+      }
+    } catch (_) {
+      if (mounted && generation == _analyticsGeneration) {
+        setState(() => _analyticsError = 'Analytics nicht verfügbar.');
+      }
+    } finally {
+      if (mounted && generation == _analyticsGeneration) {
+        setState(() => _analyticsLoading = false);
+      }
+    }
+  }
+
+  Future<ProductAccountDetails> _loadAnalyticsDetails(
+    ProductAnalyticsAccount account,
+  ) async {
+    final generation = _analyticsGeneration;
+    bool active() =>
+        mounted &&
+        generation == _analyticsGeneration &&
+        _ready &&
+        AccessControl.isAdmin(widget.admin) &&
+        (_analyticsAccounts?.any(
+              (a) => a.email == account.email && a.oid == account.oid,
+            ) ??
+            false);
+    if (!active()) throw StateError('Analytics session changed');
+    String? name;
+    final lookup = widget.directoryLookup;
+    if (lookup != null) {
+      try {
+        final resolved = await lookup(account.email);
+        if (resolved.objectId == account.oid &&
+            resolved.tenantId == widget.admin.tenantId &&
+            resolved.userPrincipalName == account.email) {
+          name = resolved.displayName;
+        }
+      } catch (_) {
+        // Exact directory resolution can be unavailable; retain the login
+        // name instead of guessing or using another account's display name.
+      }
+    }
+    if (!active()) throw StateError('Analytics session changed');
+    final devices = await widget.access.ownerAnalyticsDevices(
+      widget.admin,
+      account,
+      days: _analyticsDays,
+    );
+    if (!active()) throw StateError('Analytics session changed');
+    return (name: name, devices: devices);
   }
 
   Future<void> _perform(Future<void> Function() action) async {
@@ -1134,6 +1357,104 @@ class _AdminPanelScreenState extends State<_AdminPanelScreen> {
     });
   }
 
+  Future<void> _recordAnalyticsConsent(IssuedAccess record) async {
+    await _perform(() async {
+      final status = await widget.access.ownerAnalyticsChoice(
+        widget.admin,
+        record,
+      );
+      if (!mounted || !_ready || !_registryConfirmed) return;
+      setState(() => _rosterChoices[record.email] = status);
+      final archive = widget.archive;
+      final archiveAvailable = archive?.status?.enabled == true;
+      final archiveGranted =
+          archiveAvailable &&
+          archive!.status!.grants[record.objectId] == status.revision;
+      if (status.enabled &&
+          status.retentionDays == 90 &&
+          (!archiveAvailable || archiveGranted)) {
+        _message(
+          archiveGranted
+              ? 'Nutzungsstatistik und Jahresarchiv bereits aktiv.'
+              : 'Nutzungsstatistik bereits aktiv (90 Tage).',
+        );
+        return;
+      }
+      if (!status.available) {
+        _message('Nutzungsstatistik nicht verfügbar.');
+        return;
+      }
+      final extension = status.enabled;
+      final reactivation = !extension && status.revision != null;
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: Text(
+            extension
+                ? 'Aufbewahrung erweitern'
+                : reactivation
+                ? 'Analytics reaktivieren'
+                : 'Analytics-Freigabe erfassen',
+          ),
+          content: Text(
+            archiveAvailable
+                ? 'Bestätige die informierte Zustimmung von ${record.email} zur Nutzungsstatistik (90 Tage live, neue Tageswerte bis zu 365 Tage verschlüsselt im Owner-OneDrive).'
+                : 'Bestätige die informierte Zustimmung von ${record.email} zur kontobezogenen Nutzungsstatistik mit 90 Tagen Aufbewahrung neuer Tageswerte.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('Abbrechen'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: Text(
+                extension
+                    ? 'Erweitern'
+                    : reactivation
+                    ? 'Reaktivieren'
+                    : 'Freigabe erfassen',
+              ),
+            ),
+          ],
+        ),
+      );
+      if (!mounted || confirmed != true || !_ready || !_registryConfirmed) {
+        return;
+      }
+      final result = archiveAvailable
+          ? await widget.access.confirmPriorArchiveConsent(
+              widget.admin,
+              record,
+              status.revision,
+            )
+          : await widget.access.confirmPriorAnalyticsConsent(
+              widget.admin,
+              record,
+              status.revision,
+            );
+      if (archiveAvailable) await archive!.sync(force: true);
+      if (!mounted) return;
+      try {
+        final current = await widget.access.ownerAnalyticsChoice(
+          widget.admin,
+          record,
+        );
+        if (mounted && _registryConfirmed) {
+          setState(() => _rosterChoices[record.email] = current);
+        }
+      } catch (_) {
+        if (mounted) setState(() => _rosterChoices.remove(record.email));
+      }
+      if (!mounted) return;
+      _message(
+        result.recorded
+            ? 'Analytics-Freigabe erfasst.'
+            : 'Bereits freigegeben.',
+      );
+    });
+  }
+
   Widget _issuedSection() {
     return _section(
       AccessControl.accountAdmissionEnabled
@@ -1169,16 +1490,26 @@ class _AdminPanelScreenState extends State<_AdminPanelScreen> {
                     ? Icons.verified_user_outlined
                     : Icons.event_busy_outlined,
               ),
-              title: Text(record.email, overflow: TextOverflow.ellipsis),
+              title: Text(
+                _rosterNames[record.email] ?? record.email,
+                overflow: TextOverflow.ellipsis,
+              ),
               subtitle: Text(
-                AccessControl.accountAdmissionEnabled
-                    ? (record.approved
-                          ? (AccessControl.directoryAdmissionEnabled &&
-                                    record.objectId == null
-                                ? 'Kontozuordnung ausstehend'
-                                : 'Dauerhaft freigegeben')
-                          : 'Nicht freigegeben')
-                    : 'Gültig bis ${_date(record.expiresAt)}',
+                [
+                  if (_rosterNames.containsKey(record.email)) record.email,
+                  AccessControl.accountAdmissionEnabled
+                      ? (record.approved
+                            ? (AccessControl.directoryAdmissionEnabled &&
+                                      record.objectId == null
+                                  ? 'Kontozuordnung ausstehend'
+                                  : 'Dauerhaft freigegeben')
+                            : 'Nicht freigegeben')
+                      : 'Gültig bis ${_date(record.expiresAt)}',
+                  if (ProductAnalyticsPolicy.ownerPanelEnabled &&
+                      record.approved &&
+                      record.objectId != null)
+                    _analyticsRosterLabel(record),
+                ].join('\n'),
               ),
               trailing: Row(
                 mainAxisSize: MainAxisSize.min,
@@ -1205,6 +1536,17 @@ class _AdminPanelScreenState extends State<_AdminPanelScreen> {
                               _issue();
                             },
                       icon: const Icon(Icons.person_add_alt_1_outlined),
+                    ),
+                  if (ProductAnalyticsPolicy.ownerPanelEnabled &&
+                      AccessControl.directoryAdmissionEnabled &&
+                      record.approved &&
+                      record.objectId != null)
+                    IconButton(
+                      tooltip: 'Analytics-Status und Freigabe',
+                      onPressed: _busy || !_ready || !_registryConfirmed
+                          ? null
+                          : () => _recordAnalyticsConsent(record),
+                      icon: const Icon(Icons.bar_chart_outlined),
                     ),
                   if (AccessControl.centralAuthorityEnabled)
                     IconButton(
@@ -1249,7 +1591,11 @@ class _AdminPanelScreenState extends State<_AdminPanelScreen> {
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('JStudios Admin Panel'),
+        title: const Text(
+          ProductAnalyticsPolicy.ownerPanelEnabled
+              ? 'JStudios Owner Panel'
+              : 'JStudios Admin Panel',
+        ),
         leading: IconButton(
           tooltip: 'Zurück zum Skolary',
           onPressed: widget.onClose,
@@ -1257,8 +1603,12 @@ class _AdminPanelScreenState extends State<_AdminPanelScreen> {
         ),
         actions: [
           IconButton(
-            tooltip: 'Einladungsliste aktualisieren',
-            onPressed: _busy || _refreshing ? null : _refresh,
+            tooltip: _showAnalytics
+                ? 'Analytics aktualisieren'
+                : 'Einladungsliste aktualisieren',
+            onPressed: _showAnalytics
+                ? (_ready && !_analyticsLoading ? _loadAnalytics : null)
+                : (_busy || _refreshing ? null : _refresh),
             icon: const Icon(Icons.refresh),
           ),
         ],
@@ -1269,76 +1619,167 @@ class _AdminPanelScreenState extends State<_AdminPanelScreen> {
           child: ListView(
             padding: const EdgeInsets.all(20),
             children: [
-              Row(
-                children: [
-                  const Icon(Icons.admin_panel_settings_outlined, size: 36),
-                  const SizedBox(width: 14),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'Benutzerverwaltung',
-                          style: Theme.of(context).textTheme.headlineMedium,
-                        ),
-                        const SizedBox(height: 4),
-                        Text('Administrator: ${widget.admin.email}'),
-                      ],
+              if (ProductAnalyticsPolicy.ownerPanelEnabled &&
+                  AccessControl.directoryAdmissionEnabled) ...[
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    ChoiceChip(
+                      label: const Text('Benutzerverwaltung'),
+                      selected: !_showAnalytics,
+                      onSelected: (_) => setState(() => _showAnalytics = false),
                     ),
-                  ),
-                ],
-              ),
-
-              const SizedBox(height: 22),
-
-              Row(
-                children: [
-                  Expanded(
-                    child: _metric(
-                      'Belegte Pilotplätze',
-                      _registryConfirmed ? '$_consumed' : '—',
+                    ChoiceChip(
+                      label: const Text('Analytics'),
+                      selected: _showAnalytics,
+                      onSelected: (_) {
+                        if (_showAnalytics) return;
+                        setState(() => _showAnalytics = true);
+                        if (_ready && !_analyticsLoading) _loadAnalytics();
+                      },
                     ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: _metric(
-                      AccessControl.centralAuthorityEnabled
-                          ? 'Globales Freigabelimit'
-                          : 'Lokales Freigabelimit',
-                      '${AccessControl.maximumUsers}',
-                    ),
-                  ),
-                ],
-              ),
-
-              if (_error != null) ...[
-                const SizedBox(height: 16),
-                Card(
-                  child: Padding(
-                    padding: const EdgeInsets.all(14),
-                    child: SelectableText(
-                      _error!,
-                      style: const TextStyle(color: Colors.redAccent),
-                    ),
-                  ),
+                  ],
                 ),
-              ],
-
-              const SizedBox(height: 18),
-              _keySection(),
-
-              const SizedBox(height: 16),
-              _invitationSection(),
-
-              if (AccessControl.centralAuthorityEnabled) ...[
                 const SizedBox(height: 16),
-                _legacySection(),
-                const SizedBox(height: 16),
-                _backupSection(),
               ],
+              if (!_showAnalytics) ...[
+                Row(
+                  children: [
+                    const Icon(Icons.admin_panel_settings_outlined, size: 36),
+                    const SizedBox(width: 14),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Benutzerverwaltung',
+                            style: Theme.of(context).textTheme.headlineMedium,
+                          ),
+                          const SizedBox(height: 4),
+                          Text('Administrator: ${widget.admin.email}'),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
 
-              const SizedBox(height: 16),
-              _issuedSection(),
+                const SizedBox(height: 22),
+
+                Row(
+                  children: [
+                    Expanded(
+                      child: _metric(
+                        'Belegte Pilotplätze',
+                        _registryConfirmed ? '$_consumed' : '—',
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: _metric(
+                        AccessControl.centralAuthorityEnabled
+                            ? 'Globales Freigabelimit'
+                            : 'Lokales Freigabelimit',
+                        '${AccessControl.maximumUsers}',
+                      ),
+                    ),
+                  ],
+                ),
+
+                if (_error != null) ...[
+                  const SizedBox(height: 16),
+                  Card(
+                    child: Padding(
+                      padding: const EdgeInsets.all(14),
+                      child: SelectableText(
+                        _error!,
+                        style: const TextStyle(color: Colors.redAccent),
+                      ),
+                    ),
+                  ),
+                ],
+
+                const SizedBox(height: 18),
+                _keySection(),
+
+                const SizedBox(height: 16),
+                _invitationSection(),
+
+                if (AccessControl.centralAuthorityEnabled) ...[
+                  const SizedBox(height: 16),
+                  _legacySection(),
+                  const SizedBox(height: 16),
+                  _backupSection(),
+                ],
+
+                const SizedBox(height: 16),
+                _issuedSection(),
+              ] else if (ProductAnalyticsPolicy.ownerPanelEnabled &&
+                  AccessControl.directoryAdmissionEnabled) ...[
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    for (final days in [7, 30, 90])
+                      ChoiceChip(
+                        label: Text('$days Tage'),
+                        selected: _analyticsDays == days,
+                        onSelected: !_ready || _analyticsLoading
+                            ? null
+                            : (_) {
+                                if (_analyticsDays == days) return;
+                                setState(() => _analyticsDays = days);
+                                _loadAnalytics();
+                              },
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                if (_analyticsLoading) const LinearProgressIndicator(),
+                if (_analyticsError != null) Text(_analyticsError!),
+                if (_analytics != null)
+                  ProductAnalyticsPanel(summary: _analytics!),
+                if (_analyticsAccountsUnavailable)
+                  const Text('Nutzer- und Gerätedetails nicht verfügbar.'),
+                if (widget.archive != null) ...[
+                  const SizedBox(height: 12),
+                  _section('OneDrive-Jahresarchiv', [
+                    Text(
+                      widget.archive!.status?.enabled == true
+                          ? (widget.archive!.savedDays == null
+                                ? 'Verschlüsseltes Archiv · 365 Tage'
+                                : '${widget.archive!.savedDays} gesicherte Tage · ${widget.archive!.pendingDays} ausstehend')
+                          : 'Archiv derzeit nicht verfügbar.',
+                    ),
+                    if (widget.archive!.missingDays > 0)
+                      Text(
+                        '${widget.archive!.missingDays} nicht wiederherstellbare Tage',
+                        style: TextStyle(
+                          color: Theme.of(context).colorScheme.error,
+                        ),
+                      ),
+                    if (widget.archive!.failed)
+                      const Text(
+                        'Archiv konnte nicht geprüft oder synchronisiert werden.',
+                      ),
+                    if (widget.archive!.busy) const LinearProgressIndicator(),
+                    OutlinedButton.icon(
+                      onPressed: widget.archive!.busy || !_ready
+                          ? null
+                          : () => widget.archive!.sync(force: true),
+                      icon: const Icon(Icons.cloud_sync_outlined),
+                      label: const Text('Archiv synchronisieren'),
+                    ),
+                  ]),
+                ],
+                if (_analyticsAccounts != null)
+                  ProductAnalyticsAccountsPanel(
+                    key: ValueKey(_analyticsGeneration),
+                    accounts: _analyticsAccounts!,
+                    days: _analyticsDays,
+                    load: _loadAnalyticsDetails,
+                  ),
+              ],
 
               const SizedBox(height: 12),
             ],

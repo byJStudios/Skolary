@@ -12,6 +12,7 @@ class MainActivity : FlutterActivity() {
     private val requestCode = 0x5341
     private var channel: MethodChannel? = null
     private var otaInspectionChannel: MethodChannel? = null
+    private var productDeviceChannel: MethodChannel? = null
     private var otaInspectionBusy = false
     private var otaHandoff: OtaAndroidHandoff? = null
     private var otaInstallChannel: MethodChannel? = null
@@ -21,6 +22,18 @@ class MainActivity : FlutterActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        productDeviceChannel = MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            "jstudios/skolary/product_device"
+        ).also { channel ->
+            channel.setMethodCallHandler { call, result ->
+                if (call.method != "model") result.notImplemented()
+                else {
+                    val model = (android.os.Build.MANUFACTURER + " " + android.os.Build.MODEL).trim()
+                    result.success(if (model.matches(Regex("[A-Za-z0-9][A-Za-z0-9 ._()+/-]{0,79}"))) model else "Android")
+                }
+            }
+        }
         otaInspectionChannel = MethodChannel(
             flutterEngine.dartExecutor.binaryMessenger,
             "jstudios/skolary/ota_inspection"
@@ -76,7 +89,8 @@ class MainActivity : FlutterActivity() {
                         if (picker != null || selection != null || writing) {
                             result.error("BUSY", "A save is already active.", null)
                         } else if (name == null || !name.matches(Regex("[A-Za-z0-9._-]{1,180}")) ||
-                            mime !in setOf("application/pdf", "application/zip", "application/octet-stream")) {
+                            (mime !in setOf("application/pdf", "application/zip", "application/octet-stream") &&
+                                !(mime == "application/json" && name.endsWith(".skolaryshare")))) {
                             result.error("INVALID", "Invalid document.", null)
                         } else {
                             picker = result
@@ -162,6 +176,8 @@ class MainActivity : FlutterActivity() {
     }
 
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
+        productDeviceChannel?.setMethodCallHandler(null)
+        productDeviceChannel = null
         otaInstallChannel?.setMethodCallHandler(null)
         otaInstallChannel = null
         otaHandoff?.close()

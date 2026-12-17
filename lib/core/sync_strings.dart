@@ -303,7 +303,13 @@ class SyncStrings {
   const SyncStrings(this.language);
   final String language;
   String call(SyncMessage message) =>
-      (_values[language] ?? _values['de']!)[message]!;
+      (_values[language] ?? _values['de']!)[switch (message) {
+        SyncMessage.nativeImportOverview ||
+        SyncMessage.nativeMergeOverview ||
+        SyncMessage.nativeMergeCloudWaiting ||
+        SyncMessage.receivePaused => SyncMessage.webSyncPaused,
+        _ => message,
+      }]!;
   String count(SyncMessage message, int value) =>
       call(message).replaceAll('{count}', value.toString());
   static const _values = <String, Map<SyncMessage, String>>{

@@ -1,9 +1,10 @@
-﻿[CmdletBinding()]
+[CmdletBinding()]
 param(
     [string]$OutputRoot = (Join-Path $env:USERPROFILE 'Downloads\JStudios'),
     [string]$Chrome = 'C:\Program Files\Google\Chrome\Application\chrome.exe',
     [switch]$AllowDirty,
-    [switch]$ReceiveSync
+    [switch]$ReceiveSync,
+    [switch]$ProfilePhoto
 )
 $ErrorActionPreference = 'Stop'
 & (Join-Path $PSScriptRoot 'Assert-SkolarySdk.ps1')
@@ -14,7 +15,8 @@ if ($LASTEXITCODE -ne 0) { throw 'Git repository required.' }
 $dirty = @(git -C $repo status --porcelain).Count -gt 0
 if ($dirty -and !$AllowDirty) { throw 'Commit the source before running this probe.' }
 if (!(Test-Path -LiteralPath $Chrome -PathType Leaf)) { throw 'Chrome executable not found.' }
-$probeName = if($ReceiveSync){'WebReceiveProbe'}else{'WebStorageProbe'}
+if($ReceiveSync -and $ProfilePhoto){throw 'Choose one probe mode.'}
+$probeName = if($ReceiveSync){'WebReceiveProbe'}elseif($ProfilePhoto){'WebProfilePhotoProbe'}else{'WebStorageProbe'}
 $run = ($probeName+'_{0}_{1}') -f (Get-Date -Format 'yyyyMMdd_HHmmss'),([guid]::NewGuid().ToString('N').Substring(0,8))
 $out = Join-Path $OutputRoot $run
 $fixture = Join-Path $out 'fixture'
@@ -51,7 +53,7 @@ function Lock-Versions([string]$Path) {
     return $versions
 }
 try {
-    [IO.File]::WriteAllLines((Join-Path $out 'Source.txt'),[string[]]@("Commit: $head","Dirty: $dirty","Experimental browser dependency: sqflite_common_ffi_web 1.2.0","ReceiveSync: $([bool]$ReceiveSync)"),$utf8)
+    [IO.File]::WriteAllLines((Join-Path $out 'Source.txt'),[string[]]@("Commit: $head","Dirty: $dirty","Experimental browser dependency: sqflite_common_ffi_web 1.2.0","ReceiveSync: $([bool]$ReceiveSync)","ProfilePhoto: $([bool]$ProfilePhoto)"),$utf8)
     $flutter = (Get-Command flutter -ErrorAction Stop).Source
     $dart = (Get-Command dart -ErrorAction Stop).Source
     $node = (Get-Command node -ErrorAction Stop).Source
@@ -81,13 +83,16 @@ flutter:
         $html=[IO.File]::ReadAllText($index)
         if(!$html.Contains('<head>')){throw 'Fixture HTML head missing'}
         [IO.File]::WriteAllText($index,$html.Replace('<head>','<head><script src="receive_auth_fixture.js"></script>'),$utf8)
+    }elseif($ProfilePhoto){
+        $yaml=$yaml.Replace('  sqflite_common_ffi_web: 1.2.0','  image: ^4.12.0')
+        $fixtureSource='web-probe/profile_fixture.dart.txt'
     }else{$fixtureSource='web-probe/fixture.dart.txt'}
     [IO.File]::WriteAllText((Join-Path $fixture 'pubspec.yaml'),$yaml,$utf8)
     Copy-Item (Join-Path $PSScriptRoot $fixtureSource) (Join-Path $fixture 'lib/main.dart')
     Copy-Item (Join-Path $repo 'pubspec.lock') (Join-Path $fixture 'pubspec.lock')
     Push-Location $fixture
     try {
-        if($ReceiveSync){Run-Native '01_Pub_Get' $flutter @('pub','get','--offline')}
+        if($ReceiveSync -or $ProfilePhoto){Run-Native '01_Pub_Get' $flutter @('pub','get','--offline')}
         else{Run-Native '01_Pub_Get' $flutter @('pub','get')}
         $old = Lock-Versions (Join-Path $repo 'pubspec.lock')
         $new = Lock-Versions (Join-Path $fixture 'pubspec.lock')
@@ -96,8 +101,10 @@ flutter:
                 throw "Existing package version changed in probe: $name"
             }
         }
-        if ($new['sqflite_common_ffi_web'] -ne '1.2.0') { throw 'Unexpected browser dependency.' }
-        Run-Native '02_SQLite_Worker' $dart @('run','sqflite_common_ffi_web:setup')
+        if(!$ProfilePhoto){
+            if ($new['sqflite_common_ffi_web'] -ne '1.2.0') { throw 'Unexpected browser dependency.' }
+            Run-Native '02_SQLite_Worker' $dart @('run','sqflite_common_ffi_web:setup')
+        }
         $buildArgs=@('build','web','--no-pub','--release','--no-web-resources-cdn')
         if($ReceiveSync){$buildArgs+=@('--dart-define=SKOLARY_PRIVATE_WEB_PREVIEW=true','--dart-define=SKOLARY_PILOT_WEB=true','--dart-define=SKOLARY_STABLE_BRANDING=true','--dart-define=SKOLARY_LEGAL_GATE_REQUIRED=true','--dart-define=SKOLARY_ADMISSION_DIRECTORY_ENABLED=true','--dart-define=SKOLARY_STABLE_WEB_RELEASE=true','--dart-define=SKOLARY_WEB_SYNC_INSPECTION=true','--dart-define=SKOLARY_WEB_CLOUD_BACKUP=true','--dart-define=SKOLARY_WEB_MANUAL_SYNC_REVIEW=true','--dart-define=SKOLARY_WEB_AUTO_RECEIVE=true','--dart-define=SKOLARY_WEB_SILENT_RECEIVE=true','--dart-define=SKOLARY_BROWSER_AUTH_PROBE=true','--dart-define=SKOLARY_MS_TENANT_ID=00000000-0000-0000-0000-000000000001','--base-href=/private-preview/')}
         Run-Native '03_Web_Build' $flutter $buildArgs
@@ -119,6 +126,10 @@ flutter:
                 if($cert){Remove-Item "Cert:\CurrentUser\My\$($cert.Thumbprint)" -Force}
                 Remove-Item $tls -Recurse -Force
             }
+        }elseif($ProfilePhoto){
+            Run-Native '04_Chrome' $node @((Join-Path $PSScriptRoot 'web-probe/browser_probe.cjs'),(Join-Path $fixture 'build/web'),$Chrome,'profile-local')
+            if (!(Select-String -Path (Join-Path $logs '04_Chrome.txt') -Pattern '^PROFILE_RELOAD_AND_DELETE_OK$' -Quiet)) {throw 'Profile success marker missing.'}
+            if (!(Select-String -Path (Join-Path $logs '04_Chrome.txt') -Pattern '^PROFILE_PARALLEL_DOCUMENTS_OK$' -Quiet)) {throw 'Parallel profile marker missing.'}
         }else{
             Run-Native '04_Chrome' $node @((Join-Path $PSScriptRoot 'web-probe/browser_probe.cjs'),(Join-Path $fixture 'build/web'),$Chrome)
         }

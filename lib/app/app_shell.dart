@@ -4,6 +4,10 @@ import '../shared/widgets/skolary_wordmark.dart';
 import '../core/app_brand.dart';
 import '../core/app_version.dart';
 import '../core/access_control.dart';
+import '../core/product_analytics.dart';
+import '../core/product_analytics_choice.dart';
+import '../core/workspace_edit_gate.dart';
+import '../features/profile/analytics_choice_dialog.dart';
 
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
@@ -300,6 +304,8 @@ class SchulManagerApp extends StatelessWidget {
     this.revisionSync,
     this.revisionOnly = false,
     this.prepareRevision,
+    this.onProductMetric,
+    this.analyticsChoice,
   });
 
   final AppSettingsController settings;
@@ -314,6 +320,8 @@ class SchulManagerApp extends StatelessWidget {
   final RevisionSyncSessionController? revisionSync;
   final bool revisionOnly;
   final Future<void> Function()? prepareRevision;
+  final ValueChanged<ProductMetric>? onProductMetric;
+  final ProductAnalyticsChoiceController? analyticsChoice;
 
   @override
   Widget build(BuildContext context) {
@@ -408,10 +416,6 @@ class SchulManagerApp extends StatelessWidget {
                   ),
                 );
 
-                if (scale == 1.0) {
-                  return appContent;
-                }
-
                 return SizedBox.expand(
                   child: ClipRect(
                     child: OverflowBox(
@@ -449,6 +453,8 @@ class SchulManagerApp extends StatelessWidget {
             revisionSync: revisionSync,
             revisionOnly: revisionOnly,
             prepareRevision: prepareRevision,
+            onProductMetric: onProductMetric,
+            analyticsChoice: analyticsChoice,
           ),
         );
       },
@@ -505,9 +511,9 @@ class SchulManagerApp extends StatelessWidget {
 
     final String? fontFamily;
 
-    if (settings.fontChoice == AppFontChoice.material) {
-      fontFamily = 'Roboto';
-    } else if (defaultTargetPlatform == TargetPlatform.windows) {
+    // Native system typography. Retain the old persisted setting for
+    // backward compatibility, but no longer expose a redundant switch.
+    if (defaultTargetPlatform == TargetPlatform.windows) {
       fontFamily = 'Segoe UI';
     } else {
       fontFamily = null;
@@ -642,6 +648,8 @@ class ManagerHome extends StatefulWidget {
     this.revisionSync,
     this.revisionOnly = false,
     this.prepareRevision,
+    this.onProductMetric,
+    this.analyticsChoice,
   }) : texts = texts ?? const AppStrings('de');
 
   final AppSettingsController settings;
@@ -657,6 +665,8 @@ class ManagerHome extends StatefulWidget {
   final RevisionSyncSessionController? revisionSync;
   final bool revisionOnly;
   final Future<void> Function()? prepareRevision;
+  final ValueChanged<ProductMetric>? onProductMetric;
+  final ProductAnalyticsChoiceController? analyticsChoice;
 
   @override
   State<ManagerHome> createState() => _ManagerHomeState();
@@ -679,6 +689,31 @@ class _ManagerHomeState extends State<ManagerHome> {
   late bool _revisionMode;
   RevisionSyncSessionController? _revisionCenter;
   int _lastRevisionRefresh = 0;
+  late final _editGate = WorkspaceEditGate(
+    canBegin: () =>
+        mounted &&
+        !_preparingRevision &&
+        !(_syncCenter?.busy ?? false) &&
+        !(_revisionCenter?.busy ?? false) &&
+        !(_webReceive?.busy ?? false),
+    onIdle: _retryWorkspaceSync,
+  );
+
+  bool _canApplySchoolData() =>
+      mounted &&
+      !_editGate.active &&
+      !_preparingRevision &&
+      ModalRoute.of(context)?.isCurrent == true;
+
+  void _retryWorkspaceSync() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!_canApplySchoolData()) return;
+      _revisionCenter?.onOverviewEntered();
+      _syncCenter?.onOverviewEntered();
+      _webReceive?.check();
+    });
+    WidgetsBinding.instance.ensureVisualUpdate();
+  }
 
   void _revisionRefresh() {
     final revision = _revisionCenter?.revision ?? 0;
@@ -793,7 +828,12 @@ class _ManagerHomeState extends State<ManagerHome> {
         ? null
         : JStudiosV080SyncCoordinator(
             user: user,
-            canAutoImport: () => mounted && selectedIndex == 0,
+            canAutoImport: _canApplySchoolData,
+            onAnalyticsResult: widget.onProductMetric == null
+                ? null
+                : (ok) => widget.onProductMetric?.call(
+                    ok ? ProductMetric.syncOk : ProductMetric.syncError,
+                  ),
           );
     _webReceive?.removeListener(_webRefresh);
     _webReceive?.dispose();
@@ -802,13 +842,15 @@ class _ManagerHomeState extends State<ManagerHome> {
         ? null
         : PrivateWebReceiveCoordinator(
             run: runner,
+            onAnalyticsResult: widget.onProductMetric == null
+                ? null
+                : (ok) => widget.onProductMetric?.call(
+                    ok ? ProductMetric.syncOk : ProductMetric.syncError,
+                  ),
             startEnabled:
                 widget.settings.privateWebReceiveEnabled ??
                 JStudiosAppVersion.privateWebSilentReceive,
-            canImport: () =>
-                mounted &&
-                privateWebSyncSafeModule(selectedIndex) &&
-                ModalRoute.of(context)?.isCurrent == true,
+            canImport: _canApplySchoolData,
           );
     _lastWebRevision = 0;
     _webReceive?.addListener(_webRefresh);
@@ -817,7 +859,7 @@ class _ManagerHomeState extends State<ManagerHome> {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted &&
             identical(receive, _webReceive) &&
-            privateWebSyncSafeModule(selectedIndex)) {
+            _canApplySchoolData()) {
           receive.check();
         }
       });
@@ -835,12 +877,7 @@ class _ManagerHomeState extends State<ManagerHome> {
     if (offered != null) {
       if (offered.active && offered.matches(widget.user)) {
         _revisionCenter = offered;
-        offered.setImportGate(
-          () =>
-              mounted &&
-              selectedIndex == 0 &&
-              ModalRoute.of(context)?.isCurrent == true,
-        );
+        offered.setImportGate(_canApplySchoolData);
         offered.addListener(_revisionRefresh);
       } else {
         offered.revoke();
@@ -909,6 +946,7 @@ class _ManagerHomeState extends State<ManagerHome> {
   void dispose() {
     _releaseRevisionCenter();
     widget.settings.removeListener(_ensureVisibleSelection);
+    _editGate.close();
     _calendarDay.dispose();
     _railCollapsed.dispose();
     _syncCenter?.removeListener(_syncRefresh);
@@ -1002,6 +1040,7 @@ class _ManagerHomeState extends State<ManagerHome> {
       return;
     }
     if (recordHistory) _rememberModule(index);
+    if (index == 1) widget.onProductMetric?.call(ProductMetric.grades);
     final order = _enabledNavigationOrder;
     final previous = order.indexOf(selectedIndex);
     final next = order.indexOf(index);
@@ -1018,19 +1057,9 @@ class _ManagerHomeState extends State<ManagerHome> {
         _calendarRecordsFilter = 'all';
       }
     });
-    // Apply deferred web snapshots on either non-editing module. Native and
-    // revision coordinators retain their established overview-only policy.
-    if (privateWebSyncSafeModule(index)) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted && selectedIndex == index) {
-          if (index == 0) {
-            _revisionCenter?.onOverviewEntered();
-            _syncCenter?.onOverviewEntered();
-          }
-          _webReceive?.check();
-        }
-      });
-    }
+    // Retry deferred imports when the workspace becomes safe, not when
+    // a specific destination happens to be selected.
+    _retryWorkspaceSync();
   }
 
   /// Swipes follow the user's pinned module order, then remaining modules.
@@ -1433,11 +1462,13 @@ class _ManagerHomeState extends State<ManagerHome> {
         child: KeyedSubtree(
           key: ValueKey(selectedIndex),
           child: RepaintBoundary(
-            key: ValueKey(
-              'module-$selectedIndex-sync-${_syncCenter?.revision ?? 0}'
-              '${_webReceive == null ? "" : "-web-${_webReceive!.revision}"}'
-              '${_revisionCenter == null ? "" : "-revision-${_revisionCenter!.revision}"}',
-            ),
+            key: selectedIndex == 5 || selectedIndex == 6
+                ? ValueKey('module-stable-$selectedIndex')
+                : ValueKey(
+                    'module-$selectedIndex-sync-${_syncCenter?.revision ?? 0}'
+                    '${_webReceive == null ? "" : "-web-${_webReceive!.revision}"}'
+                    '${_revisionCenter == null ? "" : "-revision-${_revisionCenter!.revision}"}',
+                  ),
             child: GestureDetector(
               key: const ValueKey('v075-module-swipe'),
               behavior: HitTestBehavior.translucent,
@@ -1454,7 +1485,7 @@ class _ManagerHomeState extends State<ManagerHome> {
                 }
               },
               onHorizontalDragCancel: () => _horizontalSwipeDistance = 0,
-              child: _buildPage(),
+              child: WorkspaceEditScope(gate: _editGate, child: _buildPage()),
             ),
           ),
         ),
@@ -1518,7 +1549,7 @@ class _ManagerHomeState extends State<ManagerHome> {
           stillSafe() &&
           identical(widget.user, user) &&
           identical(widget.settings, settings) &&
-          (selectedIndex == 0 || selectedIndex == 5) &&
+          !_editGate.active &&
           !_preparingRevision &&
           _revisionMode == revisionMode &&
           (!localOnly ||
@@ -1556,7 +1587,7 @@ class _ManagerHomeState extends State<ManagerHome> {
           user != null &&
           identical(widget.user, user) &&
           identical(widget.settings, settings) &&
-          selectedIndex == 0 &&
+          !_editGate.active &&
           !_preparingRevision &&
           !_revisionMode &&
           webReceive != null &&
@@ -1571,6 +1602,16 @@ class _ManagerHomeState extends State<ManagerHome> {
       return WebWorkspaceUpdateHost(
         key: ValueKey((user?.tenantId, user?.id)),
         enabled: user != null && JStudiosAppVersion.pilotWeb,
+        onAnalyticsResult: widget.onProductMetric == null
+            ? null
+            : (ok) => widget.onProductMetric?.call(
+                ok ? ProductMetric.updateOk : ProductMetric.updateError,
+              ),
+        analyticsActive: () =>
+            mounted &&
+            user != null &&
+            identical(widget.user, user) &&
+            identical(widget.settings, settings),
         language: settings.effectiveLanguage,
         workspaceActive: webActive,
         prepare: (stillSafe, verify) async {
@@ -1606,6 +1647,11 @@ class _ManagerHomeState extends State<ManagerHome> {
     final workspace = OtaWorkspaceHost(
       key: ValueKey((widget.user?.tenantId, widget.user?.id)),
       enabled: widget.user != null && (ownerOta ? isOwner : !isOwner),
+      onAnalyticsResult: widget.onProductMetric == null
+          ? null
+          : (ok) => widget.onProductMetric?.call(
+              ok ? ProductMetric.updateOk : ProductMetric.updateError,
+            ),
       ownerTokenProvider: ownerOta && isOwner
           ? () async {
               if (!mounted ||
@@ -1628,13 +1674,13 @@ class _ManagerHomeState extends State<ManagerHome> {
       language: widget.settings.effectiveLanguage,
       safeToNotify: () =>
           mounted &&
+          !_editGate.active &&
           !_preparingRevision &&
           !(_syncCenter?.busy ?? false) &&
           !(_syncCenter?.conflictDialogOpen ?? false) &&
           !(_revisionCenter?.busy ?? false) &&
           !(signatureSync?.busy ?? false) &&
           ModalRoute.of(context)?.isCurrent == true,
-      onOpenUpdates: () => navigateTo(5),
       prepareWorkspace: prepareUpdate,
       child: navigation,
     );
@@ -1735,6 +1781,7 @@ class _ManagerHomeState extends State<ManagerHome> {
         settings: widget.settings,
         weekSelection: _calendarDay,
         initialView: _calendarFromDashboard,
+        onProductMetric: widget.onProductMetric,
         initialRecordsFilter: _calendarRecordsFilter,
         onCreateExcuse: _createExcuseForAbsence,
         initializeDefaultTemplateOnOpen: !kIsWeb,
@@ -1789,6 +1836,7 @@ class _ManagerHomeState extends State<ManagerHome> {
           user: widget.user,
           profile: widget.profile,
           onEditProfile: _editProfile,
+          analyticsChoice: widget.analyticsChoice,
           syncCenter: _syncCenter,
           privateWebSyncInspect: widget.privateWebSyncInspect,
           privateWebReceive: _webReceive,
@@ -1876,6 +1924,7 @@ class SettingsPanel extends StatelessWidget {
     this.revisionSync,
     this.revisionMode = false,
     this.onPrepareRevision,
+    this.analyticsChoice,
   });
 
   final AppSettingsController settings;
@@ -1889,6 +1938,7 @@ class SettingsPanel extends StatelessWidget {
   final RevisionSyncSessionController? revisionSync;
   final bool revisionMode;
   final Future<void> Function()? onPrepareRevision;
+  final ProductAnalyticsChoiceController? analyticsChoice;
 
   bool get isOled => settings.themeMode == AppThemeMode.oled;
 
@@ -2333,26 +2383,6 @@ class SettingsPanel extends StatelessWidget {
           settings.setTextScale,
         ),
 
-        const SizedBox(height: 26),
-        Text(texts('font'), style: Theme.of(context).textTheme.titleMedium),
-        const SizedBox(height: 12),
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: [
-            ChoiceChip(
-              label: Text(texts('fontSystem')),
-              selected: settings.fontChoice == AppFontChoice.system,
-              onSelected: (_) => settings.setFontChoice(AppFontChoice.system),
-            ),
-            ChoiceChip(
-              label: Text(texts('fontMaterial')),
-              selected: settings.fontChoice == AppFontChoice.material,
-              onSelected: (_) => settings.setFontChoice(AppFontChoice.material),
-            ),
-          ],
-        ),
-
         const SizedBox(height: 12),
         _toggle(
           texts('boldText'),
@@ -2639,6 +2669,11 @@ class SettingsPanel extends StatelessWidget {
       const SizedBox(height: 16),
 
       _section(context, texts('about'), [
+        if (analyticsChoice != null)
+          AnalyticsSettingsTile(
+            controller: analyticsChoice!,
+            language: settings.effectiveLanguage,
+          ),
         if (LegalReleaseBundle.enabled) ...[
           OutlinedButton.icon(
             key: const ValueKey('oobe-replay-full'),

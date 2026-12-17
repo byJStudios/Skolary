@@ -112,3 +112,37 @@ test('setup signal hides waiting update without relaxing restart safety', async 
     }
   }
 });
+
+test('analytics reports registration checks only to the same admitted workspace',async()=>{
+ const saved=new Map(),events=[],reports=[];
+ const set=(k,v)=>{saved.set(k,Object.getOwnPropertyDescriptor(globalThis,k));Object.defineProperty(globalThis,k,{value:v,configurable:true,writable:true});};
+ const element=()=>({style:{},setAttribute(){},addEventListener(){},append(){}});
+ const root={dataset:{setupVisible:'false',updateSafe:'false',updateWorkspace:'true'},lang:'de'};
+ let pending,mode='ok';
+ const registration={active:{},waiting:null,addEventListener(){},async update(){
+   if(mode==='fail')throw Error('fixture');
+   if(mode==='pending')await new Promise(r=>pending=r);
+ }};
+ try{
+  set('document',{documentElement:root,createElement:element,body:{append(){}},addEventListener(){},hidden:false});
+  set('navigator',{onLine:true,serviceWorker:{addEventListener(){}}});
+  set('MutationObserver',class {observe(){}});
+  set('addEventListener',(name,fn)=>{if(name==='focus')events.push(fn)});
+  set('setInterval',()=>{});
+  set('skolaryWorkspaceUpdateHandler',async()=>false);
+  set('skolaryUpdateCheckResult',ok=>reports.push(ok));
+  startUpdateManager(registration,root);
+  await new Promise(r=>setImmediate(r));
+  assert.deepEqual(reports,[true]);
+  mode='fail';await events[0]();
+  assert.deepEqual(reports,[true,false]);
+  mode='pending';const run=events[0]();
+  globalThis.skolaryUpdateCheckResult=()=>reports.push('new-account');
+  pending();await run;
+  assert.deepEqual(reports,[true,false]);
+  root.dataset.setupVisible='true';mode='ok';await events[0]();
+  assert.deepEqual(reports,[true,false]);
+ }finally{
+  for(const [k,d] of saved){if(d)Object.defineProperty(globalThis,k,d);else delete globalThis[k];}
+ }
+});

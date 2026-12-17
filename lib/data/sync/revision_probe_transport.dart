@@ -5,6 +5,7 @@ import 'dart:typed_data';
 import 'package:http/http.dart' as http;
 
 import '../../core/microsoft_user.dart';
+import '../../core/product_analytics_archive.dart';
 import '../../domain/signature_cloud_protocol.dart';
 import '../../features/excuses/signature_v3_sync.dart';
 import '../../domain/sync/snapshot_merge.dart';
@@ -32,10 +33,15 @@ import 'revision_epoch_chain.dart';
 import '../backup/school_backup_service.dart';
 import 'revision_session_lease.dart';
 import 'revision_replica_service.dart';
+import '../../domain/sync/profile_document.dart';
+import '../../core/user_profile.dart';
+import 'profile_sync_service.dart';
 
 part 'revision_account_sync_preview.dart';
 part 'revision_genesis_probe_transport.dart';
 part 'signature_v3_graph_transport.dart';
+part 'profile_graph_transport.dart';
+part 'owner_analytics_archive_graph.dart';
 
 /// Test namespace only. An explicit nonce binds the logical synthetic
 /// identity and every remotely addressed filename. Cannot target v080 data.

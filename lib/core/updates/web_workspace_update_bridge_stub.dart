@@ -5,3 +5,5 @@ typedef WebWorkspaceUpdateHandler = Future<bool> Function(
 
 void Function() bindWebWorkspaceUpdate(WebWorkspaceUpdateHandler handler) =>
     () {};
+
+void Function() bindWebUpdateCheckResult(void Function(bool) handler) => () {};

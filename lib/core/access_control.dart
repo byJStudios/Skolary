@@ -13,6 +13,9 @@ import 'central_pilot_registry_backup.dart';
 import 'microsoft_auth.dart';
 import 'pilot_directory_lookup.dart';
 import 'pilot_grant_renewal.dart';
+import 'product_analytics.dart';
+import 'product_analytics_choice.dart';
+import 'product_analytics_archive.dart';
 
 class _TemporaryAdmissionUnavailable extends StateError {
   _TemporaryAdmissionUnavailable() : super('Admission temporarily unavailable');
@@ -337,6 +340,127 @@ class AccessControl {
     }
     final records = await _localIssuedLicenses();
     return (records: records, consumed: records.length, revision: null);
+  }
+
+  Future<ProductAnalyticsSummary> ownerAnalytics(
+    MicrosoftUser admin, {
+    int days = 7,
+  }) => _withOwnerAnalyticsKey(
+    admin,
+    (key) => _centralClient().analyticsSummary(key, days: days),
+  );
+
+  Future<List<ProductAnalyticsAccount>> ownerAnalyticsAccounts(
+    MicrosoftUser admin, {
+    int days = 7,
+  }) => _withOwnerAnalyticsKey(
+    admin,
+    (key) => _centralClient().analyticsAccounts(key, days: days),
+  );
+
+  Future<List<ProductAnalyticsDevice>> ownerAnalyticsDevices(
+    MicrosoftUser admin,
+    ProductAnalyticsAccount account, {
+    int days = 7,
+  }) => _withOwnerAnalyticsKey(
+    admin,
+    (key) => _centralClient().analyticsDevices(key, account, days: days),
+  );
+
+  Future<Map<String, ({String oid, ProductAnalyticsChoice choice})>>
+  ownerAnalyticsRoster(MicrosoftUser admin) => _withOwnerAnalyticsKey(
+    admin,
+    (key) => _centralClient().analyticsRoster(key),
+  );
+
+  Future<ProductAnalyticsChoice> ownerAnalyticsChoice(
+    MicrosoftUser admin,
+    IssuedAccess record,
+  ) {
+    if (!record.approved || record.objectId == null) {
+      throw StateError('Account not approved');
+    }
+    return _withOwnerAnalyticsKey(
+      admin,
+      (key) => _centralClient().ownerAnalyticsChoice(
+        key,
+        record.email,
+        record.objectId!,
+      ),
+    );
+  }
+
+  Future<({bool recorded, bool enabled})> confirmPriorAnalyticsConsent(
+    MicrosoftUser admin,
+    IssuedAccess record,
+    String? expectedRevision,
+  ) {
+    if (!record.approved || record.objectId == null) {
+      throw StateError('Account not approved');
+    }
+    return _withOwnerAnalyticsKey(
+      admin,
+      (key) => _centralClient().confirmPriorAnalyticsConsent(
+        key,
+        record.email,
+        record.objectId!,
+        expectedRevision,
+      ),
+    );
+  }
+
+  Future<AnalyticsArchiveStatus> ownerArchiveStatus(MicrosoftUser admin) =>
+      _withOwnerAnalyticsKey(
+        admin,
+        (key) => _centralClient().archiveStatus(key),
+      );
+  Future<AnalyticsArchiveDay> ownerArchiveDay(MicrosoftUser admin, int day) =>
+      _withOwnerAnalyticsKey(
+        admin,
+        (key) => _centralClient().archiveDay(key, day),
+      );
+  Future<Map<String, dynamic>> ownerArchiveKeys(MicrosoftUser admin, int day) =>
+      _withOwnerAnalyticsKey(
+        admin,
+        (key) => _centralClient().archiveKeys(key, day),
+      );
+  Future<({bool recorded, bool enabled})> confirmPriorArchiveConsent(
+    MicrosoftUser admin,
+    IssuedAccess record,
+    String? revision,
+  ) {
+    if (!record.approved || record.objectId == null) {
+      throw StateError('Account not approved');
+    }
+    return _withOwnerAnalyticsKey(
+      admin,
+      (key) => _centralClient().confirmArchiveConsent(
+        key,
+        record.email,
+        record.objectId!,
+        revision,
+      ),
+    );
+  }
+
+  Future<T> _withOwnerAnalyticsKey<T>(
+    MicrosoftUser admin,
+    Future<T> Function(SimpleKeyPair) run,
+  ) async {
+    if (kIsWeb ||
+        !isAdmin(admin) ||
+        !centralAuthorityEnabled ||
+        !directoryAdmissionEnabled ||
+        !ProductAnalyticsPolicy.ownerPanelEnabled) {
+      throw StateError('Keine Administratorberechtigung.');
+    }
+    final key = await _readAdminKey();
+    if (key == null) throw StateError('Admin-Schluessel fehlt.');
+    try {
+      return await run(key);
+    } finally {
+      key.destroy();
+    }
   }
 
   Future<IssuedAccess> approveAccount(

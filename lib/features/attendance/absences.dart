@@ -4,6 +4,8 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/workspace_edit_gate.dart';
+
 import '../../core/app_settings.dart';
 import '../../core/microsoft_auth.dart';
 import '../../data/school_repository.dart';
@@ -180,7 +182,10 @@ class _JStudiosV060AbsencesState extends State<JStudiosV060Absences> {
     ),
   );
 
-  Future<void> _edit([JStudiosAttendance? original]) async {
+  Future<void> _edit([JStudiosAttendance? original]) =>
+      WorkspaceEditScope.run(context, () => _editImpl(original));
+
+  Future<void> _editImpl([JStudiosAttendance? original]) async {
     final repo = _repository;
     if (repo == null) {
       return;
@@ -359,7 +364,10 @@ class _JStudiosV060AbsencesState extends State<JStudiosV060Absences> {
     }
   }
 
-  Future<void> _remove(JStudiosAttendance entry) async {
+  Future<void> _remove(JStudiosAttendance entry) =>
+      WorkspaceEditScope.run(context, () => _removeImpl(entry));
+
+  Future<void> _removeImpl(JStudiosAttendance entry) async {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(

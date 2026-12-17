@@ -1,10 +1,50 @@
 /// Central release metadata. Verified against pubspec by the release test.
 abstract final class JStudiosAppVersion {
-  static const name = '1.0.4';
-  static const build = '84';
+  static const name = '1.1.0';
+  static const build = '96';
   static const candidate = 'Stable';
   static const compactCandidate = 'Stable';
   static const developerBadge = bool.fromEnvironment('SKOLARY_DEVELOPER_BADGE');
+  static const profileOwnerOnly = bool.fromEnvironment(
+    'SKOLARY_PROFILE_OWNER_ONLY',
+  );
+  // Private, loopback-only full PWA acceptance. Never a production writer.
+  static const profileOwnerWebAppTest = bool.fromEnvironment(
+    'SKOLARY_PROFILE_OWNER_WEB_APP_TEST',
+  );
+  static bool permitsOwnerProfileWebApp(
+    Uri uri,
+    String tenantId,
+    String userId,
+  ) {
+    const owner = String.fromEnvironment('SKOLARY_PROFILE_WEB_OWNER_ID');
+    const tenant = String.fromEnvironment('SKOLARY_MS_TENANT_ID');
+    return profileOwnerWebAppTest &&
+        profileSyncEnabled &&
+        profileGraphCasVerified &&
+        pilotWeb &&
+        privateWebSilentReceive &&
+        !stableWebRelease &&
+        !privateWebWriterCompilePreview &&
+        !signatureCloudEnabled &&
+        !revisionAccountPreview &&
+        !nativePilotInspection &&
+        uri.origin == 'http://localhost:8765' &&
+        uri.path == '/private-preview/' &&
+        _directoryId.hasMatch(owner) &&
+        _directoryId.hasMatch(tenant) &&
+        owner != '00000000-0000-0000-0000-000000000000' &&
+        tenant != '00000000-0000-0000-0000-000000000000' &&
+        userId.toLowerCase() == owner.toLowerCase() &&
+        tenantId.toLowerCase() == tenant.toLowerCase();
+  }
+
+  static const profileSyncEnabled = bool.fromEnvironment(
+    'SKOLARY_PROFILE_SYNC_ENABLED',
+  );
+  static const profileGraphCasVerified = bool.fromEnvironment(
+    'SKOLARY_PROFILE_GRAPH_CAS_VERIFIED',
+  );
   static const signatureCloudEnabled = bool.fromEnvironment(
     'SKOLARY_SIGNATURE_CLOUD_ENABLED',
   );

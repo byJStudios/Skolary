@@ -31,6 +31,11 @@ try{
  try{& (Join-Path $PSScriptRoot 'Deploy-PublicBetaPages.ps1') -ArtifactDirectory $staged -ValidationDirectory $dir -ReleaseApprovalFile $path -BrowserEvidenceDirectory $dir}catch{if($_.Exception.Message -notmatch 'Not a separately built reviewed'){throw};$rejected=$true}
  if(!$rejected){throw 'Staging erroneously accepted'}
  $checks++
+ Reject {Read-SkolaryWebReleaseApproval -Path $path -Commit $c -Release '1.1.0+86' -LegalPin $h}
+ Reject {Read-SkolaryWebReleaseApproval -Path $path -Commit $c -Release '1.1.0+87' -LegalPin $h}
+ Reject {Read-SkolaryWebReleaseApproval -Path $path -Commit $c -Release '1.1.0+88' -LegalPin $h}
+ Reject {Read-SkolaryWebReleaseApproval -Path $path -Commit $c -Release '1.1.0+89' -LegalPin $h}
+ Reject {Read-SkolaryWebReleaseApproval -Path $path -Commit $c -Release '1.1.0+93' -LegalPin $h}
  $v='1.0.1+81'
  $record=[ordered]@{schema=2;purpose='skolary-stable-web';sourceCommit=$c;release=$v;legalSha256=$h;sourceReviewed=$true;legalReviewed=$true;authenticatedPortalAccepted=$true;authenticatedWriterAccepted=$true;sdkPhysicalAccepted=$true;localizationReviewed=$true;creditsReviewed=$true}
  Save
@@ -102,5 +107,34 @@ try{
  $record.Remove('authenticatedWriterAccepted')
  $record.legalSha256='93326ac31049e2767ea12dc986b11650bc8359c7c4bb889959a2a3bd2b4ec080';Save
  Reject {Read-SkolaryWebReleaseApproval -Path $path -Commit $c -Release $v -LegalPin $record.legalSha256}
+ # A v1.1.0 build review is not publication permission.
+ $v='1.1.0+96';$h='b'*64
+ $record=[ordered]@{schema=6;purpose='skolary-v110-web-build-review';sourceCommit=$c;release=$v;legalSha256=$h;sourceReviewed=$true;legalReviewed=$true;profileCasReviewed=$true;analyticsNoticeReviewed=$true}
+ Save
+ $result=Read-SkolaryWebReleaseApproval -Path $path -Commit $c -Release $v -LegalPin $h -BuildReviewOnly
+ if(!$result.stable -or !$result.buildReviewOnly){throw 'v110 build review fixture rejected'}
+ $checks++
+ Reject {Read-SkolaryWebReleaseApproval -Path $path -Commit $c -Release $v -LegalPin $h}
+ foreach($field in @('sourceReviewed','legalReviewed','profileCasReviewed','analyticsNoticeReviewed')){
+  $record[$field]=$false;Save
+  Reject {Read-SkolaryWebReleaseApproval -Path $path -Commit $c -Release $v -LegalPin $h -BuildReviewOnly}
+  $record[$field]=$true
+ }
+ $record.schema=7;$record.purpose='skolary-v110-web-final-acceptance'
+ $finalFields=@('ownerAuthorized','authenticatedPortalAccepted','authenticatedWriterAccepted','profileRoundtripAccepted','analyticsConsentAccepted','sdkPhysicalAccepted','applePhysicalAccepted','localizationReviewed','creditsReviewed')
+ foreach($field in $finalFields){$record[$field]=$true}
+ foreach($field in @('buildReviewSha256','webManifestSha256','browserEvidenceSha256','validationManifestSha256')){$record[$field]='c'*64}
+ $record['publicSourceCommit']='d'*40;Save
+ $result=Read-SkolaryWebReleaseApproval -Path $path -Commit $c -Release $v -LegalPin $h
+ if(!$result.stable -or $result.buildReviewOnly -or $result.publicSourceCommit -cne ('d'*40)){throw 'v110 final acceptance fixture rejected'}
+ $checks++
+ Reject {Read-SkolaryWebReleaseApproval -Path $path -Commit $c -Release $v -LegalPin $h -BuildReviewOnly}
+ foreach($field in $finalFields){
+  $record[$field]=$false;Save
+  Reject {Read-SkolaryWebReleaseApproval -Path $path -Commit $c -Release $v -LegalPin $h}
+  $record[$field]=$true
+ }
+ $record.buildReviewSha256='bad';Save
+ Reject {Read-SkolaryWebReleaseApproval -Path $path -Commit $c -Release $v -LegalPin $h}
   "WEB_RELEASE_REVIEW_FIXTURES_OK | checks=$checks | no upload"
 }finally{Remove-Item -LiteralPath $dir -Recurse -Force}

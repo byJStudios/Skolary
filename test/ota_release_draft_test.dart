@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:schul_manager_2/core/updates/ota_manifest.dart';
 
 import '../scripts/ota_release_draft.dart';
+import '../scripts/ota_release_tool.dart' show readSmall;
 import 'ota_manifest_test.dart' as fixture;
 
 void main() {
@@ -84,6 +85,25 @@ void main() {
         await verifyOtaArtifact(draft.files[name]!.openRead(), a);
       }
       expect(jsonEncode(jsonDecode(raw)), raw);
+    },
+  );
+  test(
+    'UTF-8 release notes survive file read, signing and client verification',
+    () async {
+      final notes = Map<String, String>.from(
+        jsonDecode(
+          await readSmall(File('docs/release-notes/b92.json'), 128 * 1024),
+        ) as Map,
+      );
+      expect(notes['de'], contains('Übergänge'));
+      expect(notes['de'], contains('Geräte'));
+      final draft = await prepare(notes: notes);
+      final manifest = await OtaManifest.verify(
+        await sign(draft),
+        trust,
+        fixture.now,
+      );
+      expect(manifest.notes, notes);
     },
   );
   test('input order and note order do not change signed payload', () async {

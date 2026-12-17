@@ -1,7 +1,13 @@
 [CmdletBinding()]
 param(
  [switch]$ConfirmLocalBuild,
+ [switch]$PublicProfileCandidate,
+ [switch]$EnableOwnerAnalyticsPanel,
+ [switch]$EnableAnalyticsConsentUi,
+ [string]$ProfilePreviewEvidence,
+ [switch]$OwnerProfileOta,
  [string]$PreviousApk,
+ [string]$LocalSigningVaultModule,
  [switch]$InspectionOnly,
  [switch]$TesterCandidate,
  [switch]$EnableOwnerRevisionOptIn,
@@ -18,6 +24,12 @@ param(
  [string]$OutputRoot=(Join-Path $env:USERPROFILE 'Downloads\JStudios')
 )
 $ErrorActionPreference='Stop'
+if($LocalSigningVaultModule -and (!$ConfirmLocalBuild -or !$PreviousApk -or !$EnableAndroidInstallHandoff -or $InspectionOnly)){throw 'Local release signing requires the verified predecessor and explicit native OTA handoff'}
+if($PublicProfileCandidate -and (!$ConfirmLocalBuild -or !$TesterCandidate -or $InspectionOnly -or !$EnableOta -or $OtaChannel -cne 'stable' -or !$EnableAndroidInstallHandoff)){throw 'Public profile release candidate requires explicit local stable native handoff'}
+if($EnableAnalyticsConsentUi -and (!$ConfirmLocalBuild -or $InspectionOnly -or !$EnableDirectoryAdmission -or !$ProfilePreviewEvidence)){throw 'Analytics choice requires a non-inspection gated candidate'}
+if($EnableOwnerAnalyticsPanel -and (!$ConfirmLocalBuild -or $TesterCandidate -or $InspectionOnly -or !$EnableDirectoryAdmission -or !$AdmissionApiId)){throw 'Owner analytics panel requires private native owner candidate'}
+if($OwnerProfileOta -and (!$ConfirmLocalBuild -or $TesterCandidate -or $InspectionOnly -or !$EnableOta -or $OtaChannel -cne 'owner' -or !$EnableAndroidInstallHandoff -or !$ProfilePreviewEvidence -or !$EnableDirectoryAdmission -or !$AdmissionApiId)){throw 'Explicit private Android Owner profile test only'}
+if($ProfilePreviewEvidence -and !$OwnerProfileOta -and (!$ConfirmLocalBuild -or !$TesterCandidate -or $InspectionOnly -or ($EnableOta -and !$PublicProfileCandidate) -or !$EnableDirectoryAdmission -or !$AdmissionApiId)){throw 'Profile preview requires local ordinary-account native candidate; no inspection or OTA'}
 if($EnableSignatureHdWrite -and (!$InspectionOnly -or $EnableOta)){throw 'HD signature writes are limited to non-OTA inspection builds until reader rollout is accepted'}
 # v1.0.4 b84 is exclusively a PWA maintenance release.
 # Use the frozen b83 source for an already-approved native reproduction.
@@ -37,7 +49,7 @@ if($TesterCandidate -and $InspectionOnly){throw 'Tester staging cannot use inspe
 $expectedPin=(Get-Content (Join-Path $repo 'scripts/skolary-legal-bundle.sha256') -Raw).Trim()
 if(!$ApprovedLegalBundleSha256){$ApprovedLegalBundleSha256=$expectedPin}
 if($ApprovedLegalBundleSha256 -cne $expectedPin){throw 'Wrong candidate legal pin'}
-$config=Get-SkolaryCandidateConfig -Root $repo -ApprovedLegalBundleSha256 $ApprovedLegalBundleSha256 -TesterCandidate:$TesterCandidate -RequireCentralAuthority -EnableSignatureCloudPreview:$EnableSignatureCloudPreview -EnableVerifiedSignatureV3Preview:$EnableVerifiedSignatureV3Preview -EnableSignatureHdWrite:$EnableSignatureHdWrite -AdmissionApiId $AdmissionApiId -EnableDirectoryAdmission:$EnableDirectoryAdmission -EnableOta:$EnableOta -OtaChannel $OtaChannel -EnableAndroidInstallHandoff:$EnableAndroidInstallHandoff
+$config=Get-SkolaryCandidateConfig -Root $repo -ApprovedLegalBundleSha256 $ApprovedLegalBundleSha256 -TesterCandidate:$TesterCandidate -RequireCentralAuthority -EnableSignatureCloudPreview:$EnableSignatureCloudPreview -EnableVerifiedSignatureV3Preview:$EnableVerifiedSignatureV3Preview -EnableSignatureHdWrite:$EnableSignatureHdWrite -EnableOwnerAnalyticsPanel:$EnableOwnerAnalyticsPanel -EnableAnalyticsConsentUi:$EnableAnalyticsConsentUi -PublicProfileCandidate:$PublicProfileCandidate -ProfilePreviewEvidence $ProfilePreviewEvidence -OwnerProfileOta:$OwnerProfileOta -AdmissionApiId $AdmissionApiId -EnableDirectoryAdmission:$EnableDirectoryAdmission -EnableOta:$EnableOta -OtaChannel $OtaChannel -EnableAndroidInstallHandoff:$EnableAndroidInstallHandoff
 if($EnableOwnerRevisionOptIn){throw 'Public Beta staging is local-only; revision opt-in not authorized'}
 $out=Join-Path $OutputRoot ('AndroidPilot'+$config.compactCandidate+'_'+(Get-Date -Format 'yyyyMMdd_HHmmss')+'_'+[guid]::NewGuid().ToString('N').Substring(0,8))
 New-Item -ItemType Directory -Path $out | Out-Null
@@ -75,7 +87,9 @@ try{
     (Get-FileHash pubspec.lock -Algorithm SHA256).Hash -ne $lock){throw 'Source changed during build'}
   $mode=if($InspectionOnly){'inspection'}elseif($TesterCandidate){'tester_staged'}else{'local_candidate'}
  $apk=Join-Path $out ("Skolary_"+$config.name+"_b"+$config.build+"_ARM64_"+$mode+".apk")
- Copy-Item -LiteralPath $source -Destination $apk
+ if($LocalSigningVaultModule){
+  & (Join-Path $PSScriptRoot 'Sign-LocalAndroidCandidate.ps1') -SourceApk $source -SignedApk $apk -PreviousApk $PreviousApk -VaultModule $LocalSigningVaultModule
+ }else{Copy-Item -LiteralPath $source -Destination $apk}
  & (Join-Path $PSScriptRoot 'Verify-PackedAndroidIcons.ps1') -Apk $apk
  $nativeExpected=if($config.androidInstallHandoff){'Enabled'}else{'Disabled'}
  & (Join-Path $PSScriptRoot 'Verify-AndroidOtaHandoff.ps1') -Apk $apk -Expected $nativeExpected
@@ -88,7 +102,7 @@ try{
  if($inspectExit -notin @(0,2)){throw 'APK verification failed'}
  $record=Get-Content "$out\APKInspection.json" -Raw|ConvertFrom-Json
  if($record.candidate.versionName -cne $config.name -or $record.candidate.versionCode -ne [long]$config.build){throw 'Unexpected candidate APK version'}
- [IO.File]::WriteAllText((Join-Path $out 'CandidateConfig.json'),($config|Select-Object name,build,candidate,packageVersion,localOnly,testerCandidate,developerBadge,adminEnabled,centralAuthority,oobe,legalGate,legalPin,signatureCloudPreview,signatureV3Preview,signatureHdWrite,admissionApiId,directoryAdmission,otaEnabled,androidInstallHandoff,otaTrust|ConvertTo-Json -Depth 5),[Text.UTF8Encoding]::new($false))
+ [IO.File]::WriteAllText((Join-Path $out 'CandidateConfig.json'),($config|Select-Object name,build,candidate,packageVersion,localOnly,testerCandidate,developerBadge,adminEnabled,centralAuthority,oobe,legalGate,legalPin,publicProfileCandidate,profilePreview,profileEvidenceSha256,ownerAnalyticsPanel,analyticsConsentUi,ownerProfileOta,signatureCloudPreview,signatureV3Preview,signatureHdWrite,admissionApiId,directoryAdmission,otaEnabled,androidInstallHandoff,otaTrust|ConvertTo-Json -Depth 5),[Text.UTF8Encoding]::new($false))
  [IO.File]::WriteAllText((Join-Path $out 'Source.txt'),"Commit: $head | $($record.status) | build mode=$mode; local only; legalGate=$($config.legalGate); not installed or approved for distribution",[Text.UTF8Encoding]::new($false))
  Write-Host "ANDROID_PILOT_BUILD_OK | $($record.status) | $out"
  if($inspectExit -eq 2){exit 2}

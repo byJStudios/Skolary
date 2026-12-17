@@ -822,6 +822,7 @@ class JStudiosV080SyncService {
         remote.snapshot.tables,
         expectedLocalFingerprint: local.fingerprint,
         notifyChanges: false,
+        mayImport: mayImport,
       );
       final imported = JStudiosV080Snapshot(
         tables: await repository.exportSyncTables(),
@@ -1021,6 +1022,7 @@ class JStudiosV080SyncService {
       merged.tables,
       expectedLocalFingerprint: local.fingerprint,
       notifyChanges: false,
+      mayImport: mayImport,
     );
     final imported = JStudiosV080Snapshot(
       tables: await repository.exportSyncTables(),

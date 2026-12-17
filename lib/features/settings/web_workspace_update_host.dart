@@ -17,6 +17,9 @@ class WebWorkspaceUpdateHost extends StatefulWidget {
     required this.prepare,
     required this.child,
     this.bind = bindWebWorkspaceUpdate,
+    this.onAnalyticsResult,
+    this.analyticsActive,
+    this.bindAnalytics = bindWebUpdateCheckResult,
   });
 
   final bool enabled;
@@ -25,6 +28,9 @@ class WebWorkspaceUpdateHost extends StatefulWidget {
   final OtaWorkspacePreparation prepare;
   final Widget child;
   final void Function() Function(WebWorkspaceUpdateHandler) bind;
+  final ValueChanged<bool>? onAnalyticsResult;
+  final bool Function()? analyticsActive;
+  final void Function() Function(ValueChanged<bool>) bindAnalytics;
 
   @override
   State<WebWorkspaceUpdateHost> createState() => _WebWorkspaceUpdateHostState();
@@ -32,11 +38,26 @@ class WebWorkspaceUpdateHost extends StatefulWidget {
 
 class _WebWorkspaceUpdateHostState extends State<WebWorkspaceUpdateHost> {
   VoidCallback? _unbind;
+  VoidCallback? _unbindAnalytics;
   bool _running = false;
 
   void _register() {
     _unbind?.call();
     _unbind = widget.enabled ? widget.bind(_request) : null;
+    _unbindAnalytics?.call();
+    final analytics = widget.onAnalyticsResult;
+    _unbindAnalytics = widget.enabled && widget.onAnalyticsResult != null
+        ? widget.bindAnalytics((ok) {
+            if (mounted &&
+                widget.enabled &&
+                (widget.analyticsActive?.call() ?? false) &&
+                _visible) {
+              try {
+                analytics?.call(ok);
+              } catch (_) {}
+            }
+          })
+        : null;
   }
 
   @override
@@ -48,7 +69,11 @@ class _WebWorkspaceUpdateHostState extends State<WebWorkspaceUpdateHost> {
   @override
   void didUpdateWidget(covariant WebWorkspaceUpdateHost oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.enabled != widget.enabled || oldWidget.bind != widget.bind) {
+    if (oldWidget.enabled != widget.enabled ||
+        oldWidget.bind != widget.bind ||
+        oldWidget.bindAnalytics != widget.bindAnalytics ||
+        (oldWidget.onAnalyticsResult == null) !=
+            (widget.onAnalyticsResult == null)) {
       _register();
     }
   }
@@ -90,6 +115,7 @@ class _WebWorkspaceUpdateHostState extends State<WebWorkspaceUpdateHost> {
   @override
   void dispose() {
     _unbind?.call();
+    _unbindAnalytics?.call();
     super.dispose();
   }
 
