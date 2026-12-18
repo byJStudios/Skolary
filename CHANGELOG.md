@@ -23,7 +23,7 @@
 <!-- changelog:start -->
 Die Release Notes dokumentieren die Änderungen je Version.
 
-- [Skolary v1.1.0 b96 - Stable OTA](https://github.com/byJStudios/Skolary/releases/tag/stable-b96) – 17.12.2026
+- [Skolary v1.1.0 b96 – Stable OTA](https://github.com/byJStudios/Skolary/releases/tag/stable-b96) – 17.12.2026
 - [Skolary v1.0.3 b83](https://github.com/byJStudios/Skolary/releases/tag/pilot-b83) – 09.12.2026
 - [Skolary v1.0.2 b82](https://github.com/byJStudios/Skolary/releases/tag/pilot-b82) – 09.12.2026
 - [Skolary v1.0.1 b81](https://github.com/byJStudios/Skolary/releases/tag/pilot-b81) – 08.12.2026
