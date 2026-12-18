@@ -6,21 +6,26 @@
 
 ## Aktuelle PWA
 
-[Skolary v1.0.4 Stable b84](https://skolary-jstudios.pages.dev/private-preview/) · 14.12.2026 · Web-Synchronisationskorrektur. Kein neues Android- oder Windows-Paket. [Versionsabfrage](https://skolary-jstudios.pages.dev/private-preview/version.json) · [PWA-Quellstand](https://github.com/byJStudios/Skolary/tree/release/b84-source-a05) · [Korrespondierender Quellcode als ZIP](https://github.com/byJStudios/Skolary/archive/d17afc34673b73837e2b2f409f705a20a3017ee4.zip).
+[Skolary v1.1.0 Stable b96](https://skolary-jstudios.pages.dev/private-preview/) · 18.12.2026 · [Versionsabfrage](https://skolary-jstudios.pages.dev/private-preview/version.json) · [PWA-Quellstand](https://github.com/byJStudios/Skolary/tree/bcaa19fdde9a0bccb9b971706d6439bb61d5db48) · [Korrespondierender Quellcode als ZIP](https://github.com/byJStudios/Skolary/archive/bcaa19fdde9a0bccb9b971706d6439bb61d5db48.zip).
 
-Exakter öffentlicher PWA-Quellcommit: `d17afc34673b73837e2b2f409f705a20a3017ee4` (A-05, 15.12.2026). Die PWA enthält nun direkte Quellcodeverweise; Versions- und Buildnummer bleiben unverändert. Der ursprüngliche [b84-Quellstand](https://github.com/byJStudios/Skolary/tree/release/b84-source) und sein [ZIP](https://github.com/byJStudios/Skolary/archive/76e580bc373d9378e743592e33f252ce24b9ab96.zip) bleiben erhalten.
+Android, Windows und PWA verwenden v1.1.0 b96. Die historischen b83-/b84-Quellstände bleiben erhalten.
 
 <!-- release-index:start -->
 ## Aktuelle stabile native Version
 
-[Skolary v1.0.3 b83](https://github.com/byJStudios/Skolary/releases/tag/pilot-b83) · 09.12.2026
+[Skolary v1.1.0 b96 - Stable OTA](https://github.com/byJStudios/Skolary/releases/tag/stable-b96) · 17.12.2026
 
-[Android APK herunterladen](https://github.com/byJStudios/Skolary/releases/download/pilot-b83/Skolary-v1.0.3-b83-Android-arm64.apk) · [Windows Setup herunterladen](https://github.com/byJStudios/Skolary/releases/download/pilot-b83/Skolary-v1.0.3-b83-Windows-x64-Setup.exe) · [Skolary im Browser öffnen](https://skolary-jstudios.pages.dev/private-preview/) · [SHA256SUMS.txt](https://github.com/byJStudios/Skolary/releases/download/pilot-b83/SHA256SUMS.txt)
+[Android APK herunterladen](https://github.com/byJStudios/Skolary/releases/download/stable-b96/Skolary-android-arm64-20c54600c5eca30120c17b62041c5f155047ef410b6d63968905e76faec203ae.apk) · [Windows Setup herunterladen](https://github.com/byJStudios/Skolary/releases/download/stable-b96/Skolary-windows-x64-b35a2cdff7775a13502d84e1b5640e1a14350890a57059f3317c1f5a13a2d13e.exe) · [Skolary im Browser öffnen](https://skolary-jstudios.pages.dev/private-preview/) · [SHA256SUMS.txt](https://github.com/byJStudios/Skolary/releases/download/stable-b96/SHA256SUMS.txt)
+
+## Pilot-Migrationsrelease
+
+[Skolary v1.1.0 b96 - Public OTA](https://github.com/byJStudios/Skolary/releases/tag/pilot-b96) · 17.12.2026 · für bestehende Pilot-Clients; neue Installationen verwenden Stable.
 
 ## Frühere stabile Versionen
 
 | Version | Build | Veröffentlicht (UTC) |
 |---|---:|---|
+| [Skolary v1.0.3 b83](https://github.com/byJStudios/Skolary/releases/tag/pilot-b83) | 83 | 09.12.2026 |
 | [Skolary v1.0.2 b82](https://github.com/byJStudios/Skolary/releases/tag/pilot-b82) | 82 | 09.12.2026 |
 | [Skolary v1.0.1 b81](https://github.com/byJStudios/Skolary/releases/tag/pilot-b81) | 81 | 08.12.2026 |
 

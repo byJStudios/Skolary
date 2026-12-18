@@ -10,7 +10,7 @@ Im Quellcodeverzeichnis ausführen:
 
     powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File scripts/Validate.ps1
 
-Ein generischer Android-Testbuild mit synthetischen Daten lässt sich folgendermaßen erstellen. Für die native Version b83 den Branch release/b83-source auschecken; dies ist keine Freigabe zur Distribution eines neuen nativen b84-Pakets:
+Ein generischer Android-Testbuild mit synthetischen Daten lässt sich folgendermaßen erstellen. Für den exakten b96-Quellstand den Tag stable-b96 auschecken; dies ist keine Freigabe für eine neue Distribution:
 
     flutter build apk --release --target-platform=android-arm64 --dart-define=SKOLARY_TESTER_BUILD=true
 
@@ -28,6 +28,7 @@ Die serverseitige Zulassung benötigt eine entsprechende verifizierte Client-Bin
 - release/b83-source: archivierter nativer Quellstand zu v1.0.3+83.
 - release/b84-source: ursprünglicher korrespondierender PWA-Quellstand v1.0.4+84 (14.12.2026), unverändert archiviert.
 - release/b84-source-a05: exakter korrespondierender Quellstand der PWA b84 nach A-05 (15.12.2026). Public main enthält zusätzlich die korrigierte öffentliche Negativtest-Fixture und Dokumentation; native Pakete wurden nicht neu gebaut.
+- stable-b96 und pilot-b96: korrespondierender Quellcommit `bcaa19fdde9a0bccb9b971706d6439bb61d5db48` für die veröffentlichten nativen b96-Pakete und PWA b96.
 - main: gepflegter öffentlicher Quellstand mit separater Plattformversionierung. Historische Release-Tags und der signierte native Katalog bleiben unverändert.
 - Keine automatische Produktivveröffentlichung aus einem öffentlichen Checkout.
 
@@ -43,7 +44,7 @@ PUBLIC_VALIDATION_OK / Public_Validation_Status.txt bezeichnet ausschließlich �
 
 Für die PWA enthalten scripts/Build-PrivateWebPreview.ps1, scripts/web-auth-preview/ und scripts/web-private-preview/ die relevanten Build- und Laufzeitquellen. Verwende die Deployment-Beispielkonfiguration mit eigenen autorisierten Registrierungen und die dokumentierten lokalen Testmodi; echte Schulkonfiguration, private Schlüssel, private Freigabedatensätze und Betriebsdaten sind nicht Teil des Quellstands. Die JStudios-Produktionsfreigabe ist kein öffentliches Build-Ziel.
 
-Die Versionsübersicht und docs/public-release.json führen die nativen Download-Artefakte weiterhin auf b83; docs/pwa-release.json führt die Web-Version separat. Der Präsentationsgenerator aktualisiert nur den nativen markierten Release-Bereich; die PWA-Zeile ist separat.
+Die Versionsübersicht und docs/public-release.json führen die nativen Download-Artefakte auf b96; docs/pwa-release.json führt die Web-Version separat ebenfalls auf b96. Der Präsentationsgenerator aktualisiert nur den nativen markierten Release-Bereich; die PWA-Zeile ist separat.
 
 ### Web-Build nachvollziehen (lokale Compile-Prüfung)
 
@@ -60,7 +61,7 @@ Compile-Prüfung nicht auf einem öffentlichen Origin bereitstellen.
     powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File scripts/Build-PrivateWebPreview.ps1 -PilotCompileCheck -OutputRoot C:/SkolaryBuild
 
 Dies ist ein lokaler Testbuild, nicht das produktive Release-Artefakt.
-Die produktive b84-Konfiguration aktiviert den Stable-Web-Writer und das
+Die historische produktive b84-Konfiguration aktivierte den Stable-Web-Writer und das
 parallele Signaturportal über den separat geprüften Release-Pfad; die
 korrespondierenden Build-Skripte und Feature-Flags sind enthalten. Für eigene
 Dienste sind eigene autorisierte Registrierungen, Schlüssel und Vertrauensanker
@@ -81,4 +82,4 @@ and injects the same immutable reference into the Web-only source buttons.
 For a local compile, supply the public source checkout's git rev-parse HEAD.
 A production build additionally requires the existing private release gates
 and verification that the corresponding source is anonymously available.
-A-05 is deployed as the same PWA version 1.0.4+84. The original b84 source branch remains unchanged. The frozen A-05 branch is the exact corresponding source; use maintained main for the updated public validation fixture.
+A-05 was deployed as PWA version 1.0.4+84. The current published release is 1.1.0+96 (stable-b96). The original b84 source branch remains unchanged. The frozen A-05 branch is the exact corresponding source; use maintained main for the updated public validation fixture.

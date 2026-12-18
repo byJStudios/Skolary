@@ -16,7 +16,7 @@ Nach abgeschlossener und verifizierter Veröffentlichung auf Basis des aktuellen
     python scripts/refresh-public-presentation.py
     python scripts/refresh-public-presentation.py --check
 
-Das Skript liest veröffentlichte GitHub-Release-Metadaten, prüft den aktiven Pilot-Katalog nur lesend und aktualisiert markierte Bereiche von README, RELEASES, CHANGELOG, die Versionsgrafiken und docs/public-release.json. Archiv-Prereleases sind nicht als Stable zulässig; die historischen Identitäten bleiben erhalten. Fehler führen zu einem Abbruch ohne Veränderungen an Release-Artefakten. Der Katalogabgleich ersetzt keine Signaturprüfung der Release-Pipeline.
+Das Skript liest veröffentlichte GitHub-Release-Metadaten, prüft den aktiven Stable-Katalog (bei historischen Pilot-Releases den Pilot-Katalog) nur lesend und aktualisiert markierte Bereiche von README, RELEASES, CHANGELOG, die Versionsgrafiken und docs/public-release.json. Archiv-Prereleases sind nicht als Stable zulässig; die historischen Identitäten bleiben erhalten. Fehler führen zu einem Abbruch ohne Veränderungen an Release-Artefakten. Der Katalogabgleich ersetzt keine Signaturprüfung der Release-Pipeline.
 
 Die Aktualisierung erfolgt als separater Dokumentationscommit erst nach den bestehenden Release-Gates. Nicht während der Veröffentlichung ausführen. Der öffentliche Source-Export muss sämtliche Präsentationsdateien beibehalten; eine spätere Pipeline-Integration ist vor Produktivaktivierung zu prüfen. Der Release-Index darf nicht aus GitHubs Veröffentlichungsreihenfolge rekonstruiert werden.
 
@@ -25,3 +25,7 @@ Die Aktualisierung erfolgt als separater Dokumentationscommit erst nach den best
 Die hochauflösenden PNGs sind die Klickziele. WebP-Vorschauen reduzieren die Ladezeit. Alle UI-Daten stammen aus der separaten Showcase-Umgebung; die Bilder dokumentieren die tatsächliche Oberfläche.
 
 Die Produktpräsentation wird ohne externe Grafikdienste gepflegt.
+
+## Release-Engineering-Learning b96
+
+Die immutable b96-Releases enthalten nur digestgebundene OTA-Dateinamen und SHA256SUMS.txt. Die öffentliche Präsentation verlinkt diese stabilen Dateien mit lesbaren Linktexten; bestehende Assets oder Tags werden nicht umbenannt oder ersetzt. Bei künftigen Veröffentlichungen vor dem Aktivieren der Immutability sowohl digestgebundene OTA-Dateien als auch lesbare manuelle APK-/Setup-Dateien (byteidentisch, Hash und Größe geprüft) bereitstellen, Prüfsummen für alle angebotenen Dateien abgleichen und Stable explizit als Latest setzen. Pilot-Migrationsreleases bleiben separat erhalten. Präsentations- und Website-Audit-Verträge vor Veröffentlichung mit den tatsächlichen Asset-Namen prüfen; der Stable-Titel `Skolary v<Version> b<Build> - Stable OTA` bleibt für die Versionszuordnung erhalten.

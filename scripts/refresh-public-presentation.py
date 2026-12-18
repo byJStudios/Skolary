@@ -5,7 +5,8 @@ import argparse, datetime as dt, json, os, re, urllib.request, html, base64
 ROOT=Path(__file__).resolve().parents[1]
 REPO='byJStudios/Skolary'
 API='https://api.github.com/repos/'+REPO
-TAG=re.compile(r'pilot-b([0-9]+)\Z')
+TAG=re.compile(r'(?:pilot|stable)-b([0-9]+)\Z')
+DIGEST=re.compile(r'Skolary-(android-arm64|windows-x64)-([0-9a-f]{64})\.(apk|exe)\Z')
 MANUAL=re.compile(r'Skolary-v([0-9]+\.[0-9]+\.[0-9]+)-b([0-9]+)-(Android-arm64\.apk|Windows-x64-Setup\.exe)\Z')
 def get(path):
     headers={'User-Agent':'Skolary-Documentation','Accept':'application/vnd.github+json'}
@@ -24,8 +25,13 @@ def prepare(latest, releases, old_readme,old_index,old_changelog):
     bytag={r['tag_name']:r for r in releases if not r['draft']}
     if len(bytag)!=len([r for r in releases if not r['draft']]):raise ValueError('Duplicate release tags')
     tag=latest['tag_name'];m=TAG.fullmatch(tag)
-    if not m or latest['draft'] or latest['prerelease'] or tag not in bytag or bytag[tag]['prerelease']:raise ValueError('Latest is not a stable public pilot release')
+    if not m or latest['draft'] or latest['prerelease'] or tag not in bytag or bytag[tag]['prerelease']:raise ValueError('Latest is not a stable public release')
     build=int(m.group(1))
+    if tag.startswith('pilot-') and 'stable-b'+str(build) in bytag:
+        raise ValueError('Stable release must be Latest, not its Pilot migration release')
+    title=re.search(r'\bv([0-9]+\.[0-9]+\.[0-9]+)\s+b'+str(build)+r'\b',latest['name'])
+    if not title:raise ValueError('Latest name mismatch')
+    title_version=title.group(1)
     found={}
     for asset in latest['assets']:
         match=MANUAL.fullmatch(asset['name'])
@@ -35,7 +41,19 @@ def prepare(latest, releases, old_readme,old_index,old_changelog):
         expected=f'https://github.com/{REPO}/releases/download/{tag}/{asset["name"]}'
         if asset['browser_download_url']!=expected:raise ValueError('Unexpected URL')
         found[platform]=(version,expected)
-    if not found or len({v for v,_ in found.values()})!=1:raise ValueError('No unambiguous manual platform files')
+    # Immutable releases may only have digest-bound downloads; prefer readable aliases.
+    fallback={}
+    for asset in latest['assets']:
+        match=DIGEST.fullmatch(asset['name'])
+        if not match:continue
+        target,digest,ext=match.groups()
+        platform={'android-arm64':'Android-arm64.apk','windows-x64':'Windows-x64-Setup.exe'}[target]
+        if ext!=platform.rsplit('.',1)[1] or platform in fallback or asset.get('state')!='uploaded' or not asset['size']:raise ValueError('Ambiguous/incomplete digest-bound artifact')
+        expected=f'https://github.com/{REPO}/releases/download/{tag}/{asset["name"]}'
+        if asset['browser_download_url']!=expected or asset.get('digest')!='sha256:'+digest:raise ValueError('Unexpected URL or digest')
+        fallback[platform]=(title_version,expected)
+    for platform,value in fallback.items():found.setdefault(platform,value)
+    if not found or len({v for v,_ in found.values()})!=1:raise ValueError('No unambiguous platform files')
     version=next(iter(found.values()))[0]
     if not re.search(rf'\bv{re.escape(version)}\s+b{build}\b',latest['name']):raise ValueError('Latest name mismatch')
     checksum=next((x for x in latest['assets'] if x['name']=='SHA256SUMS.txt' and x.get('state')=='uploaded' and x['size']>0),None)
@@ -46,7 +64,10 @@ def prepare(latest, releases, old_readme,old_index,old_changelog):
     if historical!=archive or any(not bytag[t]['prerelease'] for t in archive):raise ValueError('Archive differs from verified historical index')
     regular=[r for t,r in bytag.items() if TAG.fullmatch(t)]
     if {r['tag_name'] for r in regular}|archive!=set(bytag):raise ValueError('Unclassified release')
+    migrations=[r for r in regular if r['tag_name'].startswith('pilot-') and 'stable-b'+TAG.fullmatch(r['tag_name']).group(1) in bytag]
+    regular=[r for r in regular if r not in migrations]
     regular.sort(key=lambda r:int(TAG.fullmatch(r['tag_name']).group(1)),reverse=True)
+    migrations.sort(key=lambda r:int(TAG.fullmatch(r['tag_name']).group(1)),reverse=True)
     datestr=date(latest)
     # No hard-coded version numbers in the user-facing source.
     label=f'v{version} · Build {build} · Stable · {datestr}'
@@ -58,6 +79,8 @@ def prepare(latest, releases, old_readme,old_index,old_changelog):
     intro+=' · '.join(f'[{title}]({u})' for _,u,title in urls)+f' · [SHA256SUMS.txt]({checksum["browser_download_url"]})\n\n'
     def table(title,rows):
         return f'## {title}\n\n'+('| Version | Build | Veröffentlicht (UTC) |\n|---|---:|---|\n'+''.join(f'| {link(r)} | {TAG.fullmatch(r["tag_name"]).group(1)} | {date(r)} |\n' for r in rows) if rows else 'Noch keine weiteren Versionen.\n')+'\n'
+    if migrations:
+        intro+='## Pilot-Migrationsrelease\n\n'+''.join(f'{link(r)} · {date(r)} · für bestehende Pilot-Clients; neue Installationen verwenden Stable.\n\n' for r in migrations)
     intro+=table('Frühere stabile Versionen',[r for r in regular if not r['prerelease'] and r['tag_name']!=tag])+table('Public Betas und Vorabversionen',[r for r in regular if r['prerelease']])
     changes='Die Release Notes dokumentieren die Änderungen je Version.\n\n'+''.join(f'- {link(r)} – {date(r)}\n' for r in regular)
     files={'README.md':block(old_readme,'release-presentation',body),'RELEASES.md':block(old_index,'release-index',intro),'CHANGELOG.md':block(old_changelog,'changelog',changes)}
@@ -75,19 +98,20 @@ def main():
             rows=get(f'/releases?per_page=100&page={page}');releases+=rows
             if len(rows)<100:break
         else:raise ValueError('Release pagination exceeded')
-    # Update only after the stable release's native pilot catalog is activated.
+    # Update only after the latest release's corresponding native catalog is activated.
     # This is a read-only consistency guard, not a substitute for release signature checks.
     if not args.snapshot:
         with urllib.request.urlopen(urllib.request.Request(
-            'https://raw.githubusercontent.com/'+REPO+'/main/channels/pilot/manifest.json',
+            'https://raw.githubusercontent.com/'+REPO+'/main/channels/'+latest['tag_name'].split('-')[0]+'/manifest.json',
             headers={'User-Agent':'Skolary-Documentation'}),timeout=30) as f:
             envelope=json.load(f)
         encoded=envelope['payload']
         payload=json.loads(base64.urlsafe_b64decode(encoded+'='*(-len(encoded)%4)))
         m=TAG.fullmatch(latest['tag_name'])
-        catalog_tag='pilot-b'+str(payload['build'])
+        channel=latest['tag_name'].split('-')[0]
+        catalog_tag=channel+'-b'+str(payload['build'])
         catalog_release=next((r for r in releases if r['tag_name']==catalog_tag and not r['draft']),None)
-        if not m or payload['channel']!='pilot' or catalog_release is None or payload['build']<int(m.group(1)):
+        if not m or payload['channel']!=channel or catalog_release is None or payload['build']<int(m.group(1)):
             raise ValueError('Latest release has not reached the public native catalog')
         if payload['build']>int(m.group(1)) and not catalog_release['prerelease']:
             raise ValueError('Stable release and active catalog disagree')
