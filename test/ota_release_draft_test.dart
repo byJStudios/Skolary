@@ -92,7 +92,7 @@ void main() {
     () async {
       final notes = Map<String, String>.from(
         jsonDecode(
-          await readSmall(File('docs/release-notes/b92.json'), 128 * 1024),
+          await readSmall(File('test/fixtures/ota-release-notes.json'), 128 * 1024),
         ) as Map,
       );
       expect(notes['de'], contains('Übergänge'));
