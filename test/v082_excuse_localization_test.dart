@@ -7,6 +7,7 @@ import 'package:schul_manager_2/core/excuse_strings.dart';
 import 'package:schul_manager_2/core/microsoft_user.dart';
 import 'package:schul_manager_2/features/excuses/excuses.dart';
 import 'package:schul_manager_2/features/excuses/signatures.dart';
+import 'package:schul_manager_2/features/excuses/signature_templates.dart';
 import 'package:shared_preferences_platform_interface/in_memory_shared_preferences_async.dart';
 import 'package:shared_preferences_platform_interface/shared_preferences_async_platform_interface.dart';
 
@@ -35,6 +36,7 @@ void main() {
           'to': 'END',
           'date': 'DATE',
           'count': '13',
+          'total': '17',
           'error': 'DETAIL',
           'label': 'TEMPLATE',
         });
@@ -69,6 +71,13 @@ void main() {
     final settings = AppSettingsController(storageScope: 'issued-date-fixture');
     await settings.load();
     await settings.setLanguage('de');
+    await settings.setExcuseIdentity({
+      'name': 'Test',
+      'dob': '01.01.2010',
+      'class': 'A',
+      'teachers': 'T',
+      'adult': 'false',
+    });
     addTearDown(settings.dispose);
     final today = DateTime.now();
     String format(DateTime date) =>
@@ -124,6 +133,13 @@ void main() {
       );
       await settings.load();
       await settings.setLanguage('de');
+      await settings.setExcuseIdentity({
+        'name': 'Test',
+        'dob': '01.01.2010',
+        'class': 'A',
+        'teachers': 'T',
+        'adult': 'false',
+      });
       addTearDown(settings.dispose);
       final strings = ExcuseStrings('de');
       await tester.pumpWidget(
@@ -142,14 +158,19 @@ void main() {
         TextFormField,
         strings(ExcuseMessage.hours),
       );
-      expect(name, findsOneWidget);
+      expect(name, findsNothing);
       expect(hours, findsOneWidget);
-      expect(tester.getRect(name).right, lessThan(tester.getRect(hours).left));
-      await tester.enterText(name, 'Fixture name');
+      expect(
+        tester.getRect(hours).right,
+        lessThan(
+          tester.getRect(find.text(strings(ExcuseMessage.signature))).left,
+        ),
+      );
+      await tester.enterText(hours, '12');
       await tester.pump();
       tester.view.physicalSize = const Size(390, 800);
       await tester.pumpAndSettle();
-      expect(find.text('Fixture name'), findsWidgets);
+      expect(find.text('12'), findsWidgets);
       expect(tester.takeException(), isNull);
     },
   );
@@ -220,14 +241,54 @@ void main() {
         expect(name, findsOneWidget);
         expect(find.text('Fixture name'), findsWidgets);
       }
+      for (final (field, value) in [
+        (ExcuseMessage.birthDate, '01.01.2010'),
+        (ExcuseMessage.schoolClass, 'A'),
+        (ExcuseMessage.teachers, 'T'),
+      ]) {
+        await tester.enterText(
+          find.widgetWithText(TextFormField, strings(field)),
+          value,
+        );
+      }
+      final save = find.text(strings(ExcuseMessage.identitySave));
+      await tester.ensureVisible(save);
+      await tester.tap(save);
+      await tester.pumpAndSettle();
+      expect(settings.excuseIdentity['name'], 'Fixture name');
+      expect(title, findsNothing);
+      expect(find.text(strings(ExcuseMessage.signature)), findsOneWidget);
       show.value = false;
       await tester.pumpAndSettle();
       expect(find.text('Other module'), findsOneWidget);
       expect(tester.takeException(), isNull);
       show.value = true;
       await tester.pumpAndSettle();
-      expect(name, findsOneWidget);
+      expect(name, findsNothing);
       expect(tester.takeException(), isNull);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: JStudiosV074Excuses(
+                settings: settings,
+                user: user,
+                identityOnly: true,
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(title);
+      await tester.pumpAndSettle();
+      expect(find.text('Fixture name'), findsWidgets);
+      expect(find.text(strings(ExcuseMessage.signature)), findsNothing);
+      await tester.enterText(name, 'Updated');
+      await tester.ensureVisible(save);
+      await tester.tap(save);
+      await tester.pumpAndSettle();
+      expect(settings.excuseIdentity['name'], 'Updated');
       await tester.pumpWidget(const SizedBox.shrink());
     },
   );
@@ -243,6 +304,13 @@ void main() {
       final settings = AppSettingsController(storageScope: 'excuse-$language');
       await settings.load();
       await settings.setLanguage(language);
+      await settings.setExcuseIdentity({
+        'name': 'Test',
+        'dob': '01.01.2010',
+        'class': 'A',
+        'teachers': 'T',
+        'adult': 'false',
+      });
       addTearDown(settings.dispose);
       final strings = ExcuseStrings(language);
       await tester.pumpWidget(
@@ -306,13 +374,19 @@ void main() {
       await tester.tap(register);
       await tester.pumpAndSettle();
       expect(find.text(strings(ExcuseMessage.registerTitle)), findsOneWidget);
-      expect(find.text(strings(ExcuseMessage.registerWarning)), findsOneWidget);
-      await tester.tap(find.text(strings(ExcuseMessage.cancel)));
-      await tester.pumpAndSettle();
       expect(
-        find.text(strings.format(ExcuseMessage.signatureCount, {'count': '0'})),
+        find.text(
+          strings(
+            SignatureTemplates.automatic
+                ? ExcuseMessage.signatureV3RegisterWarning
+                : ExcuseMessage.registerWarning,
+          ),
+        ),
         findsOneWidget,
       );
+      await tester.tap(find.text(strings(ExcuseMessage.cancel)));
+      await tester.pumpAndSettle();
+      expect(find.text(signatureSummary(0, language)), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
   }

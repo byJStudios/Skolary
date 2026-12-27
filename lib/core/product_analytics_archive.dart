@@ -365,36 +365,35 @@ final class OwnerAnalyticsArchiveSync extends ChangeNotifier {
       _requireActive();
       if (!refreshed.enabled) throw StateError('Owner archive disabled');
       status = refreshed;
-      // Ciphertext without any live source/key has no recoverable data.
-      // Remove only archive files from this exact namespace, bounded.
+      // A missing grant is not permission to remove existing OneDrive files.
       final obsolete = days
           .difference(refreshed.keyDays)
           .difference(refreshed.availableDays);
-      for (final day
-          in obsolete.where((day) => day <= refreshed.today - 2).take(14)) {
-        _requireActive();
-        await cloud.remove(day);
-        _requireActive();
-        days.remove(day);
-      }
       final known = days.intersection(refreshed.keyDays);
+      lastVerification = null;
       savedDays = known.length;
-      missingDays = refreshed.keyDays
-          .difference(days)
-          .difference(refreshed.availableDays)
-          .length;
+      missingDays =
+          obsolete.length +
+          refreshed.keyDays
+              .difference(days)
+              .difference(refreshed.availableDays)
+              .length;
       pendingDays = refreshed.availableDays.difference(known).length;
       if (known.isNotEmpty) {
         final latest = known.reduce((a, b) => a > b ? a : b);
         final file = await cloud.read(latest);
         _requireActive();
-        if (file == null) throw StateError('Archive file missing');
+        if (file == null) {
+          savedDays = known.length - 1;
+          missingDays++;
+          return;
+        }
         final keys = await fetchKeys(latest);
         _requireActive();
         lastVerification = await file.verify(keys);
         _requireActive();
       }
-      if (pendingDays == 0 && missingDays == 0 && obsolete.length <= 14) {
+      if (pendingDays == 0 && missingDays == 0 && obsolete.isEmpty) {
         await _prefs.setInt(_stamp, today);
       }
     } catch (_) {

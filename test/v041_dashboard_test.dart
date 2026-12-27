@@ -21,6 +21,9 @@ void main() {
     WidgetTester tester, {
     required double width,
     ValueChanged<int>? onNavigate,
+    Set<String> disabled = const {},
+    String language = 'de',
+    bool show = true,
   }) async {
     tester.view.devicePixelRatio = 1;
     tester.view.physicalSize = Size(width, 900);
@@ -30,7 +33,9 @@ void main() {
       tester.view.resetDevicePixelRatio();
     });
 
-    final settings = AppSettingsController(storageScope: 'v041-widget-test');
+    final settings = AppSettingsController(storageScope: 'v041-widget-test')
+      ..disabledNavigation = disabled
+      ..showQuickActions = show;
 
     addTearDown(settings.dispose);
 
@@ -40,7 +45,7 @@ void main() {
         home: Scaffold(
           body: JStudiosDashboard(
             settings: settings,
-            texts: const AppStrings('de'),
+            texts: AppStrings(language),
             onNavigate: onNavigate ?? (_) {},
           ),
         ),
@@ -86,5 +91,39 @@ void main() {
     expect(find.byKey(const ValueKey('v041-stat-attendance')), findsOneWidget);
 
     expect(find.byKey(const ValueKey('v041-stat-sync')), findsOneWidget);
+  });
+
+  testWidgets('shortcuts adapt to width and module settings', (tester) async {
+    final excuses = find.byKey(const ValueKey('v041-action-excuses'));
+    final attendance = find.byKey(const ValueKey('v041-action-attendance'));
+    for (final lang in AppStrings.languageNames.keys) {
+      await renderDashboard(tester, width: 390, language: lang);
+      await tester.ensureVisible(excuses);
+      expect(
+        find.descendant(
+          of: excuses,
+          matching: find.byIcon(Icons.draw_outlined),
+        ),
+        findsOneWidget,
+      );
+      expect(find.text(AppStrings(lang)('openExcuses')), findsOneWidget);
+      expect(
+        tester.getTopLeft(excuses).dy,
+        greaterThan(tester.getTopLeft(attendance).dy),
+      );
+    }
+    await renderDashboard(tester, width: 1100);
+    expect(tester.getCenter(excuses).dy, tester.getCenter(attendance).dy);
+    await renderDashboard(tester, width: 1100, disabled: {'excuses'});
+    expect(excuses, findsNothing);
+    expect(attendance, findsOneWidget);
+    await renderDashboard(
+      tester,
+      width: 1100,
+      disabled: {'excuses', 'grades', 'calendar'},
+    );
+    expect(find.text('Schnellzugriff'), findsNothing);
+    await renderDashboard(tester, width: 1100, show: false);
+    expect(excuses, findsNothing);
   });
 }

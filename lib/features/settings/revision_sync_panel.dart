@@ -545,26 +545,37 @@ class RevisionSyncPanel extends StatelessWidget {
     return '${material.formatShortDate(local)}, ${material.formatTimeOfDay(TimeOfDay.fromDateTime(local))}';
   }
 
-  String _status() {
+  String statusLabel() {
     if (!center.active) return _t(SyncMessage.sessionBlocked);
-    if (center.busy) return _t(SyncMessage.checking);
+    if (center.busy) return _t(SyncMessage.nativeBusy);
     if (center.failed) {
       return _t(SyncMessage.operationUnconfirmed);
     }
     if (center.result?.reason == RevisionReplicaBlockReason.historyCapacity) {
       return _t(SyncMessage.historyLimit);
     }
-    return switch (center.result?.status) {
+    final status = center.result?.status;
+    if (status == null ||
+        status == RevisionReplicaStatus.current ||
+        status == RevisionReplicaStatus.published ||
+        status == RevisionReplicaStatus.received) {
+      if (!center.attached) return _t(SyncMessage.nativeNotSetUp);
+      if (!center.enabled) return _t(SyncMessage.readyPaused);
+      if (center.dirty) return _t(SyncMessage.nativeLocalPending);
+    }
+    return switch (status) {
       RevisionReplicaStatus.current => _t(SyncMessage.current),
       RevisionReplicaStatus.published => _t(SyncMessage.revisionPublished),
       RevisionReplicaStatus.received => _t(SyncMessage.revisionReceived),
       RevisionReplicaStatus.conflict => _t(SyncMessage.conflict),
       RevisionReplicaStatus.pending => _t(SyncMessage.confirmationPending),
-      RevisionReplicaStatus.blocked => _t(SyncMessage.syncBlocked),
-      _ =>
-        center.attached
-            ? _t(SyncMessage.readyPaused)
-            : _t(SyncMessage.migrationRequired),
+      RevisionReplicaStatus.paused => _t(SyncMessage.readyPaused),
+      RevisionReplicaStatus.blocked => _t(switch (center.result?.reason) {
+        RevisionReplicaBlockReason.connection => SyncMessage.nativeConnection,
+        RevisionReplicaBlockReason.authorization => SyncMessage.nativeReconnect,
+        _ => SyncMessage.syncBlocked,
+      }),
+      null => _t(SyncMessage.nativeUnchecked),
     };
   }
 
@@ -579,14 +590,18 @@ class RevisionSyncPanel extends StatelessWidget {
           ListTile(
             contentPadding: EdgeInsets.zero,
             leading: Icon(
-              center.result?.status == RevisionReplicaStatus.current
+              center.result?.status == RevisionReplicaStatus.current &&
+                      center.enabled &&
+                      !center.dirty &&
+                      !center.failed &&
+                      !center.busy
                   ? Icons.check_circle_outline
                   : Icons.cloud_sync_outlined,
             ),
-            title: Text(_status()),
+            title: Text(statusLabel()),
             subtitle: Text(
               center.lastConfirmed == null
-                  ? _t(SyncMessage.revisionPreview)
+                  ? _t(SyncMessage.nativeNoConfirmed)
                   : '${_t(SyncMessage.lastConfirmed)}: ${_formatDate(context, center.lastConfirmed!)}',
             ),
           ),
@@ -838,7 +853,10 @@ class RevisionSyncBadge extends StatelessWidget {
       final status = center.result?.status;
       final icon = center.busy
           ? Icons.sync
-          : status == RevisionReplicaStatus.current
+          : status == RevisionReplicaStatus.current &&
+                center.enabled &&
+                !center.dirty &&
+                !center.failed
           ? Icons.check_circle_outline
           : status == RevisionReplicaStatus.blocked ||
                 status == RevisionReplicaStatus.conflict

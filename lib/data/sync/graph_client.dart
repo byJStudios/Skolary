@@ -6,6 +6,12 @@ import 'package:http/http.dart' as http;
 import '../../core/platform/native_errors.dart';
 import 'revision_signed_url_policy.dart';
 
+/// Presentation only. Never infer connectivity from free-form error messages.
+bool isSyncConnectionFailure(Object error) =>
+    error is TimeoutException ||
+    error is http.ClientException ||
+    isSocketFailure(error);
+
 /// Graph transport is limited to this app's own OneDrive AppRoot.
 /// No generic OneDrive browsing or broad Files.ReadWrite permission is needed.
 class JStudiosV080GraphFile {

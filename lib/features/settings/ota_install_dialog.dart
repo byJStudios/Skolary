@@ -1,6 +1,11 @@
+import 'ota_surface.dart';
+import 'ota_text.dart';
+
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
+
+import '../../shared/design/glass_theme.dart';
 
 import '../../core/updates/ota_install_preparation.dart';
 import '../../core/updates/ota_workspace_visibility.dart';
@@ -34,7 +39,7 @@ class _OtaInstallDialogState extends State<OtaInstallDialog>
   OtaPreparedWorkspace? _heldAfterLaunch;
 
   OtaInstallModel get controller => widget.controller;
-  String t(String de, String en) => widget.language == 'de' ? de : en;
+  String t(OtaText key) => key.inLanguage(widget.language);
 
   bool _safe() =>
       mounted &&
@@ -145,30 +150,12 @@ class _OtaInstallDialogState extends State<OtaInstallDialog>
   }
 
   String _message() => switch (_outcome) {
-    OtaInstallOutcome.launched => t(
-      'Setup gestartet. Skolary wird geschlossen. Folge dem Installationsdialog.',
-      'Setup started. Skolary will close. Follow the installer dialog.',
-    ),
-    OtaInstallOutcome.completed => t(
-      'Android meldet die Installation als abgeschlossen. Öffne Skolary erneut.',
-      'Android reports installation complete. Open Skolary again.',
-    ),
-    OtaInstallOutcome.cancelled => t(
-      'Update abgebrochen.',
-      'Update cancelled.',
-    ),
-    OtaInstallOutcome.sourcePermissionRequired => t(
-      'Erlaube Skolary in den Android-Einstellungen die Installation von Apps aus dieser Quelle. Starte die Installation danach erneut.',
-      'Allow Skolary to install apps from this source in Android settings, then retry installation.',
-    ),
-    OtaInstallOutcome.ended => t(
-      'Die Installationssession wurde beendet. Prüfe die installierte Version.',
-      'The installation session ended. Check the installed version.',
-    ),
-    _ => t(
-      'Update nicht abgeschlossen. Versuche es erneut.',
-      'Update not completed. Try again.',
-    ),
+    OtaInstallOutcome.launched => t(OtaText.setup),
+    OtaInstallOutcome.completed => t(OtaText.completed),
+    OtaInstallOutcome.cancelled => t(OtaText.cancelled),
+    OtaInstallOutcome.sourcePermissionRequired => t(OtaText.permission),
+    OtaInstallOutcome.ended => t(OtaText.ended),
+    _ => t(OtaText.failed),
   };
 
   @override
@@ -190,55 +177,62 @@ class _OtaInstallDialogState extends State<OtaInstallDialog>
   @override
   Widget build(BuildContext context) => PopScope(
     canPop: !_running && _heldAfterLaunch == null,
-    child: AlertDialog(
-      title: Text(t('Skolary aktualisieren', 'Update Skolary')),
+    child: OtaSurface(
+      key: const ValueKey('ota-install-surface'),
+      icon: const Icon(Icons.system_update_alt),
+      title: Text(t(OtaText.title)),
       content: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          if (controller.manifest case final offer?) ...[
+            OtaVersions(widget.language, offer: offer),
+            const SizedBox(height: 16),
+          ],
           if (_running) ...[
-            LinearProgressIndicator(
-              value:
-                  !_handoff &&
-                      controller.phase == OtaPhase.downloading &&
-                      controller.total > 0
-                  ? (controller.received / controller.total)
-                        .clamp(0, 1)
-                        .toDouble()
-                  : null,
-            ),
+            if (!_handoff && controller.phase == OtaPhase.downloading)
+              OtaProgress(controller, widget.language)
+            else
+              LinearProgressIndicator(
+                color: JStudiosV073GlassTheme.illustration(context),
+              ),
             const SizedBox(height: 12),
             Text(
               _cancelled
-                  ? t('Update wird abgebrochen …', 'Cancelling update …')
+                  ? t(OtaText.cancelling)
                   : _handoff
-                  ? t(
-                      'Installation wird gestartet …',
-                      'Starting installation …',
-                    )
+                  ? t(OtaText.starting)
                   : controller.phase == OtaPhase.downloading
-                  ? t('Update wird heruntergeladen …', 'Downloading update …')
-                  : t('Update wird vorbereitet …', 'Preparing update …'),
+                  ? t(OtaText.downloading)
+                  : t(OtaText.preparing),
             ),
           ] else
             Text(_message()),
+          if (controller.manifest case final offer?) ...[
+            const SizedBox(height: 16),
+            Text(
+              t(OtaText.news),
+              style: Theme.of(context).textTheme.titleSmall,
+            ),
+            Text(offer.notes[widget.language] ?? offer.notes['en']!),
+          ],
         ],
       ),
       actions: [
         if (_running)
           TextButton(
             onPressed: _cancelled ? null : _cancel,
-            child: Text(t('Abbrechen', 'Cancel')),
+            child: Text(t(OtaText.cancel)),
           )
         else if (_heldAfterLaunch == null) ...[
           if (_outcome == OtaInstallOutcome.sourcePermissionRequired)
             FilledButton(
               onPressed: _openingSettings ? null : _settings,
-              child: Text(t('Android-Einstellungen', 'Android settings')),
+              child: Text(t(OtaText.settings)),
             ),
           TextButton(
             onPressed: () => Navigator.of(context).pop(),
-            child: Text(t('Schließen', 'Close')),
+            child: Text(t(OtaText.close)),
           ),
         ],
       ],

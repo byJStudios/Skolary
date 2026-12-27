@@ -4,6 +4,24 @@ import 'package:schul_manager_2/core/product_analytics.dart';
 import 'package:schul_manager_2/core/product_analytics_panel.dart';
 
 void main() {
+  test('Windows firmware placeholders do not replace genuine models', () {
+    for (final name in [
+      ' System Product Name ',
+      'ASUS System Product Name',
+      'Default string',
+      'To Be Filled By O.E.M.',
+      'System manufacturer',
+    ]) {
+      expect(
+        productDeviceDisplayName(name, ProductPlatform.windows),
+        'Windows-PC',
+      );
+    }
+    expect(
+      productDeviceDisplayName('Surface Pro', ProductPlatform.windows),
+      'Surface Pro',
+    );
+  });
   test('web device labels distinguish installed PWA and browser tabs', () {
     expect(
       productDeviceDisplayName(

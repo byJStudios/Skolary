@@ -89,10 +89,14 @@ class SkolaryAcknowledgementsPage extends StatelessWidget {
     );
   }
 
-  Future<void> _openMorphe(BuildContext context, String error) async {
+  Future<void> _openProject(
+    BuildContext context,
+    String error,
+    String repository,
+  ) async {
     try {
       if (await launchUrl(
-        Uri.parse('https://github.com/MorpheApp'),
+        Uri.parse('https://github.com/$repository'),
         mode: LaunchMode.externalApplication,
       )) {
         return;
@@ -157,9 +161,39 @@ class SkolaryAcknowledgementsPage extends StatelessWidget {
                       Text(copy.thanks),
                       const SizedBox(height: 12),
                       TextButton.icon(
-                        onPressed: () => _openMorphe(context, copy.linkError),
+                        onPressed: () =>
+                            _openProject(context, copy.linkError, 'MorpheApp'),
                         icon: const Icon(Icons.open_in_new),
                         label: const Text('MorpheApp · GitHub'),
+                      ),
+                    ],
+                  ),
+                ),
+                section(
+                  'Mornye',
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        const {
+                          "de": "Ein besonderer Dank gilt dem Mornye-Team für die wertvolle Inspiration und den gegenseitigen Austausch. JStudios unterstützt Mornye und die Idee, dass unabhängige Entwickler zusammenhalten und voneinander lernen.",
+                          "en": "Special thanks to the Mornye team for the inspiration and the ideas we’ve shared. JStudios supports Mornye and believes independent developers should help and learn from each other.",
+                          "lb": "E besonnesche Merci un d’Mornye-Team fir d’Inspiratioun an den Austausch. JStudios ënnerstëtzt Mornye an d’Iddi, datt onofhängeg Entwéckler zesummenhalen a vunenee léieren.",
+                          "ru": "Особая благодарность команде Mornye за вдохновение и обмен идеями. JStudios поддерживает Mornye и идею взаимопомощи и обмена опытом между независимыми разработчиками.",
+                          "pl": "Szczególne podziękowania dla zespołu Mornye za inspirację i wymianę pomysłów. JStudios wspiera Mornye i ideę wzajemnej pomocy oraz nauki wśród niezależnych twórców.",
+                          "tr": "İlham ve fikir alışverişi için Mornye ekibine özel teşekkürler. JStudios, Mornye’yi ve bağımsız geliştiricilerin birbirini destekleyip birbirinden öğrenmesini savunuyor.",
+                          "uk": "Особлива подяка команді Mornye за натхнення й обмін ідеями. JStudios підтримує Mornye та ідею взаємодопомоги й обміну досвідом між незалежними розробниками.",
+                        }[language]!,
+                      ),
+                      const SizedBox(height: 12),
+                      TextButton.icon(
+                        onPressed: () => _openProject(
+                          context,
+                          copy.linkError,
+                          'mornyeapp/Mornye',
+                        ),
+                        icon: const Icon(Icons.open_in_new),
+                        label: const Text('Mornye · GitHub'),
                       ),
                     ],
                   ),
@@ -210,9 +244,9 @@ class SkolaryAcknowledgementsPage extends StatelessWidget {
                       Text(copy.betaThanks),
                       const SizedBox(height: 12),
                       for (final name in const [
-                        'Maximilian Makarow',
-                        'Maksim Schneider',
                         'Leon Bossert',
+                        'Maksim Schneider',
+                        'Maximilian Makarow',
                       ])
                         Padding(
                           padding: const EdgeInsets.only(bottom: 4),

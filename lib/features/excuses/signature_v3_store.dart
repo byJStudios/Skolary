@@ -210,7 +210,11 @@ class JStudiosSignatureV3Store implements SignatureV3Store {
       _serial(() async {
         final current = await _read();
         final entries = Map<String, String>.of(current.snapshot.entries);
-        if (entries.length >= 15) throw StateError('Maximum 15 signatures');
+        if (entries.length >= SignatureVaultCodec.capacity) {
+          throw StateError(
+            'Maximum ${SignatureVaultCodec.capacity} signatures',
+          );
+        }
         var index = 1;
         while (entries.containsKey('Unterschrift $index')) {
           index++;

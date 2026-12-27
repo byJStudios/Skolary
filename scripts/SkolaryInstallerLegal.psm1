@@ -22,7 +22,7 @@ function Read-SkolaryInstallerLegalBundle {
     if ($null -eq $bundle -or $bundle -is [array] -or
         @($bundle.PSObject.Properties.Name).Count -ne 3 -or
         @($bundle.PSObject.Properties.Name | Where-Object { $_ -cnotin @('schema','terms','privacy') }).Count -ne 0 -or
-        $bundle.schema -isnot [int] -or $bundle.schema -ne 1) { throw 'Unknown legal bundle schema.' }
+        ($bundle.schema -isnot [int] -and $bundle.schema -isnot [long]) -or $bundle.schema -ne 1) { throw 'Unknown legal bundle schema.' }
     foreach ($kind in @('terms','privacy')) {
         $doc = $bundle.$kind
         if ($null -eq $doc -or @($doc.PSObject.Properties.Name).Count -ne 4 -or

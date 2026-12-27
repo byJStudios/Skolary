@@ -1,3 +1,5 @@
+import '../domain/sync/profile_document.dart' show ProfileField;
+import 'navigation/windows_caption.dart';
 import '../core/sync_strings.dart';
 import '../shared/widgets/floating_modal_sheet.dart';
 import '../shared/widgets/skolary_wordmark.dart';
@@ -15,6 +17,7 @@ import 'package:material_ui/material_ui.dart';
 import '../features/settings/skolary_acknowledgements.dart';
 
 import '../core/app_settings.dart';
+import '../core/backup_strings.dart';
 import '../core/app_strings.dart';
 import '../core/excuse_strings.dart';
 import '../core/shell_strings.dart';
@@ -33,12 +36,12 @@ import 'navigation/adaptive_navigation.dart';
 import 'navigation/navigation_gestures.dart';
 import '../shared/layout/flex_mode.dart';
 import '../shared/layout/flex_layout.dart';
-import '../features/settings/flex_settings.dart';
 import '../shared/layout/flex_module.dart';
 import '../features/school/school_workspace.dart';
 import '../features/dashboard/school_overview.dart';
 import '../features/timetable/calendar_page.dart';
-import '../features/settings/settings_layout.dart';
+import '../features/settings/settings_browser.dart';
+import '../core/design_strings.dart';
 import '../features/settings/ota_update_panel.dart';
 import '../features/settings/ota_workspace_host.dart';
 import '../features/settings/web_workspace_update_host.dart';
@@ -58,6 +61,7 @@ import '../shared/design/color_pairs.dart';
 import '../features/settings/color_settings.dart';
 import '../features/excuses/excuses.dart';
 import '../features/excuses/signatures.dart';
+import '../features/excuses/signature_templates.dart';
 import '../features/settings/school_share_panel.dart';
 import '../features/assessments/assessments.dart';
 import '../features/settings/navigation_settings.dart';
@@ -67,8 +71,11 @@ import '../features/settings/private_web_storage_panel.dart';
 import '../features/settings/private_web_sync_inspection_panel.dart';
 import '../features/settings/private_web_receive_panel.dart';
 import '../data/sync/private_web_receive_coordinator.dart';
+import '../data/sync/private_web_receive_service.dart'
+    show PrivateWebReceiveStatus;
 import '../data/sync/private_web_sync_inspector.dart';
 import '../data/sync/sync_coordinator.dart';
+import '../data/sync/sync_service.dart' show JStudiosV080SyncStatus;
 import '../data/sync/revision_sync_session_controller.dart';
 import '../features/settings/revision_sync_panel.dart';
 
@@ -213,6 +220,7 @@ class _JStudiosLoginGateState extends State<JStudiosLoginGate> {
         brightness: Brightness.dark,
       ),
       themeMode: ThemeMode.system,
+      builder: windowsCaptionBuilder,
       home: Scaffold(
         body: Center(
           child: ConstrainedBox(
@@ -295,14 +303,17 @@ class SchulManagerApp extends StatelessWidget {
     required this.settings,
     this.user,
     this.profile,
+    this.profileStatus = ProfileUiMessage.photoLocal,
     this.onSaveProfile,
     this.onSignOut,
     this.profilePhoto,
     this.onOpenProfile,
+    this.onEditFullProfile,
     this.privateWebSyncInspect,
     this.privateWebReceive,
     this.revisionSync,
     this.revisionOnly = false,
+    this.overviewRepository,
     this.prepareRevision,
     this.onProductMetric,
     this.analyticsChoice,
@@ -311,14 +322,17 @@ class SchulManagerApp extends StatelessWidget {
   final AppSettingsController settings;
   final MicrosoftUser? user;
   final LocalUserProfile? profile;
+  final ProfileUiMessage profileStatus;
   final Future<void> Function(LocalUserProfile)? onSaveProfile;
   final VoidCallback? onSignOut;
   final Uint8List? profilePhoto;
   final void Function(BuildContext, bool)? onOpenProfile;
+  final Future<void> Function(BuildContext, [ProfileField?])? onEditFullProfile;
   final Future<PrivateWebSyncInspection> Function()? privateWebSyncInspect;
   final PrivateWebReceiveRunner? privateWebReceive;
   final RevisionSyncSessionController? revisionSync;
   final bool revisionOnly;
+  final JStudiosSchoolRepository? overviewRepository;
   final Future<void> Function()? prepareRevision;
   final ValueChanged<ProductMetric>? onProductMetric;
   final ProductAnalyticsChoiceController? analyticsChoice;
@@ -375,68 +389,72 @@ class SchulManagerApp extends StatelessWidget {
             final media = MediaQuery.of(context);
             final systemTextScale = media.textScaler.scale(14) / 14;
 
-            return LayoutBuilder(
-              builder: (context, constraints) {
-                final width = constraints.maxWidth;
-                final height = constraints.maxHeight;
-                final scale = settings.uiScale;
+            return windowsCaptionBuilder(
+              context,
+              LayoutBuilder(
+                builder: (context, constraints) {
+                  final width = constraints.maxWidth;
+                  final height = constraints.maxHeight;
+                  final scale = settings.uiScale;
 
-                if (!width.isFinite ||
-                    !height.isFinite ||
-                    width <= 0 ||
-                    height <= 0) {
-                  return child ?? const SizedBox.shrink();
-                }
+                  if (!width.isFinite ||
+                      !height.isFinite ||
+                      width <= 0 ||
+                      height <= 0) {
+                    return child ?? const SizedBox.shrink();
+                  }
 
-                final logicalWidth = width / scale;
-                final logicalHeight = height / scale;
+                  final logicalWidth = width / scale;
+                  final logicalHeight = height / scale;
 
-                final scaledMedia = media.copyWith(
-                  size: Size(logicalWidth, logicalHeight),
-                  padding: media.padding / scale,
-                  viewPadding: media.viewPadding / scale,
-                  viewInsets: media.viewInsets / scale,
-                  systemGestureInsets: media.systemGestureInsets / scale,
-                  textScaler: TextScaler.linear(
-                    settings.textScale * systemTextScale,
-                  ),
-                  boldText: settings.boldText || media.boldText,
-                  disableAnimations:
-                      settings.reduceMotion || media.disableAnimations,
-                );
-
-                final appContent = MediaQuery(
-                  data: scaledMedia,
-                  child: PrismPaletteHost(
-                    enabled: isOled,
-                    palette: darkTheme.extension<JStudiosV073GlassTheme>()!,
-                    reduceMotion:
+                  final scaledMedia = media.copyWith(
+                    size: Size(logicalWidth, logicalHeight),
+                    padding: media.padding / scale,
+                    viewPadding: media.viewPadding / scale,
+                    viewInsets: media.viewInsets / scale,
+                    systemGestureInsets: media.systemGestureInsets / scale,
+                    textScaler: TextScaler.linear(
+                      settings.textScale * systemTextScale,
+                    ),
+                    boldText: settings.boldText || media.boldText,
+                    disableAnimations:
                         settings.reduceMotion || media.disableAnimations,
-                    child: child ?? const SizedBox.shrink(),
-                  ),
-                );
+                  );
 
-                return SizedBox.expand(
-                  child: ClipRect(
-                    child: OverflowBox(
-                      alignment: Alignment.topLeft,
-                      minWidth: 0,
-                      minHeight: 0,
-                      maxWidth: double.infinity,
-                      maxHeight: double.infinity,
-                      child: Transform.scale(
+                  final appContent = MediaQuery(
+                    data: scaledMedia,
+                    child: PrismPaletteHost(
+                      enabled: isOled,
+                      palette: darkTheme.extension<JStudiosV073GlassTheme>()!,
+                      reduceMotion:
+                          settings.reduceMotion || media.disableAnimations,
+                      child: child ?? const SizedBox.shrink(),
+                    ),
+                  );
+
+                  return SizedBox.expand(
+                    child: ClipRect(
+                      child: OverflowBox(
                         alignment: Alignment.topLeft,
-                        scale: scale,
-                        child: SizedBox(
-                          width: logicalWidth,
-                          height: logicalHeight,
-                          child: appContent,
+                        minWidth: 0,
+                        minHeight: 0,
+                        maxWidth: double.infinity,
+                        maxHeight: double.infinity,
+                        child: Transform.scale(
+                          alignment: Alignment.topLeft,
+                          scale: scale,
+                          child: SizedBox(
+                            width: logicalWidth,
+                            height: logicalHeight,
+                            child: appContent,
+                          ),
                         ),
                       ),
                     ),
-                  ),
-                );
-              },
+                  );
+                },
+              ),
+              uiScale: settings.uiScale,
             );
           },
           home: ManagerHome(
@@ -445,13 +463,16 @@ class SchulManagerApp extends StatelessWidget {
             user: user,
             profile: profile,
             onSaveProfile: onSaveProfile,
+            profileStatus: profileStatus,
             onSignOut: onSignOut,
             profilePhoto: profilePhoto,
             onOpenProfile: onOpenProfile,
+            onEditFullProfile: onEditFullProfile,
             privateWebSyncInspect: privateWebSyncInspect,
             privateWebReceive: privateWebReceive,
             revisionSync: revisionSync,
             revisionOnly: revisionOnly,
+            overviewRepository: overviewRepository,
             prepareRevision: prepareRevision,
             onProductMetric: onProductMetric,
             analyticsChoice: analyticsChoice,
@@ -520,6 +541,10 @@ class SchulManagerApp extends StatelessWidget {
     }
 
     var theme = ThemeData(
+      expansionTileTheme: const ExpansionTileThemeData(
+        shape: Border(),
+        collapsedShape: Border(),
+      ),
       useMaterial3: true,
       colorScheme: colors,
       extensions: [glassTokens],
@@ -639,14 +664,17 @@ class ManagerHome extends StatefulWidget {
     AppStrings? texts,
     this.user,
     this.profile,
+    this.profileStatus = ProfileUiMessage.photoLocal,
     this.onSaveProfile,
     this.onSignOut,
     this.profilePhoto,
     this.onOpenProfile,
+    this.onEditFullProfile,
     this.privateWebSyncInspect,
     this.privateWebReceive,
     this.revisionSync,
     this.revisionOnly = false,
+    this.overviewRepository,
     this.prepareRevision,
     this.onProductMetric,
     this.analyticsChoice,
@@ -656,14 +684,17 @@ class ManagerHome extends StatefulWidget {
   final AppStrings texts;
   final MicrosoftUser? user;
   final LocalUserProfile? profile;
+  final ProfileUiMessage profileStatus;
   final Future<void> Function(LocalUserProfile)? onSaveProfile;
   final VoidCallback? onSignOut;
   final Uint8List? profilePhoto;
   final void Function(BuildContext, bool)? onOpenProfile;
+  final Future<void> Function(BuildContext, [ProfileField?])? onEditFullProfile;
   final Future<PrivateWebSyncInspection> Function()? privateWebSyncInspect;
   final PrivateWebReceiveRunner? privateWebReceive;
   final RevisionSyncSessionController? revisionSync;
   final bool revisionOnly;
+  final JStudiosSchoolRepository? overviewRepository;
   final Future<void> Function()? prepareRevision;
   final ValueChanged<ProductMetric>? onProductMetric;
   final ProductAnalyticsChoiceController? analyticsChoice;
@@ -674,10 +705,22 @@ class ManagerHome extends StatefulWidget {
 
 class _ManagerHomeState extends State<ManagerHome> {
   final _brandSession = SkolaryWordmarkSession();
+  // The navigation rail and dock host their content in different trees.
+  final _settingsSwitcher = GlobalKey();
   int selectedIndex = 0;
   final List<int> _moduleHistory = [];
   String _calendarFromDashboard = 'calendar';
   String _calendarRecordsFilter = 'all';
+  bool _editOverview = false;
+  bool _moduleSwipeAllowed = false;
+
+  bool get _canSwipeModule {
+    final route = ModalRoute.of(context);
+    return !_editGate.blocksModuleSwipe &&
+        route?.isCurrent == true &&
+        !route!.willHandlePopInternally;
+  }
+
   double _horizontalSwipeDistance = 0;
   int _pageSlideDirection = 1;
   final ValueNotifier<DateTime> _calendarDay = ValueNotifier(DateTime.now());
@@ -693,8 +736,8 @@ class _ManagerHomeState extends State<ManagerHome> {
     canBegin: () =>
         mounted &&
         !_preparingRevision &&
-        !(_syncCenter?.busy ?? false) &&
-        !(_revisionCenter?.busy ?? false) &&
+        !(_syncCenter?.exclusive ?? false) &&
+        !(_revisionCenter?.exclusive ?? false) &&
         !(_webReceive?.busy ?? false),
     onIdle: _retryWorkspaceSync,
   );
@@ -1021,6 +1064,11 @@ class _ManagerHomeState extends State<ManagerHome> {
   }
 
   void _backWithinApp() {
+    if ((selectedIndex == 5 || selectedIndex == 0) &&
+        ModalRoute.of(context)?.willHandlePopInternally == true) {
+      Navigator.of(context).pop();
+      return;
+    }
     while (_moduleHistory.isNotEmpty) {
       final previous = _moduleHistory.removeLast();
       if (previous != selectedIndex &&
@@ -1057,15 +1105,22 @@ class _ManagerHomeState extends State<ManagerHome> {
         _calendarRecordsFilter = 'all';
       }
     });
-    // Retry deferred imports when the workspace becomes safe, not when
-    // a specific destination happens to be selected.
-    _retryWorkspaceSync();
+    // Inline edit leases already retry deferred imports when released.
+    // Only the overview needs an additional freshness check on navigation.
+    if (index == 0 ||
+        _webReceive?.result?.status == PrivateWebReceiveStatus.paused ||
+        _syncCenter?.status == JStudiosV080SyncStatus.cloudPending) {
+      _retryWorkspaceSync();
+    }
   }
 
   /// Swipes follow the user's pinned module order, then remaining modules.
   /// Descendant horizontal scrolling controls keep their own gesture arena.
   void _openOverviewMetric(String destination) {
     switch (destination) {
+      case 'excuses':
+        if (widget.settings.isNavigationEnabled('excuses')) navigateTo(6);
+        return;
       case 'grades':
         navigateTo(1);
         return;
@@ -1106,7 +1161,12 @@ class _ManagerHomeState extends State<ManagerHome> {
     return label.split(' ').first;
   }
 
-  Future<void> _editProfile() async {
+  Future<void> _editProfile([ProfileField? field]) async {
+    final full = widget.onEditFullProfile;
+    if (full != null) {
+      await full(context, field);
+      return;
+    }
     final profile = widget.profile;
     final save = widget.onSaveProfile;
 
@@ -1169,7 +1229,12 @@ class _ManagerHomeState extends State<ManagerHome> {
                           labelText: ProfileUiStrings(
                             widget.settings.effectiveLanguage,
                           )(ProfileUiMessage.flag),
-                          prefixIcon: const Icon(Icons.flag_outlined),
+                          prefixIcon: Padding(
+                            padding: const EdgeInsets.all(9),
+                            child: europeanCountries.containsKey(country)
+                                ? JStudiosFlag(code: country, size: 28)
+                                : const Icon(Icons.public_outlined),
+                          ),
                         ),
                         items: [
                           for (final item in europeanCountries.entries)
@@ -1435,6 +1500,7 @@ class _ManagerHomeState extends State<ManagerHome> {
         }
       },
       content: AnimatedSwitcher(
+        key: _settingsSwitcher,
         duration: reduceMotion
             ? Duration.zero
             : const Duration(milliseconds: 210),
@@ -1462,7 +1528,7 @@ class _ManagerHomeState extends State<ManagerHome> {
         child: KeyedSubtree(
           key: ValueKey(selectedIndex),
           child: RepaintBoundary(
-            key: selectedIndex == 5 || selectedIndex == 6
+            key: const {1, 3, 4, 5, 6}.contains(selectedIndex)
                 ? ValueKey('module-stable-$selectedIndex')
                 : ValueKey(
                     'module-$selectedIndex-sync-${_syncCenter?.revision ?? 0}'
@@ -1472,6 +1538,15 @@ class _ManagerHomeState extends State<ManagerHome> {
             child: GestureDetector(
               key: const ValueKey('v075-module-swipe'),
               behavior: HitTestBehavior.translucent,
+              onHorizontalDragDown: (details) {
+                final media = MediaQuery.of(context);
+                final edge = media.systemGestureInsets;
+                final x = details.globalPosition.dx;
+                _moduleSwipeAllowed =
+                    _canSwipeModule &&
+                    x > edge.left &&
+                    x < media.size.width - edge.right;
+              },
               onHorizontalDragStart: (_) => _horizontalSwipeDistance = 0,
               onHorizontalDragUpdate: (details) =>
                   _horizontalSwipeDistance += details.primaryDelta ?? 0,
@@ -1480,7 +1555,9 @@ class _ManagerHomeState extends State<ManagerHome> {
                   distance: _horizontalSwipeDistance,
                   velocity: details.primaryVelocity ?? 0,
                 );
-                if (direction != null) {
+                if (direction != null &&
+                    _moduleSwipeAllowed &&
+                    _canSwipeModule) {
                   _navigateBySwipe(direction);
                 }
               },
@@ -1676,10 +1753,7 @@ class _ManagerHomeState extends State<ManagerHome> {
           mounted &&
           !_editGate.active &&
           !_preparingRevision &&
-          !(_syncCenter?.busy ?? false) &&
           !(_syncCenter?.conflictDialogOpen ?? false) &&
-          !(_revisionCenter?.busy ?? false) &&
-          !(signatureSync?.busy ?? false) &&
           ModalRoute.of(context)?.isCurrent == true,
       prepareWorkspace: prepareUpdate,
       child: navigation,
@@ -1723,13 +1797,16 @@ class _ManagerHomeState extends State<ManagerHome> {
                   '${a(AssessmentUiMessage.end)}: ${JStudiosV074ExcusePrefill.clock(_excuseFromAbsence!.toMinute)}',
                 ],
         ),
-        child: JStudiosV074Excuses(
-          key: ValueKey(
-            'excuses-${widget.user!.id}-${_excuseFromAbsence?.day.microsecondsSinceEpoch ?? 0}-${_excuseFromAbsence?.fromMinute ?? 0}',
+        child: Material(
+          type: MaterialType.transparency,
+          child: JStudiosV074Excuses(
+            key: ValueKey(
+              'excuses-${widget.user!.id}-${_excuseFromAbsence?.day.microsecondsSinceEpoch ?? 0}-${_excuseFromAbsence?.fromMinute ?? 0}',
+            ),
+            user: widget.user!,
+            settings: widget.settings,
+            prefill: _excuseFromAbsence,
           ),
-          user: widget.user!,
-          settings: widget.settings,
-          prefill: _excuseFromAbsence,
         ),
       );
     }
@@ -1757,6 +1834,16 @@ class _ManagerHomeState extends State<ManagerHome> {
       final account = widget.user!;
       if (selectedIndex == 0) {
         return JStudiosV060Overview(
+          startEditing: _editOverview,
+          onEditStarted: () => _editOverview = false,
+          repository:
+              widget.overviewRepository?.accountScope ==
+                  JStudiosSchoolRepository.scopedFileName(
+                    account.tenantId,
+                    account.id,
+                  )
+              ? widget.overviewRepository
+              : null,
           key: ValueKey(
             'overview-${account.tenantId}-${account.id}-${widget.settings.defaultSemester}',
           ),
@@ -1793,6 +1880,11 @@ class _ManagerHomeState extends State<ManagerHome> {
         widget.user != null) {
       final account = widget.user!;
       return JStudiosV050SchoolWorkspace(
+        syncGeneration: (
+          _lastSyncRevision,
+          _lastWebRevision,
+          _lastRevisionRefresh,
+        ),
         key: ValueKey('${account.tenantId}|${account.id}'),
         index: selectedIndex,
         user: account,
@@ -1827,28 +1919,34 @@ class _ManagerHomeState extends State<ManagerHome> {
     // bisherige Implementierung.
     // v0.4.8: same settings controls in normal, tabletop and book layouts.
     if (selectedIndex == 5) {
-      return JStudiosV048FlexSettings(
+      return SettingsPanel(
+        profilePhoto: widget.profilePhoto,
+        openSchool: widget.user == null ? null : navigateTo,
+        editOverview: widget.user == null
+            ? null
+            : () {
+                _editOverview = true;
+                navigateTo(0);
+              },
+        profileStatus: widget.profileStatus,
         settings: widget.settings,
         texts: widget.texts,
-        content: SettingsPanel(
-          settings: widget.settings,
-          texts: widget.texts,
-          user: widget.user,
-          profile: widget.profile,
-          onEditProfile: _editProfile,
-          analyticsChoice: widget.analyticsChoice,
-          syncCenter: _syncCenter,
-          privateWebSyncInspect: widget.privateWebSyncInspect,
-          privateWebReceive: _webReceive,
-          revisionMode: _revisionMode,
-          revisionSync: _revisionCenter,
-          onPrepareRevision:
-              !_revisionMode &&
-                  !_preparingRevision &&
-                  widget.prepareRevision != null
-              ? _prepareRevision
-              : null,
-        ),
+        user: widget.user,
+        profile: widget.profile,
+        onEditProfile: _editProfile,
+        onEditField: _editProfile,
+        analyticsChoice: widget.analyticsChoice,
+        syncCenter: _syncCenter,
+        privateWebSyncInspect: widget.privateWebSyncInspect,
+        privateWebReceive: _webReceive,
+        revisionMode: _revisionMode,
+        revisionSync: _revisionCenter,
+        onPrepareRevision:
+            !_revisionMode &&
+                !_preparingRevision &&
+                widget.prepareRevision != null
+            ? _prepareRevision
+            : null,
       );
     }
 
@@ -1901,8 +1999,6 @@ class _ManagerHomeState extends State<ManagerHome> {
               textAlign: TextAlign.center,
               style: Theme.of(context).textTheme.titleMedium,
             ),
-            const SizedBox(height: 8),
-            Text(t('comingSoonHint'), textAlign: TextAlign.center),
           ],
         ),
       ),
@@ -1911,13 +2007,21 @@ class _ManagerHomeState extends State<ManagerHome> {
 }
 
 class SettingsPanel extends StatelessWidget {
+  final Uint8List? profilePhoto;
+  final ValueChanged<int>? openSchool;
+  final VoidCallback? editOverview;
   const SettingsPanel({
+    this.editOverview,
+    this.openSchool,
+    this.profilePhoto,
     super.key,
     required this.settings,
     required this.texts,
     this.user,
     this.profile,
+    this.profileStatus = ProfileUiMessage.photoLocal,
     this.onEditProfile,
+    this.onEditField,
     this.syncCenter,
     this.privateWebSyncInspect,
     this.privateWebReceive,
@@ -1931,7 +2035,9 @@ class SettingsPanel extends StatelessWidget {
   final AppStrings texts;
   final MicrosoftUser? user;
   final LocalUserProfile? profile;
+  final ProfileUiMessage profileStatus;
   final VoidCallback? onEditProfile;
+  final ValueChanged<ProfileField>? onEditField;
   final JStudiosV080SyncCoordinator? syncCenter;
   final Future<PrivateWebSyncInspection> Function()? privateWebSyncInspect;
   final PrivateWebReceiveCoordinator? privateWebReceive;
@@ -1949,45 +2055,45 @@ class SettingsPanel extends StatelessWidget {
       'system': 'Passt das Design automatisch an die Systemeinstellung an.',
       'light': 'Helle Oberfläche für eine klare Darstellung bei Tageslicht.',
       'dark': 'Dunkle Oberfläche mit sanften Grautönen.',
-      'oled': 'Pure OLED verwendet echtes Schwarz (#000000).',
+      'oled': 'Tiefschwarze Oberfläche mit individuellen Glasfarben.',
     },
     'en': {
       'system': 'Automatically follows your system appearance.',
       'light': 'A bright interface for a clean look in daylight.',
       'dark': 'A dark interface with subtle gray surfaces.',
-      'oled': 'Pure OLED uses true black (#000000).',
+      'oled': 'Deep black with custom glass colors.',
     },
     'lb': {
       'system': 'Den Design passt sech automatesch un d’Systemastellungen un.',
       'light':
           'Eng hell Uewerfläch fir eng kloer Duerstellung bei Dagesliicht.',
       'dark': 'Eng däischter Uewerfläch mat dezente groe Téin.',
-      'oled': 'Pure OLED benotzt richteg Schwaarz (#000000).',
+      'oled': 'Déifschwaarz Uewerfläch mat eegene Glasfaarwen.',
     },
     'ru': {
       'system': 'Оформление автоматически следует настройкам системы.',
       'light': 'Светлый интерфейс для комфортной работы днём.',
       'dark': 'Тёмный интерфейс с мягкими серыми оттенками.',
-      'oled': 'Pure OLED использует настоящий чёрный цвет (#000000).',
+      'oled': 'Глубокий чёрный фон с настраиваемыми оттенками стекла.',
     },
     'pl': {
       'system': 'Wygląd automatycznie dostosowuje się do ustawień systemu.',
       'light':
           'Jasny interfejs zapewniający czytelny wygląd w świetle dziennym.',
       'dark': 'Ciemny interfejs z delikatnymi odcieniami szarości.',
-      'oled': 'Pure OLED korzysta z prawdziwej czerni (#000000).',
+      'oled': 'Głęboka czerń z własnymi kolorami szkła.',
     },
     'tr': {
       'system': 'Görünüm otomatik olarak sistem ayarlarını izler.',
       'light': 'Gündüz kullanımına uygun aydınlık arayüz.',
       'dark': 'Yumuşak gri tonlarıyla koyu arayüz.',
-      'oled': 'Pure OLED gerçek siyah (#000000) kullanır.',
+      'oled': 'Özel cam renkleriyle simsiyah arka plan.',
     },
     'uk': {
       'system': 'Оформлення автоматично відповідає налаштуванням системи.',
       'light': 'Світлий інтерфейс для комфортної роботи вдень.',
       'dark': 'Темний інтерфейс із м’якими сірими відтінками.',
-      'oled': 'Pure OLED використовує справжній чорний колір (#000000).',
+      'oled': 'Насичений чорний фон із власними відтінками скла.',
     },
   };
 
@@ -2023,81 +2129,6 @@ class SettingsPanel extends StatelessWidget {
 
   // OLED: Aeussere Card-Kontur + innere Kontur.
   // Normales Dark und Light bleiben wie zuvor.
-  Widget _section(BuildContext context, String title, List<Widget> children) {
-    final colors = Theme.of(context).colorScheme;
-    final surface = isOled ? Colors.black : colors.surfaceContainerLow;
-    final outline = isOled
-        ? const Color(0xFF30313A)
-        : colors.outlineVariant.withValues(alpha: 0.28);
-
-    IconData symbol = Icons.tune_rounded;
-    if (title == texts('profile')) {
-      symbol = Icons.person_outline_rounded;
-    } else if (title == texts('appearance')) {
-      symbol = Icons.palette_outlined;
-    } else if (title == texts('dashboard')) {
-      symbol = Icons.dashboard_customize_outlined;
-    } else if (title == texts('school')) {
-      symbol = Icons.school_outlined;
-    } else if (title ==
-        ExcuseStrings(settings.effectiveLanguage)(
-          ExcuseMessage.settingsTitle,
-        )) {
-      symbol = Icons.draw_outlined;
-    } else if (title == texts('oneDrive')) {
-      symbol = Icons.cloud_outlined;
-    } else if (title == texts('privacy')) {
-      symbol = Icons.shield_outlined;
-    } else if (title == texts('about')) {
-      symbol = Icons.info_outline_rounded;
-    }
-
-    // ListTile / InkWell must have a Material *inside* the colored surface.
-    // A decorated Container between them and Material would hide ink effects
-    // and trigger an assertion in Flutter widget tests.
-    return Material(
-      color: surface,
-      clipBehavior: Clip.antiAlias,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(30),
-        side: BorderSide(color: outline, width: isOled ? 1 : 0.8),
-      ),
-      child: Padding(
-        padding: EdgeInsets.all(settings.compactMode ? 17 : 23),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Container(
-                  width: 42,
-                  height: 42,
-                  decoration: BoxDecoration(
-                    color: colors.primary.withValues(alpha: 0.12),
-                    borderRadius: BorderRadius.circular(16),
-                  ),
-                  child: Icon(symbol, color: colors.primary, size: 22),
-                ),
-                const SizedBox(width: 13),
-                Expanded(
-                  child: Text(
-                    title,
-                    style: Theme.of(context).textTheme.titleLarge
-                        ?.copyWith(fontWeight: FontWeight.w700),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 16),
-            Divider(height: 1, color: outline),
-            const SizedBox(height: 17),
-            ...children,
-          ],
-        ),
-      ),
-    );
-  }
-
   Widget _toggle(
     String title,
     String? description,
@@ -2165,611 +2196,1074 @@ class SettingsPanel extends StatelessWidget {
     }
   }
 
+  String _appearanceSummary(BuildContext context) {
+    final mode = settings.themeMode;
+    final index = settings.oledPresetIndex;
+    final scheme = _themeLabel(mode);
+    if (isOled) {
+      final design = index >= 0
+          ? JStudiosV075ColorPair.presets[index].name
+          : [
+              settings.oledGlassColor,
+              settings.oledAccentColor,
+            ].map(JStudiosV073ColorSettings.hex).join(' / ');
+      return '$scheme · $design';
+    }
+    final names = const {
+      'de': ['Blau', 'Violett', 'Türkis', 'Orange', 'Pink'],
+      'en': ['Blue', 'Purple', 'Teal', 'Orange', 'Pink'],
+      'lb': ['Blo', 'Violett', 'Türkis', 'Orange', 'Rosa'],
+      'ru': ['Синий', 'Фиолетовый', 'Бирюзовый', 'Оранжевый', 'Розовый'],
+      'pl': ['Niebieski', 'Fioletowy', 'Turkusowy', 'Pomarańczowy', 'Różowy'],
+      'tr': ['Mavi', 'Mor', 'Turkuaz', 'Turuncu', 'Pembe'],
+      'uk': ['Синій', 'Фіолетовий', 'Бірюзовий', 'Помаранчевий', 'Рожевий'],
+    }[settings.effectiveLanguage];
+    final accent =
+        names?.elementAtOrNull(settings.accentIndex) ??
+        JStudiosV073ColorSettings.hex(settings.accentColor);
+    final effective =
+        MediaQuery.platformBrightnessOf(context) == Brightness.dark
+        ? texts('dark')
+        : texts('light');
+    return [
+      scheme,
+      if (mode == AppThemeMode.system) effective,
+      accent,
+    ].join(' · ');
+  }
+
+  String _syncSummary(String language) {
+    final shell = ShellStrings(language);
+    final t = SyncStrings(language);
+    final account = user;
+    if (account == null) return shell(ShellMessage.signInFirst);
+    final revision = revisionSync;
+    if (revisionMode || revision != null) {
+      if (revision == null && !JStudiosAppVersion.nativePilotInspection) {
+        return t(SyncMessage.nativeNotSetUp);
+      }
+      if (revision == null || !revision.matches(account)) {
+        return shell(
+          JStudiosAppVersion.nativePilotInspection
+              ? ShellMessage.pilotDisabled
+              : ShellMessage.revisionBlocked,
+        );
+      }
+      return RevisionSyncPanel(
+        center: revision,
+        language: language,
+      ).statusLabel();
+    }
+    final receive = privateWebReceive;
+    if (receive != null) {
+      return PrivateWebReceivePanel(
+        center: receive,
+        language: language,
+      ).statusLabel();
+    }
+    final center = syncCenter;
+    if (center != null &&
+        center.user.tenantId == account.tenantId &&
+        center.user.id == account.id) {
+      return JStudiosV080StatusPresentation.summary(
+        center.result,
+        language,
+        busy: center.busy,
+      );
+    }
+    if (kIsWeb && privateWebSyncInspect == null) {
+      return shell(ShellMessage.webSyncUnavailable);
+    }
+    return t(
+      privateWebSyncInspect == null
+          ? SyncMessage.nativeNotSetUp
+          : SyncMessage.nativeUnchecked,
+    );
+  }
+
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => SignatureCountBuilder(
+    key: ValueKey((user?.tenantId, user?.id)),
+    user: user,
+    builder: (count, failed, update) => ListenableBuilder(
+      listenable: Listenable.merge([
+        settings,
+        revisionSync,
+        privateWebReceive,
+        syncCenter,
+      ]),
+      builder: (context, _) => _catalog(context, count, failed, update),
+    ),
+  );
+
+  Widget _catalog(
+    BuildContext context,
+    int? count,
+    bool failed,
+    ValueChanged<int> update,
+  ) {
     // Keep all pre-existing controls, persistence and translated labels.
     final hasUpdates = OtaUpdatePanel.isAvailable(context);
-    final parts = <Widget>[
-      if (hasUpdates) ...[
-        OtaUpdatePanel(language: settings.effectiveLanguage),
-        const SizedBox(height: 16),
-      ],
-      _section(context, texts('profile'), [
-        ListTile(
-          contentPadding: EdgeInsets.zero,
-          leading: const Icon(Icons.account_circle_outlined),
-          title: Text(profile?.displayName ?? texts('localProfile')),
-          subtitle: Text(user?.email ?? texts('profileHint')),
-          trailing: user != null
-              ? IconButton(
-                  icon: const Icon(Icons.edit_outlined),
-                  tooltip: ShellStrings(settings.effectiveLanguage)(
-                    ShellMessage.editProfile,
-                  ),
-                  onPressed: onEditProfile,
-                )
-              : null,
+    final language = settings.effectiveLanguage;
+    final copy = SettingsCopy.forLanguage(language);
+    final design = DesignStrings(language);
+    final excuse = ExcuseStrings(language);
+    final glass = JStudiosV044GlassControls(settings: settings);
+    final profileName =
+        [profile?.displayName, user?.displayName, user?.email]
+            .whereType<String>()
+            .map((name) => name.trim())
+            .where((name) => name.isNotEmpty)
+            .firstOrNull ??
+        texts('localProfile');
+    final privacyDescription = [
+      JStudiosAppVersion.signatureV3Enabled
+          ? texts(
+              kIsWeb &&
+                      JStudiosAppVersion.privateWebPreview &&
+                      !JStudiosAppVersion.stableWebRelease
+                  ? 'privateWebHintV3'
+                  : 'privateHintV3',
+            )
+          : kIsWeb && JStudiosAppVersion.privateWebPreview
+          ? (ShellStrings(settings.effectiveLanguage)(ShellMessage.webPrivacy))
+          : texts('privateHint'),
+      ProfileUiStrings(settings.effectiveLanguage)(profileStatus),
+    ].join(' ');
+    final presets = JStudiosV065GlassPresets.labels(language);
+    final navigationLabels = <String>[
+      texts('dashboard'),
+      texts('grades'),
+      JStudiosV070Strings.text(settings.effectiveLanguage, 'timetable'),
+      texts('report'),
+      texts('subjects'),
+      texts('settings'),
+      ExcuseStrings(settings.effectiveLanguage)(ExcuseMessage.settingsTitle),
+      AssessmentUiStrings(settings.effectiveLanguage)(
+        AssessmentUiMessage.heading,
+      ),
+    ];
+    return SettingsBrowser(
+      key: ValueKey((user?.tenantId, user?.id)),
+      settings: settings,
+      texts: texts,
+      entries: [
+        if (hasUpdates)
+          SettingsEntry(
+            'updates',
+            'Updates',
+            Icons.system_update_alt,
+            OtaUpdatePanel.statusLabel(context, language),
+            [OtaUpdatePanel(language: language)],
+            terms: [copy.update],
+          ),
+        SettingsEntry(
+          'profile',
+          texts('profile'),
+          Icons.person_outline_rounded,
+          profileName,
+          [
+            ListTile(
+              key: const ValueKey('settings-edit-full-profile'),
+              contentPadding: EdgeInsets.zero,
+              leading: InkWell(
+                key: const ValueKey("settings-profile-photo"),
+                onTap: user == null
+                    ? null
+                    : onEditField == null
+                    ? onEditProfile
+                    : () => onEditField!(ProfileField.photo),
+                child: CircleAvatar(
+                  backgroundImage: profilePhoto == null
+                      ? null
+                      : MemoryImage(profilePhoto!),
+                  child: profilePhoto == null
+                      ? const Icon(Icons.person_outline)
+                      : null,
+                ),
+              ),
+              title: Text(
+                ProfileUiStrings(language)(ProfileUiMessage.displayName),
+              ),
+              subtitle: Text(profileName),
+              onTap: user == null
+                  ? null
+                  : onEditField == null
+                  ? onEditProfile
+                  : () => onEditField!(ProfileField.name),
+              trailing: user == null ? null : const Icon(Icons.chevron_right),
+            ),
+            if (profile != null) ...[
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: europeanCountries.containsKey(profile!.country)
+                    ? JStudiosFlag(code: profile!.country, size: 32)
+                    : const Icon(Icons.public_outlined),
+                title: Text(ProfileUiStrings(language)(ProfileUiMessage.flag)),
+                subtitle: Text(
+                  jstudiosCountryName(profile!.country, language: language),
+                ),
+                onTap: onEditField == null
+                    ? onEditProfile
+                    : () => onEditField!(ProfileField.country),
+                trailing: const Icon(Icons.chevron_right),
+              ),
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(Icons.notes_rounded),
+                title: Text(
+                  ProfileUiStrings(language)(ProfileUiMessage.biography),
+                ),
+                subtitle: Text(
+                  profile!.biography.isEmpty
+                      ? ShellStrings(language)(ShellMessage.noBio)
+                      : profile!.biography,
+                ),
+                onTap: onEditField == null
+                    ? onEditProfile
+                    : () => onEditField!(ProfileField.biography),
+                trailing: const Icon(Icons.chevron_right),
+              ),
+            ],
+            if (user != null)
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(Icons.lock_outline),
+                title: const Text('Microsoft'),
+                subtitle: Text(user!.email),
+              ),
+          ],
+          terms: [
+            texts('profileHint'),
+            if (user != null) ShellStrings(language)(ShellMessage.editProfile),
+          ],
         ),
-        if (profile != null) ...[
-          const Divider(color: OledDesign.divider),
-          ListTile(
-            contentPadding: EdgeInsets.zero,
-            leading: const Icon(Icons.flag_outlined),
-            title: Text(
-              jstudiosCountryName(
-                profile!.country,
+        SettingsEntry(
+          'excuses',
+          excuse(ExcuseMessage.settingsTitle),
+          Icons.draw_outlined,
+          user == null
+              ? excuse(ExcuseMessage.signIn)
+              : failed
+              ? excuse.format(ExcuseMessage.signatureReadError, {
+                  'error': 'S01',
+                })
+              : count == null
+              ? '…'
+              : signatureSummary(count, language),
+          [
+            if (user != null)
+              JStudiosV074Excuses(
+                key: ValueKey(
+                  'personal-settings-${user!.tenantId}-${user!.id}',
+                ),
+                settings: settings,
+                user: user!,
+                identityOnly: true,
+              ),
+            const Divider(height: 32),
+            Text(
+              excuse(ExcuseMessage.signature),
+              style: Theme.of(context).textTheme.titleMedium,
+            ),
+            Text(
+              ExcuseStrings(settings.effectiveLanguage)(
+                SignatureTemplates.automatic
+                    ? ExcuseMessage.signatureV3SettingsHint
+                    : ExcuseMessage.settingsHint,
+              ),
+            ),
+            const SizedBox(height: 12),
+            if (user != null)
+              JStudiosSignatureSettings(
+                onCount: update,
+                key: ValueKey(
+                  'signature-settings-${user!.tenantId}-${user!.id}',
+                ),
+                user: user!,
                 language: settings.effectiveLanguage,
-              ),
-            ),
-            subtitle: Text(
-              profile!.biography.isEmpty
-                  ? ShellStrings(settings.effectiveLanguage)(ShellMessage.noBio)
-                  : profile!.biography,
-            ),
-          ),
-        ],
-      ]),
-
-      const SizedBox(height: 16),
-
-      _section(context, texts('appearance'), [
-        Text(texts('language'), style: Theme.of(context).textTheme.titleMedium),
-        const SizedBox(height: 10),
-        DropdownButtonFormField<String>(
-          key: ValueKey(settings.language),
-          initialValue: settings.language,
-          isExpanded: true,
-          decoration: InputDecoration(
-            border: const OutlineInputBorder(),
-            prefixIcon: const Icon(Icons.language_outlined),
-            labelText: texts('language'),
-          ),
-          items: [
-            DropdownMenuItem(value: 'system', child: Text(texts('automatic'))),
-            for (final code in AppSettingsController.languages)
-              DropdownMenuItem(
-                value: code,
-                child: Text(AppStrings.languageNames[code] ?? code),
-              ),
-          ],
-          onChanged: (value) {
-            if (value != null) {
-              settings.setLanguage(value);
-            }
-          },
-        ),
-
-        const SizedBox(height: 26),
-        Text(texts('theme'), style: Theme.of(context).textTheme.titleMedium),
-        const SizedBox(height: 10),
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: [
-            for (final mode in AppThemeMode.values)
-              ChoiceChip(
-                label: Text(_themeLabel(mode)),
-                selected: settings.themeMode == mode,
-                side: isOled
-                    ? BorderSide(
-                        color: settings.themeMode == mode
-                            ? Theme.of(context).colorScheme.primary
-                            : Theme.of(context).colorScheme.outline,
-                        width: 1,
-                      )
-                    : null,
-                onSelected: (_) => settings.setTheme(mode),
-              ),
-          ],
-        ),
-        const SizedBox(height: 10),
-        AnimatedSwitcher(
-          duration: settings.reduceMotion
-              ? Duration.zero
-              : const Duration(milliseconds: 150),
-          child: Text(
-            _themeDescription(),
-            key: ValueKey(
-              '${settings.effectiveLanguage}-'
-              '${settings.themeMode.name}',
-            ),
-            style: Theme.of(context).textTheme.bodySmall,
-          ),
-        ),
-
-        if (!isOled) ...[
-          const SizedBox(height: 26),
-          Text(
-            texts('accentColor'),
-            style: Theme.of(context).textTheme.titleMedium,
-          ),
-          const SizedBox(height: 12),
-          Wrap(
-            spacing: 12,
-            runSpacing: 12,
-            children: [
-              for (
-                var i = 0;
-                i < AppSettingsController.accentColors.length;
-                i++
               )
-                Tooltip(
-                  message: '${texts('accentColor')} ${i + 1}',
-                  child: InkWell(
-                    borderRadius: BorderRadius.circular(30),
-                    onTap: () => settings.setAccent(i),
-                    child: Container(
-                      width: 44,
-                      height: 44,
-                      decoration: BoxDecoration(
-                        color: AppSettingsController.accentColors[i],
-                        shape: BoxShape.circle,
-                        border: Border.all(
-                          color: settings.accentIndex == i
-                              ? Theme.of(context).colorScheme.onSurface
-                              : Colors.transparent,
-                          width: 3,
+            else
+              Text(
+                ExcuseStrings(settings.effectiveLanguage)(ExcuseMessage.signIn),
+              ),
+          ],
+          terms: [
+            excuse(
+              SignatureTemplates.automatic
+                  ? ExcuseMessage.signatureV3SettingsHint
+                  : ExcuseMessage.settingsHint,
+            ),
+            excuse(ExcuseMessage.personal),
+            excuse(ExcuseMessage.register),
+            excuse(ExcuseMessage.signature),
+            copy.signature,
+            if (user != null) ...[
+              excuse(ExcuseMessage.signatureHint),
+              excuse(ExcuseMessage.signatureCloudPortal),
+            ],
+            'PDF',
+          ],
+        ),
+        SettingsEntry(
+          'appearance',
+          texts('appearance'),
+          Icons.palette_outlined,
+          _appearanceSummary(context),
+          const [],
+          terms: [texts('theme'), copy.colors, glass.label(0)],
+        ),
+        SettingsEntry(
+          'theme',
+          copy.theme,
+          Icons.contrast_rounded,
+          _appearanceSummary(context),
+          [
+            LayoutBuilder(
+              builder: (context, bounds) {
+                final columns = bounds.maxWidth >= 520 ? 4 : 2;
+                return Wrap(
+                  spacing: 8,
+                  runSpacing: 10,
+                  children: [
+                    for (final mode in AppThemeMode.values)
+                      SizedBox(
+                        width: (bounds.maxWidth - 8 * (columns - 1)) / columns,
+                        child: ThemeSample(
+                          mode: mode,
+                          label: _themeLabel(mode),
+                          settings: settings,
                         ),
                       ),
-                      child: settings.accentIndex == i
-                          ? const Icon(Icons.check, color: Colors.white)
-                          : null,
-                    ),
-                  ),
+                  ],
+                );
+              },
+            ),
+            const SizedBox(height: 14),
+            AnimatedSwitcher(
+              duration: settings.reduceMotion
+                  ? Duration.zero
+                  : const Duration(milliseconds: 150),
+              child: Text(
+                _themeDescription(),
+                key: ValueKey(
+                  '${settings.effectiveLanguage}-'
+                  '${settings.themeMode.name}',
                 ),
-            ],
-          ),
-        ],
-        const SizedBox(height: 26),
-        if (isOled) ...[
-          JStudiosV073ColorSettings(settings: settings),
-          const SizedBox(height: 18),
-        ],
-        JStudiosV074NavigationSettings(
-          settings: settings,
-          ids: const [
-            'overview',
-            'grades',
-            'calendar',
-            'report',
-            'subjects',
-            'settings',
-            'excuses',
-            'assessments',
-          ],
-          labels: [
-            texts('dashboard'),
-            texts('grades'),
-            JStudiosV070Strings.text(settings.effectiveLanguage, 'timetable'),
-            texts('report'),
-            texts('subjects'),
-            texts('settings'),
-            ExcuseStrings(settings.effectiveLanguage)(
-              ExcuseMessage.settingsTitle,
-            ),
-            AssessmentUiStrings(settings.effectiveLanguage)(
-              AssessmentUiMessage.heading,
-            ),
-          ],
-        ),
-        const SizedBox(height: 24),
-        JStudiosV065GlassPresets(settings: settings),
-        JStudiosV044GlassControls(settings: settings),
-        const SizedBox(height: 26),
-        Text(texts('uiScale'), style: Theme.of(context).textTheme.titleMedium),
-        const SizedBox(height: 12),
-        _scalePicker(
-          context,
-          AppSettingsController.uiScales,
-          settings.uiScale,
-          settings.setUiScale,
-        ),
-        const SizedBox(height: 10),
-        Text(
-          texts('uiScaleHint'),
-          style: Theme.of(context).textTheme.bodySmall,
-        ),
-
-        const SizedBox(height: 26),
-        Text(
-          texts('textScale'),
-          style: Theme.of(context).textTheme.titleMedium,
-        ),
-        const SizedBox(height: 12),
-        _scalePicker(
-          context,
-          AppSettingsController.textScales,
-          settings.textScale,
-          settings.setTextScale,
-        ),
-
-        const SizedBox(height: 12),
-        _toggle(
-          texts('boldText'),
-          null,
-          settings.boldText,
-          settings.setBoldText,
-        ),
-        _toggle(
-          texts('compactMode'),
-          texts('compactHint'),
-          settings.compactMode,
-          settings.setCompactMode,
-        ),
-        _toggle(
-          texts('reducedMotion'),
-          texts('reducedMotionHint'),
-          settings.reduceMotion,
-          settings.setReduceMotion,
-        ),
-      ]),
-
-      const SizedBox(height: 16),
-
-      _section(context, texts('dashboard'), [
-        _toggle(
-          texts('dashboardCards'),
-          null,
-          settings.showDashboardCards,
-          settings.setDashboardCards,
-        ),
-        _toggle(
-          texts('quickActions'),
-          null,
-          settings.showQuickActions,
-          settings.setQuickActions,
-        ),
-        _toggle(
-          texts('hideGrades'),
-          texts('privacyHint'),
-          settings.hideGradePreviews,
-          settings.setHideGrades,
-        ),
-      ]),
-
-      const SizedBox(height: 16),
-
-      _section(context, texts('school'), [
-        Text(texts('semester')),
-        const SizedBox(height: 8),
-        DropdownButtonFormField<String>(
-          key: ValueKey(settings.defaultSemester),
-          initialValue: settings.defaultSemester,
-          isExpanded: true,
-          decoration: const InputDecoration(
-            border: OutlineInputBorder(),
-            prefixIcon: Icon(Icons.calendar_month_outlined),
-          ),
-          items: [
-            for (final semester in AppSettingsController.semesters)
-              DropdownMenuItem(value: semester, child: Text(semester)),
-          ],
-          onChanged: (value) {
-            if (value != null) {
-              settings.setSemester(value);
-            }
-          },
-        ),
-        const SizedBox(height: 12),
-        Text(texts('schoolHint')),
-      ]),
-
-      const SizedBox(height: 16),
-
-      _section(
-        context,
-        ExcuseStrings(settings.effectiveLanguage)(ExcuseMessage.settingsTitle),
-        [
-          Text(
-            ExcuseStrings(settings.effectiveLanguage)(
-              ExcuseMessage.settingsHint,
-            ),
-          ),
-          const SizedBox(height: 12),
-          if (user != null)
-            JStudiosSignatureSettings(
-              key: ValueKey('signature-settings-${user!.tenantId}-${user!.id}'),
-              user: user!,
-              language: settings.effectiveLanguage,
-            )
-          else
-            Text(
-              ExcuseStrings(settings.effectiveLanguage)(ExcuseMessage.signIn),
-            ),
-        ],
-      ),
-
-      const SizedBox(height: 16),
-
-      if (user != null) ...[
-        _section(
-          context,
-          const <String, String>{
-                'de': 'Schuldaten teilen',
-                'en': 'Share school data',
-                'lb': 'Schouldaten deelen',
-                'ru': 'Обмен учебными данными',
-                'pl': 'Udostępnianie danych szkolnych',
-                'tr': 'Okul verilerini paylaş',
-                'uk': 'Обмін навчальними даними',
-              }[settings.effectiveLanguage] ??
-              'Share school data',
-          [
-            SchoolSharePanel(
-              key: ValueKey('school-share-${user!.tenantId}-${user!.id}'),
-              user: user!,
-              language: settings.effectiveLanguage,
-            ),
-          ],
-        ),
-        const SizedBox(height: 16),
-      ],
-      _section(context, texts('oneDrive'), [
-        if (!revisionMode && onPrepareRevision != null)
-          OutlinedButton.icon(
-            onPressed: onPrepareRevision,
-            icon: const Icon(Icons.sync_alt),
-            label: Text(
-              ShellStrings(settings.effectiveLanguage)(
-                ShellMessage.prepareRevision,
+                style: Theme.of(context).textTheme.bodySmall,
               ),
             ),
-          ),
-        if (revisionMode || revisionSync != null) ...[
-          if (revisionSync?.matches(user) == true)
-            RevisionSyncPanel(
-              center: revisionSync!,
-              language: settings.effectiveLanguage,
-            )
-          else
-            ListTile(
-              leading: const Icon(Icons.cloud_off_outlined),
-              title: Text(
-                JStudiosAppVersion.nativePilotInspection
-                    ? (ShellStrings(settings.effectiveLanguage)(
-                        ShellMessage.pilotDisabled,
-                      ))
-                    : (ShellStrings(settings.effectiveLanguage)(
-                        ShellMessage.revisionBlocked,
-                      )),
+            const SizedBox(height: 22),
+            if (!isOled) ...[
+              Text(
+                texts('accentColor'),
+                style: Theme.of(context).textTheme.titleMedium,
               ),
-            ),
-        ] else ...[
-          if (privateWebReceive != null)
-            PrivateWebReceivePanel(
-              center: privateWebReceive!,
-              language: settings.effectiveLanguage,
-              saveEnabled: settings.setPrivateWebReceiveEnabled,
-            ),
-          if (kIsWeb &&
-              JStudiosAppVersion.privateWebSyncInspection &&
-              user != null &&
-              privateWebSyncInspect != null)
-            if (JStudiosAppVersion.stableWebRelease)
-              ExpansionTile(
-                key: const ValueKey('stable-web-sync-diagnostics'),
-                tilePadding: EdgeInsets.zero,
-                title: Text(
-                  SyncStrings(settings.effectiveLanguage)(
-                    SyncMessage.compareCategories,
-                  ),
-                ),
+              const SizedBox(height: 12),
+              Wrap(
+                spacing: 12,
+                runSpacing: 12,
                 children: [
+                  for (
+                    var i = 0;
+                    i < AppSettingsController.accentColors.length;
+                    i++
+                  )
+                    Tooltip(
+                      message: '${texts('accentColor')} ${i + 1}',
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(30),
+                        onTap: () => settings.setAccent(i),
+                        child: Container(
+                          width: 44,
+                          height: 44,
+                          decoration: BoxDecoration(
+                            color: AppSettingsController.accentColors[i],
+                            shape: BoxShape.circle,
+                            border: Border.all(
+                              color: settings.accentIndex == i
+                                  ? Theme.of(context).colorScheme.onSurface
+                                  : Colors.transparent,
+                              width: 3,
+                            ),
+                          ),
+                          child: settings.accentIndex == i
+                              ? const Icon(Icons.check, color: Colors.white)
+                              : null,
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ],
+            if (isOled) JStudiosV073ColorSettings(settings: settings),
+          ],
+          appearance: true,
+          terms: [
+            texts('theme'),
+            _themeDescription(),
+            for (final mode in AppThemeMode.values) _themeLabel(mode),
+            'OLED',
+            copy.colors,
+            texts('accentColor'),
+            if (isOled) ...[
+              design(DesignMessage.colorsTitle),
+              design(DesignMessage.defaultColors),
+              design(DesignMessage.accentTitle),
+              for (final pair in JStudiosV075ColorPair.presets) pair.name,
+              design(DesignMessage.glassTitle),
+              'HEX',
+            ],
+          ],
+        ),
+        SettingsEntry(
+          'glass',
+          glass.label(0),
+          Icons.blur_on_rounded,
+          !settings.glassEnabled
+              ? const {
+                  "de": "Aus",
+                  "en": "Off",
+                  "lb": "Aus",
+                  "ru": "Выключено",
+                  "pl": "Wyłączone",
+                  "tr": "Kapalı",
+                  "uk": "Вимкнено",
+                }[language]!
+              : '${(settings.glassOpacity * 100).round()} % · ${settings.glassBlur.round()} px',
+          [JStudiosV065GlassPresets(settings: settings), glass],
+          appearance: true,
+          terms: [
+            for (var i = 1; i < 5; i++) glass.label(i),
+            copy.blur,
+            presets.$1,
+            presets.$2,
+            presets.$3,
+            presets.$4,
+          ],
+        ),
+        SettingsEntry(
+          'modules',
+          design(DesignMessage.navTitle),
+          Icons.view_module_outlined,
+          design(DesignMessage.moduleCount).replaceAll(
+            '{count}',
+            '${settings.enabledNavigationOrder.length}/${AppSettingsController.navigationModuleIds.length}',
+          ),
+          [
+            JStudiosV074NavigationSettings(
+              settings: settings,
+              ids: const [
+                'overview',
+                'grades',
+                'calendar',
+                'report',
+                'subjects',
+                'settings',
+                'excuses',
+                'assessments',
+              ],
+              labels: navigationLabels,
+            ),
+          ],
+          appearance: true,
+          terms: [
+            design(DesignMessage.sortPins),
+            design(DesignMessage.navHint),
+            design(DesignMessage.prioritize),
+            ...navigationLabels,
+          ],
+        ),
+        SettingsEntry(
+          'layout',
+          copy.layout,
+          Icons.format_size_rounded,
+          '${AppStrings.languageNames[language]} · ${(settings.uiScale * 100).round()} %',
+          [
+            DropdownButtonFormField<String>(
+              key: ValueKey(settings.language),
+              initialValue: settings.language,
+              isExpanded: true,
+              decoration: InputDecoration(
+                border: const OutlineInputBorder(),
+                prefixIcon: const Icon(Icons.language_outlined),
+                labelText: texts('language'),
+              ),
+              items: [
+                DropdownMenuItem(
+                  value: 'system',
+                  child: Text(texts('automatic')),
+                ),
+                for (final code in AppSettingsController.languages)
+                  DropdownMenuItem(
+                    value: code,
+                    child: Text(AppStrings.languageNames[code] ?? code),
+                  ),
+              ],
+              onChanged: (value) {
+                if (value != null) {
+                  settings.setLanguage(value);
+                }
+              },
+            ),
+
+            const SizedBox(height: 26),
+            Text(
+              texts('uiScale'),
+              style: Theme.of(context).textTheme.titleMedium,
+            ),
+            const SizedBox(height: 12),
+            _scalePicker(
+              context,
+              AppSettingsController.uiScales,
+              settings.uiScale,
+              settings.setUiScale,
+            ),
+            const SizedBox(height: 10),
+            Text(
+              texts('uiScaleHint'),
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+
+            const SizedBox(height: 26),
+            Text(
+              texts('textScale'),
+              style: Theme.of(context).textTheme.titleMedium,
+            ),
+            const SizedBox(height: 12),
+            _scalePicker(
+              context,
+              AppSettingsController.textScales,
+              settings.textScale,
+              settings.setTextScale,
+            ),
+
+            const SizedBox(height: 12),
+            _toggle(
+              texts('boldText'),
+              null,
+              settings.boldText,
+              settings.setBoldText,
+            ),
+            _toggle(
+              texts('compactMode'),
+              null,
+              settings.compactMode,
+              settings.setCompactMode,
+            ),
+            _toggle(
+              texts('reducedMotion'),
+              null,
+              settings.reduceMotion,
+              settings.setReduceMotion,
+            ),
+          ],
+          appearance: true,
+          terms: [
+            for (final key in [
+              'language',
+              'uiScale',
+              'uiScaleHint',
+              'textScale',
+              'boldText',
+              'compactMode',
+              'reducedMotion',
+            ])
+              texts(key),
+            ...AppStrings.languageNames.values,
+          ],
+        ),
+        SettingsEntry(
+          'dashboard',
+          texts('dashboard'),
+          Icons.dashboard_customize_outlined,
+          [
+            if (settings.showDashboardCards) texts('dashboardCards'),
+            if (settings.showQuickActions) texts('quickActions'),
+            if (settings.hideGradePreviews) texts('hideGrades'),
+          ].join(' · '),
+          [
+            if (settings.dashboardConflict != null) ...[
+              Text(
+                SyncStrings(language)(SyncMessage.conflict),
+                style: Theme.of(context).textTheme.titleMedium,
+              ),
+              Wrap(
+                spacing: 8,
+                children: [
+                  for (final cloud in [false, true])
+                    OutlinedButton(
+                      onPressed: () => settings.resolveDashboard(cloud),
+                      child: Text(
+                        SyncStrings(language)(
+                          cloud ? SyncMessage.cloudSnapshot : SyncMessage.local,
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ],
+            if (editOverview != null)
+              ListTile(
+                leading: const Icon(Icons.edit_outlined),
+                title: Text(texts('editOverview')),
+                onTap: editOverview,
+              ),
+            _toggle(
+              texts('dashboardCards'),
+              null,
+              settings.showDashboardCards,
+              settings.setDashboardCards,
+            ),
+            _toggle(
+              texts('quickActions'),
+              null,
+              settings.showQuickActions,
+              settings.setQuickActions,
+            ),
+            if (settings.showQuickActions)
+              ReorderableListView.builder(
+                shrinkWrap: true,
+                primary: false,
+                physics: const NeverScrollableScrollPhysics(),
+                buildDefaultDragHandles: false,
+                itemCount: settings.dashboard.actions.length,
+                onReorderItem: (from, to) {
+                  final next = settings.dashboard.actions.toList();
+                  final id = next.removeAt(from);
+                  next.insert(to, id);
+                  settings.setActionOrder(next);
+                },
+                itemBuilder: (context, index) {
+                  final id = settings.dashboard.actions[index];
+                  return ListTile(
+                    key: ValueKey('quick-order-$id'),
+                    dense: true,
+                    leading: const Icon(Icons.bolt_outlined),
+                    title: Text(texts(id)),
+                    trailing: ReorderableDragStartListener(
+                      index: index,
+                      child: const SizedBox.square(
+                        dimension: 48,
+                        child: Icon(Icons.drag_handle),
+                      ),
+                    ),
+                  );
+                },
+              ),
+            _toggle(
+              texts('hideGrades'),
+              texts('privacyHint'),
+              settings.hideGradePreviews,
+              settings.setHideGrades,
+            ),
+          ],
+          terms: [
+            texts('dashboardCards'),
+            texts('quickActions'),
+            texts('hideGrades'),
+            texts('privacyHint'),
+          ],
+        ),
+        SettingsEntry(
+          'school',
+          texts('school'),
+          Icons.school_outlined,
+          '${texts('semester')} · ${settings.defaultSemester}',
+          [
+            Text(
+              texts('semester'),
+              style: Theme.of(context).textTheme.titleMedium,
+            ),
+            const SizedBox(height: 8),
+            DropdownButtonFormField<String>(
+              key: ValueKey(settings.defaultSemester),
+              initialValue: settings.defaultSemester,
+              isExpanded: true,
+              decoration: const InputDecoration(
+                border: OutlineInputBorder(),
+                prefixIcon: Icon(Icons.calendar_month_outlined),
+              ),
+              items: [
+                for (final semester in AppSettingsController.semesters)
+                  DropdownMenuItem(value: semester, child: Text(semester)),
+              ],
+              onChanged: (value) {
+                if (value != null) {
+                  settings.setSemester(value);
+                }
+              },
+            ),
+            if (openSchool != null) const SizedBox(height: 16),
+            if (openSchool != null)
+              Wrap(
+                runSpacing: 8,
+                spacing: 8,
+                children: [
+                  for (final pair in [
+                    (1, 'grades'),
+                    (3, 'report'),
+                    (4, 'subjects'),
+                  ])
+                    if (settings.isNavigationEnabled(pair.$2))
+                      ActionChip(
+                        avatar: Icon(switch (pair.$1) {
+                          1 => Icons.school_outlined,
+                          3 => Icons.verified_outlined,
+                          _ => Icons.book_outlined,
+                        }),
+                        label: Text(texts(pair.$2)),
+                        onPressed: () => openSchool!(pair.$1),
+                      ),
+                ],
+              ),
+          ],
+          terms: [
+            texts('semester'),
+            'Semester',
+            texts('subjects'),
+            texts('grades'),
+            texts('report'),
+          ],
+        ),
+        if (user != null)
+          SettingsEntry(
+            'share',
+            const <String, String>{
+                  'de': 'Schuldaten teilen',
+                  'en': 'Share school data',
+                  'lb': 'Schouldaten deelen',
+                  'ru': 'Обмен учебными данными',
+                  'pl': 'Udostępnianie danych szkolnych',
+                  'tr': 'Okul verilerini paylaş',
+                  'uk': 'Обмін навчальними даними',
+                }[settings.effectiveLanguage] ??
+                'Share school data',
+            Icons.share_outlined,
+            SchoolSharePanel.searchLabels(language).skip(3).take(2).join(' · '),
+            [
+              SchoolSharePanel(
+                key: ValueKey('school-share-${user!.tenantId}-${user!.id}'),
+                user: user!,
+                language: settings.effectiveLanguage,
+              ),
+            ],
+            terms: SchoolSharePanel.searchLabels(language).toList(),
+          ),
+        SettingsEntry(
+          'sync',
+          texts('oneDrive'),
+          Icons.cloud_outlined,
+          _syncSummary(language),
+          [
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: const Icon(Icons.cloud_outlined),
+              title: Text(_syncSummary(language)),
+              subtitle: user == null ? null : Text(user!.email),
+            ),
+            const Divider(height: 24),
+            if (!revisionMode && onPrepareRevision != null)
+              OutlinedButton.icon(
+                onPressed: onPrepareRevision,
+                icon: const Icon(Icons.sync_alt),
+                label: Text(
+                  ShellStrings(settings.effectiveLanguage)(
+                    ShellMessage.prepareRevision,
+                  ),
+                ),
+              ),
+            if (revisionMode || revisionSync != null) ...[
+              if (revisionSync?.matches(user) == true)
+                RevisionSyncPanel(
+                  center: revisionSync!,
+                  language: settings.effectiveLanguage,
+                )
+              else
+                ListTile(
+                  leading: const Icon(Icons.cloud_off_outlined),
+                  title: Text(_syncSummary(language)),
+                ),
+            ] else ...[
+              if (privateWebReceive != null)
+                PrivateWebReceivePanel(
+                  center: privateWebReceive!,
+                  language: settings.effectiveLanguage,
+                  saveEnabled: settings.setPrivateWebReceiveEnabled,
+                ),
+              if (kIsWeb &&
+                  JStudiosAppVersion.privateWebSyncInspection &&
+                  user != null &&
+                  privateWebSyncInspect != null)
+                if (JStudiosAppVersion.stableWebRelease)
+                  ExpansionTile(
+                    key: const ValueKey('stable-web-sync-diagnostics'),
+                    tilePadding: EdgeInsets.zero,
+                    title: Text(
+                      SyncStrings(settings.effectiveLanguage)(
+                        SyncMessage.compareCategories,
+                      ),
+                    ),
+                    children: [
+                      PrivateWebSyncInspectionPanel(
+                        key: ValueKey(
+                          'private-web-inspection-${user!.tenantId}-${user!.id}',
+                        ),
+                        language: settings.effectiveLanguage,
+                        inspect: privateWebSyncInspect!,
+                      ),
+                    ],
+                  )
+                else
                   PrivateWebSyncInspectionPanel(
                     key: ValueKey(
                       'private-web-inspection-${user!.tenantId}-${user!.id}',
                     ),
                     language: settings.effectiveLanguage,
                     inspect: privateWebSyncInspect!,
-                  ),
-                ],
-              )
-            else
-              PrivateWebSyncInspectionPanel(
-                key: ValueKey(
-                  'private-web-inspection-${user!.tenantId}-${user!.id}',
-                ),
-                language: settings.effectiveLanguage,
-                inspect: privateWebSyncInspect!,
-              )
-          else if (kIsWeb)
-            ListTile(
-              contentPadding: EdgeInsets.zero,
-              leading: const Icon(Icons.cloud_off_outlined),
-              title: Text(
-                ShellStrings(settings.effectiveLanguage)(
-                  ShellMessage.webSyncUnavailable,
-                ),
-              ),
-            )
-          else if (user != null)
-            JStudiosV080SyncPanel(
-              key: ValueKey('v080-sync-${user!.tenantId}-${user!.id}'),
-              user: user!,
-              language: settings.effectiveLanguage,
-              coordinator: syncCenter,
-            )
-          else
-            ListTile(
-              contentPadding: EdgeInsets.zero,
-              leading: const Icon(Icons.cloud_off_outlined),
-              title: Text(
-                ShellStrings(settings.effectiveLanguage)(
-                  ShellMessage.signInFirst,
-                ),
-              ),
-            ),
-        ],
-      ]),
-
-      const SizedBox(height: 16),
-
-      _section(context, texts('privacy'), [
-        ListTile(
-          contentPadding: EdgeInsets.zero,
-          leading: const Icon(Icons.shield_outlined),
-          title: Text(texts('privateProfiles')),
-          subtitle: Text(
-            JStudiosAppVersion.signatureV3Enabled
-                ? texts(
-                    kIsWeb &&
-                            JStudiosAppVersion.privateWebPreview &&
-                            !JStudiosAppVersion.stableWebRelease
-                        ? 'privateWebHintV3'
-                        : 'privateHintV3',
                   )
-                : kIsWeb && JStudiosAppVersion.privateWebPreview
-                ? (ShellStrings(settings.effectiveLanguage)(
-                    ShellMessage.webPrivacy,
-                  ))
-                : texts('privateHint'),
-          ),
-        ),
-        const Divider(color: OledDesign.divider, height: 36, thickness: 1),
-        ListTile(
-          contentPadding: EdgeInsets.zero,
-          leading: const Icon(Icons.folder_outlined),
-          title: Text(texts('backup')),
-          subtitle: Text(
-            ShellStrings(settings.effectiveLanguage)(
-              ShellMessage.backupsAvailable,
-            ),
-          ),
-        ),
-        if ((!kIsWeb || JStudiosAppVersion.privateWebPreview) && user != null)
-          PrivateWebBackupPanel(
-            key: ValueKey('private-web-backup-${user!.tenantId}-${user!.id}'),
-            user: user!,
-            language: settings.effectiveLanguage,
-          ),
-        if (kIsWeb && JStudiosAppVersion.privateWebPreview && user != null)
-          if (JStudiosAppVersion.stableWebRelease)
-            ExpansionTile(
-              key: const ValueKey('stable-web-storage-details'),
-              tilePadding: EdgeInsets.zero,
-              title: Text(
-                SyncStrings(settings.effectiveLanguage)(
-                  SyncMessage.browserStorage,
-                ),
-              ),
-              children: [
-                PrivateWebStoragePanel(language: settings.effectiveLanguage),
-              ],
-            )
-          else
-            PrivateWebStoragePanel(language: settings.effectiveLanguage),
-        const SizedBox(height: 12),
-        OutlinedButton.icon(
-          onPressed: () => _confirmReset(context),
-          icon: const Icon(Icons.restart_alt),
-          label: Text(texts('resetSettings')),
-        ),
-      ]),
-
-      const SizedBox(height: 16),
-
-      _section(context, texts('about'), [
-        if (analyticsChoice != null)
-          AnalyticsSettingsTile(
-            controller: analyticsChoice!,
-            language: settings.effectiveLanguage,
-          ),
-        if (LegalReleaseBundle.enabled) ...[
-          OutlinedButton.icon(
-            key: const ValueKey('oobe-replay-full'),
-            onPressed: () async {
-              try {
-                await FirstRunReplay.open(
-                  context,
-                  language: settings.effectiveLanguage,
-                  reduceMotion: settings.reduceMotion,
-                );
-              } catch (_) {
-                if (!context.mounted) return;
-                ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(
-                    content: Text(
-                      LegalStrings(settings.effectiveLanguage)(
-                        LegalMessage.unavailable,
-                      ),
+              else if (kIsWeb)
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: const Icon(Icons.cloud_off_outlined),
+                  title: Text(
+                    ShellStrings(settings.effectiveLanguage)(
+                      ShellMessage.webSyncUnavailable,
                     ),
                   ),
-                );
-              }
-            },
-            icon: const Icon(Icons.restart_alt),
-            label: Text(
-              OobeStrings(settings.effectiveLanguage)(OobeMessage.replay),
-            ),
-          ),
-          const SizedBox(height: 12),
-        ],
-        OutlinedButton.icon(
-          key: const ValueKey('oobe-open-guide'),
-          onPressed: () => OobeGuide.open(
-            context,
-            language: settings.effectiveLanguage,
-            initialPreset: settings.oledPresetIndex,
-            reduceMotion: settings.reduceMotion,
-          ),
-          icon: const Icon(Icons.explore_outlined),
-          label: Text(
-            OobeStrings(settings.effectiveLanguage)(OobeMessage.guide),
-          ),
-        ),
-        const SizedBox(height: 20),
-        JStudiosV046FoldStatus(language: settings.effectiveLanguage),
-        const Divider(height: 28),
-        Center(
-          child: Column(
-            children: [
-              const SizedBox(height: 12),
-              const Icon(Icons.school_outlined, size: 48),
-              const SizedBox(height: 12),
-              Text(
-                SkolaryBrand.fullName,
-                textAlign: TextAlign.center,
-                style: Theme.of(context).textTheme.headlineSmall,
+                )
+              else if (user != null)
+                JStudiosV080SyncPanel(
+                  key: ValueKey('v080-sync-${user!.tenantId}-${user!.id}'),
+                  user: user!,
+                  language: settings.effectiveLanguage,
+                  coordinator: syncCenter,
+                )
+              else
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: const Icon(Icons.cloud_off_outlined),
+                  title: Text(
+                    ShellStrings(settings.effectiveLanguage)(
+                      ShellMessage.signInFirst,
+                    ),
+                  ),
+                ),
+            ],
+          ],
+          terms: [
+            'OneDrive',
+            'Sync',
+            copy.sync,
+            if (!revisionMode &&
+                revisionSync == null &&
+                privateWebReceive != null)
+              SyncStrings(language)(
+                JStudiosAppVersion.stableWebRelease
+                    ? SyncMessage.webSyncAuto
+                    : SyncMessage.enableReceive,
               ),
-              const SizedBox(height: 8),
-              if (SkolaryBrand.betaBuild) const Text(SkolaryBrand.displayName),
-              const Text(JStudiosAppVersion.release),
-              const SizedBox(height: 24),
-              SkolaryAcknowledgementsButton(
+            if (!revisionMode &&
+                revisionSync == null &&
+                kIsWeb &&
+                JStudiosAppVersion.privateWebSyncInspection &&
+                privateWebSyncInspect != null &&
+                user != null)
+              SyncStrings(language)(SyncMessage.compareCategories),
+            if (!kIsWeb &&
+                user != null &&
+                !revisionMode &&
+                revisionSync == null)
+              for (final key in [
+                SyncMessage.nativeLastSync,
+                SyncMessage.syncNow,
+                SyncMessage.nativeFreshness,
+              ])
+                SyncStrings(language)(key),
+          ],
+        ),
+        SettingsEntry(
+          'privacy',
+          texts('privacy'),
+          Icons.shield_outlined,
+          [texts('backup'), texts('resetSettings')].join(' · '),
+          [
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: const Icon(Icons.shield_outlined),
+              title: Text(texts('privateProfiles')),
+              subtitle: Text(privacyDescription),
+            ),
+            const Divider(color: OledDesign.divider, height: 36, thickness: 1),
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: const Icon(Icons.folder_outlined),
+              title: Text(texts('backup')),
+              subtitle: Text(
+                ShellStrings(settings.effectiveLanguage)(
+                  ShellMessage.backupsAvailable,
+                ),
+              ),
+            ),
+            if ((!kIsWeb || JStudiosAppVersion.privateWebPreview) &&
+                user != null)
+              PrivateWebBackupPanel(
+                key: ValueKey(
+                  'private-web-backup-${user!.tenantId}-${user!.id}',
+                ),
+                user: user!,
                 language: settings.effectiveLanguage,
+              ),
+            if (kIsWeb && JStudiosAppVersion.privateWebPreview && user != null)
+              if (JStudiosAppVersion.stableWebRelease)
+                ExpansionTile(
+                  key: const ValueKey('stable-web-storage-details'),
+                  tilePadding: EdgeInsets.zero,
+                  title: Text(
+                    SyncStrings(settings.effectiveLanguage)(
+                      SyncMessage.browserStorage,
+                    ),
+                  ),
+                  children: [
+                    PrivateWebStoragePanel(
+                      language: settings.effectiveLanguage,
+                    ),
+                  ],
+                )
+              else
+                PrivateWebStoragePanel(language: settings.effectiveLanguage),
+            const Divider(height: 36),
+            OutlinedButton.icon(
+              onPressed: () => _confirmReset(context),
+              icon: const Icon(Icons.restart_alt),
+              label: Text(texts('resetSettings')),
+            ),
+          ],
+          terms: [
+            texts('privateProfiles'),
+            privacyDescription,
+            if ((!kIsWeb || JStudiosAppVersion.privateWebPreview) &&
+                user != null)
+              for (final key in [
+                BackupMessage.portabilityTitle,
+                BackupMessage.portabilityHint,
+                BackupMessage.encryptedTitle,
+                BackupMessage.encryptedHint,
+                BackupMessage.createBackup,
+                BackupMessage.verifyBackup,
+                BackupMessage.restore,
+              ])
+                BackupStrings(language)(key),
+            if (kIsWeb && JStudiosAppVersion.privateWebPreview && user != null)
+              SyncStrings(language)(SyncMessage.browserStorage),
+          ],
+        ),
+        SettingsEntry(
+          'about',
+          texts('about'),
+          Icons.info_outline_rounded,
+          JStudiosAppVersion.release,
+          [
+            if (analyticsChoice != null)
+              AnalyticsSettingsTile(
+                controller: analyticsChoice!,
+                language: settings.effectiveLanguage,
+              ),
+            if (LegalReleaseBundle.enabled) ...[
+              OutlinedButton.icon(
+                key: const ValueKey('oobe-replay-full'),
+                onPressed: () async {
+                  try {
+                    await FirstRunReplay.open(
+                      context,
+                      language: settings.effectiveLanguage,
+                      reduceMotion: settings.reduceMotion,
+                    );
+                  } catch (_) {
+                    if (!context.mounted) return;
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(
+                        content: Text(
+                          LegalStrings(settings.effectiveLanguage)(
+                            LegalMessage.unavailable,
+                          ),
+                        ),
+                      ),
+                    );
+                  }
+                },
+                icon: const Icon(Icons.restart_alt),
+                label: Text(
+                  OobeStrings(settings.effectiveLanguage)(OobeMessage.replay),
+                ),
               ),
               const SizedBox(height: 12),
             ],
-          ),
+            OutlinedButton.icon(
+              key: const ValueKey('oobe-open-guide'),
+              onPressed: () => OobeGuide.open(
+                context,
+                language: settings.effectiveLanguage,
+                initialPreset: settings.oledPresetIndex,
+                reduceMotion: settings.reduceMotion,
+              ),
+              icon: const Icon(Icons.explore_outlined),
+              label: Text(
+                OobeStrings(settings.effectiveLanguage)(OobeMessage.guide),
+              ),
+            ),
+            const SizedBox(height: 20),
+            if (MediaQuery.of(context).displayFeatures
+                .any((f) => f.type.name == 'fold' || f.type.name == 'hinge'))
+              JStudiosV046FoldStatus(language: settings.effectiveLanguage),
+            const Divider(height: 28),
+            Center(
+              child: Column(
+                children: [
+                  const SizedBox(height: 12),
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(20),
+                    child: Image.asset(
+                      'assets/skolary-icon.png',
+                      package: kIsWeb ? 'schul_manager_2' : null,
+                      width: 80,
+                      height: 80,
+                      excludeFromSemantics: true,
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  Text(
+                    SkolaryBrand.fullName,
+                    textAlign: TextAlign.center,
+                    style: Theme.of(context).textTheme.headlineSmall,
+                  ),
+                  const SizedBox(height: 8),
+                  if (SkolaryBrand.betaBuild)
+                    const Text(SkolaryBrand.displayName),
+                  const Text(JStudiosAppVersion.release),
+                  const SizedBox(height: 12),
+                  SkolaryAcknowledgementsButton(
+                    language: settings.effectiveLanguage,
+                  ),
+                  const SizedBox(height: 12),
+                ],
+              ),
+            ),
+          ],
+          terms: [
+            OobeStrings(language)(OobeMessage.guide),
+            if (LegalReleaseBundle.enabled)
+              OobeStrings(language)(OobeMessage.replay),
+            if (analyticsChoice != null) ...[
+              copy.analytics,
+              AnalyticsChoiceDialog.label(language),
+            ],
+            copy.licenses,
+            'GPL',
+            'Skolary',
+          ],
         ),
-      ]),
-    ];
-
-    return JStudiosV042SettingsLayout(
-      sections: <Widget>[for (var i = 0; i < parts.length; i += 2) parts[i]],
-      labels: <String>[
-        if (hasUpdates) 'Updates',
-        texts('profile'),
-        texts('appearance'),
-        texts('dashboard'),
-        texts('school'),
-        ExcuseStrings(settings.effectiveLanguage)(ExcuseMessage.settingsTitle),
-        texts('oneDrive'),
-        texts('privacy'),
-        texts('about'),
       ],
-      icons: <IconData>[
-        if (hasUpdates) Icons.system_update_alt,
-        Icons.person_outline_rounded,
-        Icons.palette_outlined,
-        Icons.dashboard_customize_outlined,
-        Icons.school_outlined,
-        Icons.draw_outlined,
-        Icons.cloud_outlined,
-        Icons.shield_outlined,
-        Icons.info_outline_rounded,
-      ],
-      oled: isOled,
     );
   }
 }

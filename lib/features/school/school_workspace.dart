@@ -1,3 +1,5 @@
+import '../../shared/widgets/subject_label.dart';
+import '../../shared/design/workspace_header.dart';
 import '../../shared/widgets/floating_modal_sheet.dart';
 
 import 'dart:async';
@@ -29,8 +31,10 @@ class JStudiosV050SchoolWorkspace extends StatefulWidget {
     required this.settings,
     required this.texts,
     this.repository,
+    this.syncGeneration = (0, 0, 0),
   }) : assert(index == 1 || index == 3 || index == 4);
 
+  final (int, int, int) syncGeneration;
   final int index;
   final MicrosoftUser user;
   final AppSettingsController settings;
@@ -94,7 +98,18 @@ class _JStudiosV050SchoolWorkspaceState
     }
   }
 
+  int _readGeneration = 0;
+
+  @override
+  void didUpdateWidget(JStudiosV050SchoolWorkspace oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.syncGeneration != oldWidget.syncGeneration) {
+      unawaited(_perform(null));
+    }
+  }
+
   Future<void> _reload() async {
+    final generation = ++_readGeneration;
     final repo = _repository;
     if (repo == null) return;
     final subjects = await repo.subjects();
@@ -104,7 +119,7 @@ class _JStudiosV050SchoolWorkspaceState
     final colors = await store.subjectColors();
     final defaults = await store.subjectDefaults();
     final labels = await store.subjectLabels();
-    if (!mounted) return;
+    if (!mounted || generation != _readGeneration) return;
     setState(() {
       _subjects = subjects;
       _grades = grades;
@@ -130,9 +145,9 @@ class _JStudiosV050SchoolWorkspaceState
     super.dispose();
   }
 
-  Future<void> _perform(Future<void> Function() callback) async {
+  Future<void> _perform(Future<void> Function()? callback) async {
     try {
-      await callback();
+      if (callback != null) await callback();
       if (mounted) await _reload();
     } catch (error) {
       if (!mounted) return;
@@ -176,7 +191,9 @@ class _JStudiosV050SchoolWorkspaceState
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(20),
                     ),
-                    title: Text(label),
+                    title: value is int
+                        ? SubjectLabel(label, _subjectLabels[value]?.subject)
+                        : Text(label),
                     trailing: value == current
                         ? Icon(
                             Icons.check_circle_rounded,
@@ -438,10 +455,11 @@ class _JStudiosV050SchoolWorkspaceState
                     }
                   },
                   icon: const Icon(Icons.school_outlined),
-                  label: Text(
+                  label: SubjectLabel(
                     _subjects
                         .firstWhere((subject) => subject.id == subjectId)
                         .name,
+                    _subjectLabels[subjectId]?.subject,
                   ),
                 ),
                 const SizedBox(height: 12),
@@ -703,20 +721,25 @@ class _JStudiosV050SchoolWorkspaceState
     _ => widget.texts('subjects'),
   };
 
-  Widget _normalLayout(BuildContext context) => ListView(
-    key: const ValueKey('v050-normal-list'),
-    padding: const EdgeInsets.fromLTRB(20, 18, 20, 108),
-    children: [
-      Text(_title, style: Theme.of(context).textTheme.headlineLarge),
-      const SizedBox(height: 6),
-      Text(
-        '${_t('semester')}: $_semester',
-        style: Theme.of(context).textTheme.bodySmall,
-      ),
-      if (widget.index != 4) ...[const SizedBox(height: 20), _summary(context)],
-      const SizedBox(height: 16),
-      _controls(context),
-    ],
+  Widget _normalLayout(BuildContext context) => HeaderViewport(
+    builder: (top) => ListView(
+      key: const ValueKey('v050-normal-list'),
+      padding: EdgeInsets.fromLTRB(20, top + 18, 20, 108),
+      children: [
+        Text(_title, style: Theme.of(context).textTheme.headlineLarge),
+        const SizedBox(height: 6),
+        Text(
+          '${_t('semester')}: $_semester',
+          style: Theme.of(context).textTheme.bodySmall,
+        ),
+        if (widget.index != 4) ...[
+          const SizedBox(height: 20),
+          _summary(context),
+        ],
+        const SizedBox(height: 16),
+        _controls(context),
+      ],
+    ),
   );
 
   Widget _flexInformation(BuildContext context) => Column(
@@ -1038,11 +1061,9 @@ class _JStudiosV050SchoolWorkspaceState
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
       children: [
-        Text(
+        SubjectLabel(
           subject.name,
-          maxLines: 2,
-          overflow: TextOverflow.ellipsis,
-          softWrap: true,
+          _subjectLabels[subject.id]?.subject,
           style: Theme.of(context).textTheme.titleMedium
               ?.copyWith(fontWeight: FontWeight.w700),
         ),
@@ -1151,10 +1172,11 @@ class _JStudiosV050SchoolWorkspaceState
             }
           },
           icon: const Icon(Icons.filter_alt_outlined),
-          label: Text(
+          label: SubjectLabel(
             _selectedSubjectId == null
                 ? _t('allSubjects')
                 : _subjects.firstWhere((s) => s.id == _selectedSubjectId).name,
+            _subjectLabels[_selectedSubjectId]?.subject,
           ),
         ),
         const SizedBox(height: 12),
@@ -1201,7 +1223,10 @@ class _JStudiosV050SchoolWorkspaceState
           foregroundColor: Colors.black,
           child: Text(JStudiosV074GradeNotation.label(grade.value)),
         ),
-        title: Text(subjectName ?? _t('subject')),
+        title: SubjectLabel(
+          subjectName ?? _t('subject'),
+          _subjectLabels[grade.subjectId]?.subject,
+        ),
         subtitle: Text(details.join(' · ')),
         trailing: Row(
           mainAxisSize: MainAxisSize.min,
@@ -1231,7 +1256,7 @@ class _JStudiosV050SchoolWorkspaceState
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Text(
-          _t('officialOnlyHint'),
+          "${_t('officialOnlyHint')}\n${_t('reportLegend')}",
           style: Theme.of(context).textTheme.bodySmall,
         ),
         const SizedBox(height: 14),
@@ -1250,14 +1275,19 @@ class _JStudiosV050SchoolWorkspaceState
   Widget _reportSubjectTile(JStudiosSubject subject) {
     final official = _official(subject.id);
     final forecast = _forecast(subject.id);
-    final details =
-        '${_t('provisional')}: ${_format(forecast)} · '
-        '${subject.countsForReportAverage ? _t('included') : _t('excluded')}';
-    final edit = IconButton(
-      key: ValueKey('v051-report-edit-${subject.id}'),
-      tooltip: _t('officialGrade'),
-      icon: const Icon(Icons.edit_note_rounded),
-      onPressed: () => _setReportGrade(subject),
+    final details = [
+      'Ø ${_format(forecast)}',
+      if (!subject.countsForReportAverage) _t('excluded'),
+    ].join(' · ');
+    final edit = Tooltip(
+      message: _t('officialGrade'),
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Icon(
+          Icons.edit_note_rounded,
+          key: ValueKey('v051-report-edit-${subject.id}'),
+        ),
+      ),
     );
     final remove = official == null
         ? null
@@ -1269,62 +1299,61 @@ class _JStudiosV050SchoolWorkspaceState
     return Card(
       margin: const EdgeInsets.only(bottom: 7),
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
-      child: LayoutBuilder(
-        builder: (context, size) {
-          // Material ListTile reserves at least 56dp for leading and 48dp
-          // for EACH action; on a Fold pane this leaves no width for text.
-          if (size.maxWidth < 360) {
-            return Padding(
-              key: ValueKey('v075-rc5-compact-report-${subject.id}'),
-              padding: const EdgeInsets.fromLTRB(14, 10, 10, 6),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Row(
-                    children: [
-                      CircleAvatar(
-                        radius: 18,
-                        child: Text(official?.grade.toString() ?? '–'),
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: Text(
-                          subject.name,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: Theme.of(context).textTheme.titleMedium,
+      child: InkWell(
+        key: ValueKey('report-row-${subject.id}'),
+        borderRadius: BorderRadius.circular(22),
+        onTap: () => _setReportGrade(subject),
+        child: LayoutBuilder(
+          builder: (context, size) {
+            // Material ListTile reserves at least 56dp for leading and 48dp
+            // for EACH action; on a Fold pane this leaves no width for text.
+            if (size.maxWidth < 360) {
+              return Padding(
+                key: ValueKey('v075-rc5-compact-report-${subject.id}'),
+                padding: const EdgeInsets.fromLTRB(14, 10, 10, 6),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Row(
+                      children: [
+                        CircleAvatar(
+                          radius: 18,
+                          child: Text(official?.grade.toString() ?? '–'),
                         ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 5),
-                  Text(
-                    details,
-                    maxLines: 3,
-                    style: Theme.of(context).textTheme.bodySmall,
-                  ),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.end,
-                    children: [edit, ?remove],
-                  ),
-                ],
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Text(
+                            subject.name,
+                            style: Theme.of(context).textTheme.titleMedium,
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 5),
+                    Text(details, style: Theme.of(context).textTheme.bodySmall),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.end,
+                      children: [edit, ?remove],
+                    ),
+                  ],
+                ),
+              );
+            }
+            return ListTile(
+              dense: true,
+              visualDensity: VisualDensity.compact,
+              title: Text(subject.name),
+              subtitle: Text(details),
+              leading: CircleAvatar(
+                child: Text(official?.grade.toString() ?? '–'),
+              ),
+              trailing: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [edit, ?remove],
               ),
             );
-          }
-          return ListTile(
-            dense: true,
-            visualDensity: VisualDensity.compact,
-            title: Text(subject.name),
-            subtitle: Text(details),
-            leading: CircleAvatar(
-              child: Text(official?.grade.toString() ?? '–'),
-            ),
-            trailing: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [edit, ?remove],
-            ),
-          );
-        },
+          },
+        ),
       ),
     );
   }
@@ -1614,7 +1643,7 @@ class _V051Strings {
       'noOfficialGrades': 'Noch keine offiziellen Zeugnisnoten erfasst.',
       'unassignedLegacy': 'Ältere Noten ohne Halbjahr',
       'legacyDisclaimer': 'Alteinträge aus v0.5.0 bleiben erhalten; das Halbjahr war damals nicht gespeichert. Frühere freie Gewichtungen gelten nicht für die neue schulische Prognose.',
-      'included': 'Im Zeugnisdurchschnitt berücksichtigt',
+      'reportLegend': 'Kreis: Zeugnisnote · Ø vorläufiger Schnitt',
       'excluded': 'Vom Zeugnisdurchschnitt ausgenommen',
       'deleteReportWarning':
           'Diese offizielle Zeugnisnote löschen? Einzelnoten bleiben erhalten.',
@@ -1641,7 +1670,7 @@ class _V051Strings {
       'noOfficialGrades': 'No official report grades yet.',
       'unassignedLegacy': 'Legacy grades without term',
       'legacyDisclaimer': 'Old v0.5.0 entries are preserved without an assigned term. Previous arbitrary weights are not used for the new estimate.',
-      'included': 'Included in report average',
+      'reportLegend': 'Circle: report grade · Ø provisional average',
       'excluded': 'Excluded from report average',
       'deleteReportWarning':
           'Delete this report grade? Individual grades will remain.',
@@ -1668,7 +1697,7 @@ class _V051Strings {
       'noOfficialGrades': 'Nach keng offiziell Zeegnesnotten.',
       'unassignedLegacy': 'Al Notten ouni Hallefjoer',
       'legacyDisclaimer': 'Al Andräg aus v0.5.0 bleiwen erhalen; d\'Hallefjoer gouf deemools net gespäichert. Fréier fräi Gewiichter gëllen net fir déi nei schoulesch Prognos.',
-      'included': 'Am Duerchschnëtt',
+      'reportLegend': 'Krees: Zeugnisnott · Ø provisoreschen Duerchschnëtt',
       'excluded': 'Net am Duerchschnëtt',
       'deleteReportWarning':
           'Dës offiziell Zeegnesnott läschen? Eenzelnotte bleiwen.',
@@ -1695,7 +1724,8 @@ class _V051Strings {
       'noOfficialGrades': 'Итоговых оценок пока нет.',
       'unassignedLegacy': 'Старые оценки без полугодия',
       'legacyDisclaimer': 'Старые записи из версии v0.5.0 сохранены: полугодие тогда не записывалось. Прежние произвольные веса не используются в новом школьном прогнозе.',
-      'included': 'Учитывается',
+      'reportLegend':
+          'В круге — итоговая оценка · Ø предварительный средний балл',
       'excluded': 'Не учитывается',
       'deleteReportWarning':
           'Удалить эту итоговую оценку? Отдельные оценки останутся.',
@@ -1721,7 +1751,7 @@ class _V051Strings {
       'noOfficialGrades': 'Brak ocen na świadectwie.',
       'unassignedLegacy': 'Stare oceny bez półrocza',
       'legacyDisclaimer': 'Starsze wpisy z wersji v0.5.0 zostają zachowane; półrocze nie było wtedy zapisywane. Poprzednie dowolne wagi nie są uwzględniane w nowej prognozie szkolnej.',
-      'included': 'Uwzględniony',
+      'reportLegend': 'W kółku ocena na świadectwie · Ø bieżąca średnia',
       'excluded': 'Wykluczony',
       'deleteReportWarning':
           'Usunąć tę ocenę na świadectwie? Oceny cząstkowe zostaną zachowane.',
@@ -1748,7 +1778,7 @@ class _V051Strings {
       'noOfficialGrades': 'Henüz resmî karne notu yok.',
       'unassignedLegacy': 'Dönemi olmayan eski notlar',
       'legacyDisclaimer': 'v0.5.0’dan kalan eski girdiler korunur; dönem o zaman kaydedilmiyordu. Önceki serbest ağırlıklar yeni okul tahmininde kullanılmaz.',
-      'included': 'Hesaplamaya dahil',
+      'reportLegend': 'Dairede karne notu · Ø geçici ortalama',
       'excluded': 'Hariç',
       'deleteReportWarning':
           'Resmî karne notu silinsin mi? Diğer notlar kalır.',
@@ -1776,7 +1806,7 @@ class _V051Strings {
       'noOfficialGrades': 'Поки немає офіційних оцінок.',
       'unassignedLegacy': 'Старі оцінки без семестру',
       'legacyDisclaimer': 'Старі записи з версії v0.5.0 зберігаються; семестр тоді не записувався. Попередні довільні ваги не використовуються в новому шкільному прогнозі.',
-      'included': 'Враховано',
+      'reportLegend': 'У колі — табельна оцінка · Ø попередній середній бал',
       'excluded': 'Виключено',
       'deleteReportWarning':
           'Видалити офіційну оцінку? Інші оцінки залишаться.',

@@ -13,7 +13,9 @@ try{
  & $exe
  if($LASTEXITCODE -ne 0){throw 'Installer fixtures failed'}
  # Compile actual setup UI, then test only isolated COM shortcut operations.
- $pins=Join-Path $root 'FixturePins.cs'
+ $geometry=Join-Path $root 'SetupGeometry.cs'
+& (Join-Path $PSScriptRoot 'Export-SetupGeometry.ps1') -Destination $geometry
+$pins=Join-Path $root 'FixturePins.cs'
  $u=[Text.UTF8Encoding]::new($false)
  [IO.File]::WriteAllText($pins,@"
 [assembly: System.Reflection.AssemblyProduct("Skolary")]
@@ -30,12 +32,17 @@ internal static class SetupPins {
 "@,$u)
  $uiRefs=$references+@('/r:System.Drawing.dll','/r:System.Windows.Forms.dll')
  $setup=Join-Path $root 'SetupCompileOnly.exe'
- $sources=@((Join-Path $PSScriptRoot 'WindowsInstallerCore.cs'),(Join-Path $PSScriptRoot 'WindowsInstaller.cs'),$pins)
+ $sources=@((Join-Path $PSScriptRoot 'WindowsInstallerCore.cs'),(Join-Path $PSScriptRoot 'WindowsInstaller.cs'),(Join-Path $PSScriptRoot 'SetupHeader.cs'),$geometry,$pins)
  & $compiler /nologo /target:winexe /codepage:65001 ("/out:"+$setup) @uiRefs @sources
  if($LASTEXITCODE){throw 'Actual setup UI compilation failed'}
  $vi=(Get-Item -LiteralPath $setup).VersionInfo
  if($vi.FileMajorPart -ne 0 -or $vi.FileMinorPart -ne 9 -or $vi.FileBuildPart -ne 0 -or $vi.FilePrivatePart -ne 60 -or $vi.ProductName -cne 'Skolary'){throw 'Setup file version fixture mismatch'}
  Write-Host 'WINDOWS_SETUP_UI_COMPILE_OK | synthetic pins; not executed'
+ $headerFixture=Join-Path $root 'HeaderFixture.exe'
+ & $compiler /nologo /target:exe /main:SetupHeaderTests /codepage:65001 ("/out:"+$headerFixture) @uiRefs @sources (Join-Path $PSScriptRoot 'SetupHeaderTests.cs')
+ if($LASTEXITCODE){throw 'Header fixture compilation failed'}
+ & $headerFixture
+ if($LASTEXITCODE){throw 'Header geometry fixture failed'}
  $shortcutFixture=Join-Path $root 'ShortcutFixture.exe'
  & $compiler /nologo /target:exe /main:WindowsShortcutTests /codepage:65001 ("/out:"+$shortcutFixture) @uiRefs @sources (Join-Path $PSScriptRoot 'WindowsShortcutTests.cs')
  if($LASTEXITCODE){throw 'Shortcut fixture compilation failed'}

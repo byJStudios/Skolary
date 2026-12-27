@@ -22,6 +22,17 @@ class JStudiosGradeNotation {
     '6': 60,
   };
 
+  /// Nearest defined tendency. Midpoints go to the higher numeric grade.
+  static String written(double average) {
+    final entries = _tendencies.entries.toList();
+    for (var i = 1; i < entries.length; i++) {
+      if (average < (entries[i - 1].value + entries[i].value) / 20) {
+        return entries[i - 1].key.replaceAll('-', '−');
+      }
+    }
+    return entries.last.key;
+  }
+
   static int? parseTenths(String input) {
     final text = input
         .trim()

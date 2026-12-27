@@ -18,36 +18,51 @@ class PrivateWebReceivePanel extends StatelessWidget {
   final PrivateWebReceiveCoordinator center;
   final String language;
   SyncStrings get t => SyncStrings(language);
+  String statusLabel() {
+    if (!center.enabled) {
+      return t(
+        JStudiosAppVersion.stableWebRelease
+            ? SyncMessage.webSyncDisabled
+            : SyncMessage.receiveDisabled,
+      );
+    }
+    if (center.busy) return t(SyncMessage.badgeChecking);
+    return switch (center.result?.status) {
+      PrivateWebReceiveStatus.current => t(
+        JStudiosAppVersion.stableWebRelease
+            ? SyncMessage.nativeCurrent
+            : SyncMessage.snapshotConfirmed,
+      ),
+      PrivateWebReceiveStatus.received => t(SyncMessage.cloudReceived),
+      PrivateWebReceiveStatus.noCloud => t(SyncMessage.noCloud),
+      PrivateWebReceiveStatus.localPending => t(
+        JStudiosAppVersion.stableWebRelease
+            ? SyncMessage.nativeAwaitUpload
+            : SyncMessage.localPending,
+      ),
+      PrivateWebReceiveStatus.conflict => t(SyncMessage.receiveConflict),
+      PrivateWebReceiveStatus.paused => t(
+        JStudiosAppVersion.stableWebRelease
+            ? SyncMessage.webSyncPaused
+            : SyncMessage.receivePaused,
+      ),
+      PrivateWebReceiveStatus.authorizationRequired => t(
+        SyncMessage.receiveAuth,
+      ),
+      PrivateWebReceiveStatus.blocked => t(
+        center.result!.connectionInterrupted
+            ? SyncMessage.nativeConnection
+            : SyncMessage.receiveBlocked,
+      ),
+      null => t(SyncMessage.notChecked),
+    };
+  }
+
   @override
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: center,
     builder: (context, _) {
       final status = center.result?.status;
-      final text = switch (status) {
-        PrivateWebReceiveStatus.current => t(
-          JStudiosAppVersion.stableWebRelease
-              ? SyncMessage.nativeCurrent
-              : SyncMessage.snapshotConfirmed,
-        ),
-        PrivateWebReceiveStatus.received => t(SyncMessage.cloudReceived),
-        PrivateWebReceiveStatus.noCloud => t(SyncMessage.noCloud),
-        PrivateWebReceiveStatus.localPending => t(
-          JStudiosAppVersion.stableWebRelease
-              ? SyncMessage.nativeAwaitUpload
-              : SyncMessage.localPending,
-        ),
-        PrivateWebReceiveStatus.conflict => t(SyncMessage.receiveConflict),
-        PrivateWebReceiveStatus.paused => t(
-          JStudiosAppVersion.stableWebRelease
-              ? SyncMessage.webSyncPaused
-              : SyncMessage.receivePaused,
-        ),
-        PrivateWebReceiveStatus.authorizationRequired => t(
-          SyncMessage.receiveAuth,
-        ),
-        PrivateWebReceiveStatus.blocked => t(SyncMessage.receiveBlocked),
-        null => t(SyncMessage.notChecked),
-      };
       return Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -103,15 +118,7 @@ class PrivateWebReceivePanel extends StatelessWidget {
             ),
           ),
           if (center.busy) const LinearProgressIndicator(),
-          Text(
-            center.enabled
-                ? (center.busy ? t(SyncMessage.badgeChecking) : text)
-                : t(
-                    JStudiosAppVersion.stableWebRelease
-                        ? SyncMessage.webSyncDisabled
-                        : SyncMessage.receiveDisabled,
-                  ),
-          ),
+          Text(statusLabel()),
           if (center.enabled &&
               (JStudiosAppVersion.stableWebRelease ||
                   status == PrivateWebReceiveStatus.paused ||

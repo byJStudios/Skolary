@@ -1,4 +1,9 @@
+import 'ota_surface.dart';
+import 'ota_text.dart';
+
 import 'package:material_ui/material_ui.dart';
+
+import '../../shared/design/glass_theme.dart';
 
 import '../../core/updates/ota_install_preparation.dart';
 import '../../core/updates/ota_workspace_visibility.dart';
@@ -28,7 +33,7 @@ class _OtaPreparationDialogState extends State<OtaPreparationDialog>
     with WidgetsBindingObserver {
   bool _running = true, _cancelled = false, _ready = false;
 
-  String t(String de, String en) => widget.language == 'de' ? de : en;
+  String t(OtaText key) => key.inLanguage(widget.language);
 
   @override
   void initState() {
@@ -88,39 +93,24 @@ class _OtaPreparationDialogState extends State<OtaPreparationDialog>
   @override
   Widget build(BuildContext context) => PopScope(
     canPop: !_running,
-    child: AlertDialog(
-      title: Text(t('Installationsprüfung', 'Installation check')),
+    child: OtaSurface(
+      title: Text(t(OtaText.inspection)),
       content: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           if (_running) ...[
-            const LinearProgressIndicator(),
+            LinearProgressIndicator(
+              color: JStudiosV073GlassTheme.illustration(context),
+            ),
             const SizedBox(height: 12),
-            Text(
-              _cancelled
-                  ? t('Prüfung wird beendet …', 'Finishing check …')
-                  : t(
-                      'Speichervorgänge und Update-Kompatibilität werden geprüft …',
-                      'Checking saved data and update compatibility …',
-                    ),
-            ),
+            Text(_cancelled ? t(OtaText.finishing) : t(OtaText.checking)),
           ] else if (_cancelled)
-            Text(t('Prüfung abgebrochen.', 'Check cancelled.'))
+            Text(t(OtaText.stopped))
           else if (_ready)
-            Text(
-              t(
-                'Prüfung erfolgreich. Es wurde nichts installiert.',
-                'Check passed. Nothing was installed.',
-              ),
-            )
+            Text(t(OtaText.passed))
           else
-            Text(
-              t(
-                'Vorbereitung nicht möglich. Die App bleibt unverändert.',
-                'Preparation failed. The app remains unchanged.',
-              ),
-            ),
+            Text(t(OtaText.blocked)),
         ],
       ),
       actions: [
@@ -129,12 +119,12 @@ class _OtaPreparationDialogState extends State<OtaPreparationDialog>
             onPressed: _cancelled
                 ? null
                 : () => setState(() => _cancelled = true),
-            child: Text(t('Abbrechen', 'Cancel')),
+            child: Text(t(OtaText.cancel)),
           )
         else
           FilledButton(
             onPressed: () => Navigator.of(context).pop(),
-            child: Text(t('Schließen', 'Close')),
+            child: Text(t(OtaText.close)),
           ),
       ],
     ),

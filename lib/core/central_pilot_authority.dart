@@ -477,10 +477,21 @@ class CentralPilotAdminClient {
   Future<ProductAnalyticsSummary> analyticsSummary(
     SimpleKeyPair key, {
     int days = 7,
+    bool extended = false,
+    bool snapshot = false,
   }) async {
-    final summary = ProductAnalyticsSummary.fromJson(
-      await _execute(key, 'analytics_dashboard', null, analyticsRange(days)),
+    final range = snapshot && days == 365 ? days : analyticsRange(days);
+    final raw = await _execute(
+      key,
+      snapshot
+          ? 'analytics_activity_v4'
+          : extended
+          ? 'analytics_activity'
+          : 'analytics_dashboard',
+      null,
+      range,
     );
+    final summary = ProductAnalyticsSummary.fromJson(raw);
     if (summary.days != days) {
       throw const FormatException('Analytics range mismatch');
     }
@@ -887,12 +898,15 @@ class CentralPilotAdminClient {
     Object? argument, {
     String? requestId,
     int maximumResponse = _maximumResponse,
+    int? originalTimestamp,
   }) async {
     final ownerPublic = await key.extractPublicKey();
     if (CentralPilotLicense.encode(ownerPublic.bytes) != ownerPin) {
       throw StateError('Der lokale Admin-Schluessel stimmt nicht ueberein.');
     }
     final id = requestId ?? _requestId();
+    final timestamp =
+        originalTimestamp ?? clock().toUtc().millisecondsSinceEpoch;
     final raw = utf8.encode(
       jsonEncode([
         1,
@@ -900,7 +914,7 @@ class CentralPilotAdminClient {
         tenant,
         operation,
         id,
-        clock().toUtc().millisecondsSinceEpoch,
+        timestamp,
         email,
         argument,
       ]),
@@ -930,7 +944,42 @@ class CentralPilotAdminClient {
         response.stream,
         maximumResponse,
       ).timeout(_timeout);
+      if ((operation == 'analytics_activity' ||
+              (operation == 'analytics_activity_v4' && argument != 365)) &&
+          (response.statusCode == 400 || response.statusCode == 403)) {
+        // The v2 worker rejects unknown commands and expired timestamps
+        // with the same code. Preserve the signed time so an expired request
+        // cannot become valid by falling back. Never retry a denied signature.
+        Object? rejection;
+        try {
+          rejection = jsonDecode(utf8.decode(responseBytes));
+        } on FormatException {
+          // An intermediary error page is not evidence of a protocol mismatch.
+        }
+        if (rejection is Map &&
+            rejection.length == 1 &&
+            ((response.statusCode == 403 &&
+                    rejection['error'] == 'invalid_or_expired_command') ||
+                (response.statusCode == 400 &&
+                    rejection['error'] == 'unsupported_operation'))) {
+          return await _execute(
+            key,
+            'analytics_dashboard',
+            null,
+            argument,
+            originalTimestamp: timestamp,
+          );
+        }
+      }
       if (response.statusCode != 200) {
+        if (operation.startsWith('analytics_')) {
+          throw _CentralResponseFailure(switch (response.statusCode) {
+            401 || 403 => 'Owner-Anfrage abgelehnt. Kontobindung, Schlüssel und Systemzeit prüfen.',
+            400 || 404 => 'Analytics-Schnittstelle nicht unterstützt.',
+            429 => 'Zu viele Anfragen. Bitte später erneut versuchen.',
+            _ => 'Analytics-Dienst nicht verfügbar.',
+          });
+        }
         // Only fixed, reviewed error text. Never display response bodies,
         // bearer invitations, signed requests or server diagnostics.
         if (response.statusCode == 409) {
@@ -952,7 +1001,14 @@ class CentralPilotAdminClient {
       return decoded['result'] as Map<String, dynamic>;
     } on _CentralResponseFailure catch (error) {
       throw StateError(error.message);
-    } catch (_) {
+    } catch (error) {
+      if (operation.startsWith('analytics_')) {
+        throw StateError(
+          error is FormatException
+              ? 'Ungültige Analytics-Antwort.'
+              : 'Analytics-Dienst nicht erreichbar.',
+        );
+      }
       throw StateError(
         'Zentrale Freigabe nicht erreichbar oder unbestaetigt. '
         'Aktualisiere die Liste; es erfolgt keine lokale Ausstellung.',

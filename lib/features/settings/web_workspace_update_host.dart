@@ -1,6 +1,14 @@
+import 'ota_history.dart';
+
+import 'package:flutter/foundation.dart' show kIsWeb;
+
+import 'ota_surface.dart';
+
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
+
+import '../../shared/design/glass_theme.dart';
 
 import '../../core/sync_strings.dart';
 import '../../core/updates/ota_install_preparation.dart';
@@ -42,6 +50,29 @@ class _WebWorkspaceUpdateHostState extends State<WebWorkspaceUpdateHost> {
   bool _running = false;
 
   void _register() {
+    if (kIsWeb && widget.enabled) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        unawaited(
+          OtaHistory('PWA').present(
+            language: widget.language,
+            safe: () =>
+                _active() &&
+                _visible &&
+                !_running &&
+                ModalRoute.of(context)?.isCurrent == true,
+            show: (notes) {
+              unawaited(
+                showDialog<void>(
+                  context: context,
+                  builder: (_) => OtaWelcome(widget.language, 'PWA', notes),
+                ),
+              );
+            },
+          ),
+        );
+      });
+    }
     _unbind?.call();
     _unbind = widget.enabled ? widget.bind(_request) : null;
     _unbindAnalytics?.call();
@@ -206,12 +237,14 @@ class _WebUpdateDialogState extends State<_WebUpdateDialog>
     final t = SyncStrings(widget.language);
     return PopScope(
       canPop: false,
-      child: AlertDialog(
+      child: OtaSurface(
         title: const Text('Skolary'),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const LinearProgressIndicator(),
+            LinearProgressIndicator(
+              color: JStudiosV073GlassTheme.illustration(context),
+            ),
             const SizedBox(height: 12),
             Text(t(SyncMessage.checking)),
           ],

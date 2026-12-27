@@ -1,3 +1,7 @@
+import 'ota_history.dart';
+import 'ota_text.dart';
+import 'ota_surface.dart';
+
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
@@ -5,6 +9,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/updates/ota_install_preparation.dart';
 
 import '../../core/updates/ota_native_service.dart';
+import '../../core/updates/ota_manifest.dart';
 import '../../core/updates/ota_panel_model.dart';
 import '../../core/updates/ota_workspace_coordinator.dart';
 import '../../core/updates/ota_workspace_visibility.dart';
@@ -44,11 +49,16 @@ class OtaWorkspaceScope extends InheritedNotifier<OtaWorkspaceCoordinator> {
   const OtaWorkspaceScope({
     this.reviewStaged,
     this.installUpdate,
+    this.installing = false,
     super.key,
     required super.notifier,
     required super.child,
   });
+  final bool installing;
   final Future<void> Function(BuildContext)? reviewStaged;
+  @override
+  bool updateShouldNotify(covariant OtaWorkspaceScope oldWidget) =>
+      installing != oldWidget.installing || super.updateShouldNotify(oldWidget);
   final Future<void> Function(BuildContext)? installUpdate;
   static OtaWorkspaceScope? scopeOf(BuildContext context) =>
       context.dependOnInheritedWidgetOfExactType<OtaWorkspaceScope>();
@@ -59,7 +69,9 @@ class OtaWorkspaceScope extends InheritedNotifier<OtaWorkspaceCoordinator> {
 class _OtaWorkspaceHostState extends State<OtaWorkspaceHost>
     with WidgetsBindingObserver {
   OtaWorkspaceCoordinator? _coordinator;
+  OtaHistory? _history;
   bool _noticeQueued = false;
+  Timer? _noticeRetry;
   bool _reviewing = false;
   DialogRoute<void>? _updateDialog;
 
@@ -73,28 +85,24 @@ class _OtaWorkspaceHostState extends State<OtaWorkspaceHost>
     }
     final navigator = Navigator.of(context, rootNavigator: true);
     final language = widget.language;
+    Widget? installation;
     final route = DialogRoute<void>(
       context: context,
       themes: InheritedTheme.capture(from: context, to: navigator.context),
-      builder: (dialogContext) => OtaWorkspaceScope(
-        notifier: coordinator,
-        reviewStaged: widget.prepareWorkspace != null ? _review : null,
-        installUpdate: widget.prepareWorkspace != null ? _install : null,
-        child: AlertDialog(
-          title: Text(language == 'de' ? 'Skolary-Update' : 'Skolary update'),
-          content: SizedBox(
-            width: 440,
-            child: SingleChildScrollView(
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (_, rebuild) =>
+            installation ??
+            OtaWorkspaceScope(
+              notifier: coordinator,
+              reviewStaged: widget.prepareWorkspace != null ? _review : null,
+              installUpdate: widget.prepareWorkspace == null
+                  ? null
+                  : (ctx) => _install(
+                      ctx,
+                      inline: (view) => rebuild(() => installation = view),
+                    ),
               child: OtaUpdatePanel(language: language, showHeading: false),
             ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(dialogContext).pop(),
-              child: Text(language == 'de' ? 'Schließen' : 'Close'),
-            ),
-          ],
-        ),
       ),
     );
     _updateDialog = route;
@@ -105,7 +113,10 @@ class _OtaWorkspaceHostState extends State<OtaWorkspaceHost>
     }
   }
 
-  Future<void> _install(BuildContext dialogContext) async {
+  Future<void> _install(
+    BuildContext dialogContext, {
+    ValueChanged<Widget>? inline,
+  }) async {
     final coordinator = _coordinator;
     final controller = coordinator?.controller;
     final prepare = widget.prepareWorkspace;
@@ -120,24 +131,30 @@ class _OtaWorkspaceHostState extends State<OtaWorkspaceHost>
         ModalRoute.of(dialogContext)?.isCurrent != true) {
       return;
     }
-    _reviewing = true;
+    setState(() => _reviewing = true);
     try {
-      await showDialog<void>(
-        context: dialogContext,
-        barrierDismissible: false,
-        builder: (_) => OtaInstallDialog(
-          language: widget.language,
-          controller: controller,
-          prepare: prepare,
-          workspaceActive: () =>
-              mounted &&
-              widget.enabled &&
-              identical(_coordinator, coordinator) &&
-              identical(coordinator?.controller, controller),
-        ),
+      final view = OtaInstallDialog(
+        language: widget.language,
+        controller: controller,
+        prepare: prepare,
+        workspaceActive: () =>
+            mounted &&
+            widget.enabled &&
+            identical(_coordinator, coordinator) &&
+            identical(coordinator?.controller, controller),
       );
+      if (inline != null) {
+        inline(view);
+        await ModalRoute.of(dialogContext)!.popped;
+      } else {
+        await showDialog<void>(
+          context: dialogContext,
+          barrierDismissible: false,
+          builder: (_) => view,
+        );
+      }
     } finally {
-      _reviewing = false;
+      if (mounted) setState(() => _reviewing = false);
     }
   }
 
@@ -154,7 +171,7 @@ class _OtaWorkspaceHostState extends State<OtaWorkspaceHost>
         ModalRoute.of(dialogContext)?.isCurrent != true) {
       return;
     }
-    _reviewing = true;
+    setState(() => _reviewing = true);
     try {
       await showDialog<void>(
         context: dialogContext,
@@ -171,7 +188,7 @@ class _OtaWorkspaceHostState extends State<OtaWorkspaceHost>
         ),
       );
     } finally {
-      _reviewing = false;
+      if (mounted) setState(() => _reviewing = false);
     }
   }
 
@@ -194,15 +211,49 @@ class _OtaWorkspaceHostState extends State<OtaWorkspaceHost>
             config!,
             ownerTokenProvider: widget.ownerTokenProvider,
           ),
-      successRefreshInterval: config?.trust.channel.name == 'owner'
-          ? const Duration(minutes: 5)
-          : null,
       safeToNotify: () => mounted && widget.safeToNotify(),
       onAnalyticsResult: (ok) {
         if (mounted) widget.onAnalyticsResult?.call(ok);
       },
     );
     _coordinator = c;
+    if (config != null) {
+      final history = _history = OtaHistory(config.trust.channel.name);
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || _coordinator != c) return;
+        unawaited(
+          history.present(
+            language: widget.language,
+            safe: () =>
+                mounted &&
+                _coordinator == c &&
+                _updateDialog == null &&
+                widget.safeToNotify() &&
+                otaWorkspaceVisible(WidgetsBinding.instance.lifecycleState),
+            show: (notes) {
+              final route = DialogRoute<void>(
+                context: context,
+                builder: (_) =>
+                    OtaWelcome(widget.language, history.channel, notes),
+              );
+              _updateDialog = route;
+              unawaited(
+                Navigator.of(
+                  context,
+                  rootNavigator: true,
+                ).push(route).whenComplete(() {
+                  if (mounted && _updateDialog == route) {
+                    _updateDialog = null;
+                    _queueNotice();
+                  }
+                }),
+              );
+            },
+          ),
+        );
+      });
+    }
+
     c.addListener(_queueNotice);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted && identical(c, _coordinator)) {
@@ -222,8 +273,10 @@ class _OtaWorkspaceHostState extends State<OtaWorkspaceHost>
   }
 
   void _detach() {
+    _noticeRetry?.cancel();
     final c = _coordinator;
     _coordinator = null;
+    _history = null;
     final route = _updateDialog;
     _updateDialog = null;
     if (route != null) {
@@ -256,29 +309,37 @@ class _OtaWorkspaceHostState extends State<OtaWorkspaceHost>
     if (visible) _queueNotice();
   }
 
-  Future<void> _showAnnouncement(int build) async {
+  Future<void> _showAnnouncement(OtaManifest manifest) async {
     if (!mounted || _updateDialog != null || !widget.safeToNotify()) return;
     final navigator = Navigator.of(context, rootNavigator: true);
-    final de = widget.language == 'de';
+    String t(OtaText key) => key.inLanguage(widget.language);
     var openRequested = false;
     final route = DialogRoute<void>(
       context: context,
       barrierDismissible: true,
       themes: InheritedTheme.capture(from: context, to: navigator.context),
-      builder: (dialogContext) => AlertDialog(
+      builder: (dialogContext) => OtaSurface(
         key: const ValueKey('ota-update-announcement'),
         icon: const Icon(Icons.system_update_alt),
-        title: Text(de ? 'Update verfügbar' : 'Update available'),
-        content: Text(
-          de
-              ? 'Build b$build steht bereit. Du kannst jetzt die Neuerungen ansehen oder später aktualisieren.'
-              : 'Build b$build is available. View the changes now or update later.',
+        title: Text(t(OtaText.available)),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            OtaVersions(widget.language, offer: manifest),
+            const SizedBox(height: 16),
+            Text(
+              t(OtaText.news),
+              style: Theme.of(context).textTheme.titleSmall,
+            ),
+            Text(manifest.notes[widget.language] ?? manifest.notes['en']!),
+          ],
         ),
         actions: [
           TextButton(
             key: const ValueKey('ota-notice-later'),
             onPressed: () => Navigator.of(dialogContext).pop(),
-            child: Text(de ? 'Später' : 'Later'),
+            child: Text(t(OtaText.later)),
           ),
           FilledButton(
             key: const ValueKey('ota-notice-open'),
@@ -286,7 +347,7 @@ class _OtaWorkspaceHostState extends State<OtaWorkspaceHost>
               openRequested = true;
               Navigator.of(dialogContext).pop();
             },
-            child: Text(de ? 'Zum Update' : 'View update'),
+            child: Text(t(OtaText.view)),
           ),
         ],
       ),
@@ -306,15 +367,36 @@ class _OtaWorkspaceHostState extends State<OtaWorkspaceHost>
     }
   }
 
-  void _queueNotice() {
+  void _queueNotice({bool remember = true}) {
     if (!mounted || _noticeQueued || _coordinator == null) return;
+    final offer = _coordinator?.controller?.manifest;
+    if (remember &&
+        offer != null &&
+        _coordinator?.controller?.phase == OtaPhase.available) {
+      unawaited(_history?.remember(offer));
+    }
     _noticeQueued = true;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _noticeQueued = false;
       if (!mounted) return;
-      if (_updateDialog != null || !widget.safeToNotify()) return;
+      if (_updateDialog != null) return;
+      if (!widget.safeToNotify()) {
+        // Startup sync or another route may finish without rebuilding the shell.
+        if (_coordinator?.pendingNotice == true &&
+            otaWorkspaceVisible(WidgetsBinding.instance.lifecycleState) &&
+            _noticeRetry?.isActive != true) {
+          _noticeRetry = Timer(
+            const Duration(seconds: 1),
+            () => _queueNotice(remember: false),
+          );
+        }
+        return;
+      }
       final build = _coordinator?.takeAnnouncement();
-      if (build != null) unawaited(_showAnnouncement(build));
+      final manifest = _coordinator?.controller?.manifest;
+      if (build != null && manifest != null && manifest.build == build) {
+        unawaited(_showAnnouncement(manifest));
+      }
     });
     WidgetsBinding.instance.ensureVisualUpdate();
   }
@@ -333,6 +415,7 @@ class _OtaWorkspaceHostState extends State<OtaWorkspaceHost>
         ? widget.child
         : OtaWorkspaceScope(
             notifier: c,
+            installing: _reviewing,
             reviewStaged: widget.prepareWorkspace != null ? _review : null,
             installUpdate: widget.prepareWorkspace != null ? _install : null,
             child: widget.child,

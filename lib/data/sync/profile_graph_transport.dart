@@ -42,6 +42,32 @@ final class ProfileGraphTransport implements ProfileTransport {
          active: active,
        );
 
+  ProfileGraphTransport._dashboard(ProfileGraphTransport parent)
+    : _filename = 'skolary-dashboard-v1.json',
+      _account = parent._account,
+      conditionalWritesVerified = parent.conditionalWritesVerified,
+      _graph = _RevisionGraphTransport._child(
+        parent._graph,
+        'skolary-dashboard-v1-',
+      );
+
+  // Shares the account and credential lease. Only the parent closes it.
+  ProfileTransport dashboard() {
+    _requireActive();
+    if (_filename != ProfileDocument.filename) {
+      throw StateError('Expected profile lease');
+    }
+    return ProfileGraphTransport._dashboard(this);
+  }
+
+  void _validate(String raw) {
+    if (_filename == 'skolary-dashboard-v1.json') {
+      DashboardPreferences.decode(raw, _account);
+    } else {
+      ProfileDocument.decode(raw, _account);
+    }
+  }
+
   final String _filename;
   final String _account;
   final _RevisionGraphTransport _graph;
@@ -61,7 +87,7 @@ final class ProfileGraphTransport implements ProfileTransport {
     );
     await _graph._scope();
     _requireActive();
-    if (current != null) ProfileDocument.decode(current.raw, _account);
+    if (current != null) _validate(current.raw);
     return current;
   }
 
@@ -80,7 +106,7 @@ final class ProfileGraphTransport implements ProfileTransport {
     if (!conditionalWritesVerified) {
       throw StateError('Profile conditional writes not verified');
     }
-    ProfileDocument.decode(raw, _account);
+    _validate(raw);
     final current = await _read();
     if (expected != (current == null ? null : _remote(current))) {
       throw const ProfileConflict();
@@ -112,7 +138,7 @@ final class ProfileGraphTransport implements ProfileTransport {
     String raw,
   ) async {
     _requireActive();
-    ProfileDocument.decode(raw, _account);
+    _validate(raw);
     if (current.etag.isEmpty ||
         current.etag.length > 512 ||
         RegExp(r'[\r\n]').hasMatch(current.etag)) {

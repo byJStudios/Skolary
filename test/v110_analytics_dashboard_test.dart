@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 import 'dart:ui' as ui;
 
@@ -51,6 +52,84 @@ ProductAnalyticsSummary fixture({int days = 7}) {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  test('weekly activity retains unique users and gaps with zero events', () {
+    final counts = {for (final metric in ProductMetric.values) metric.name: 0};
+    final summary = ProductAnalyticsSummary.fromJson({
+      'v': 3,
+      'days': 90,
+      'activeAccounts': 1,
+      'installations': 2,
+      'byBuild': [],
+      'byPlatform': [],
+      'otherBuilds': 0,
+      'counts': counts,
+      'daily': [
+        for (var i = 0; i < 13; i++)
+          {
+            'day': 20000 + 7 * i,
+            'users': i == 0 ? 0 : 1,
+            'installations': i == 0 ? 0 : 2,
+            'counts': i == 0 ? null : counts,
+          },
+      ],
+    });
+    expect(summary.daily.first.metrics, isNull);
+    expect(summary.daily.last.span, 6);
+    expect(summary.daily.last.metrics![ProductMetric.syncOk], 0);
+    expect(summary.activeAccounts, 1);
+  });
+  const activityRoot = String.fromEnvironment('SKOLARY_SYNTHETIC_ACTIVITY_DIR');
+  if (activityRoot.isNotEmpty) {
+    testWidgets('signed worker ranges, active builds and interactive values', (
+      tester,
+    ) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(420, 1150);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPhysicalSize);
+      for (final days in [7, 30, 90, 365]) {
+        final raw = jsonDecode(
+          File('$activityRoot/activity-$days.json').readAsStringSync(),
+        ) as Map<String, dynamic>;
+        final summary = ProductAnalyticsSummary.fromJson(raw);
+        expect(summary.days, days);
+        expect(summary.currentBuilds!.single.installations, 1);
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: SingleChildScrollView(
+                child: ProductAnalyticsPanel(summary: summary),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        final bars = find.byKey(const ValueKey('analytics-bars'));
+        await tester.ensureVisible(bars);
+        await tester.pumpAndSettle();
+        await tester.tapAt(tester.getTopLeft(bars) + const Offset(2, 20));
+        await tester.pumpAndSettle();
+        final detail = find.byKey(const ValueKey('bar-details'));
+        expect(tester.widget<Text>(detail).data, contains('Keine Daten'));
+        expect(find.byType(BottomSheet), findsNothing);
+        await tester.pumpAndSettle();
+        await tester.tapAt(tester.getTopRight(bars) + const Offset(-2, 20));
+        await tester.pumpAndSettle();
+        expect(tester.widget<Text>(detail).data, contains('Nutzer · 1'));
+        expect(find.byType(BottomSheet), findsNothing);
+        await tester.pumpAndSettle();
+        final history = find.widgetWithText(ChoiceChip, 'Historisch');
+        await tester.ensureVisible(history);
+        await tester.pumpAndSettle();
+        await tester.tap(history);
+        await tester.pumpAndSettle();
+        expect(tester.widget<ChoiceChip>(history).selected, true);
+        await tester.tap(find.widgetWithText(ChoiceChip, 'Aktuell'));
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+      }
+    });
+  }
   const fonts = String.fromEnvironment('SKOLARY_SYNTHETIC_OWNER_FONTS');
   const output = String.fromEnvironment('SKOLARY_SYNTHETIC_OWNER_SCREENSHOTS');
   if (fonts.isNotEmpty) {
@@ -187,12 +266,19 @@ void main() {
       }
 
       await capture('Dashboard');
-      final chip = find.widgetWithText(ChoiceChip, 'Öffnungen');
+      final compact = find.byType(DropdownButton<int>).evaluate().isNotEmpty;
+      final chip = compact
+          ? find.byType(DropdownButton<int>).first
+          : find.widgetWithText(ChoiceChip, 'Öffnungen');
       await tester.ensureVisible(chip);
       await tester.pumpAndSettle();
       await tester.tap(chip);
+      if (compact) {
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Öffnungen').last);
+      }
       await tester.pumpAndSettle();
-      expect(find.textContaining('6 Öffnungen'), findsOneWidget);
+      expect(find.textContaining('Öffnungen · 6'), findsOneWidget);
       final entry = find.text('synthetic@example.invalid');
       await tester.ensureVisible(entry);
       await tester.pumpAndSettle();

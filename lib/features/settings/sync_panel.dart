@@ -94,6 +94,9 @@ class _JStudiosV080SyncPanelState extends State<JStudiosV080SyncPanel> {
             ),
           ),
           if (result != null &&
+              result.status == JStudiosV080SyncStatus.error &&
+              result.failure != NativeSyncFailure.authorization &&
+              result.failure != NativeSyncFailure.connection &&
               result.outcome == null &&
               widget.language != 'de')
             _SyncDiagnostic(message: result.message, language: widget.language),
@@ -205,9 +208,28 @@ class JStudiosV080StatusPresentation {
         _ => SyncMessage.nativeUnknown,
       });
 
+  static String summary(
+    JStudiosV080SyncResult? result,
+    String language, {
+    required bool busy,
+  }) {
+    final t = SyncStrings(language);
+    if (busy) return t(SyncMessage.nativeBusy);
+    if (result == null) return t(SyncMessage.nativeUnchecked);
+    return switch (result.failure) {
+      NativeSyncFailure.authorization => t(SyncMessage.nativeReconnect),
+      NativeSyncFailure.connection => t(SyncMessage.nativeConnection),
+      _ => name(result.status, language: language),
+    };
+  }
+
   static String description(JStudiosV080SyncResult? result, String language) {
     if (result == null) {
       return SyncStrings(language)(SyncMessage.nativeUnchecked);
+    }
+    if (result.failure == NativeSyncFailure.authorization ||
+        result.failure == NativeSyncFailure.connection) {
+      return summary(result, language, busy: false);
     }
     final outcome = result.outcome;
     if (outcome != null) {
@@ -277,9 +299,10 @@ class JStudiosV080SyncBadge extends StatelessWidget {
     animation: center,
     builder: (context, _) {
       final status = center.status;
-      final tooltip = JStudiosV080StatusPresentation.name(
-        status,
-        language: language,
+      final tooltip = JStudiosV080StatusPresentation.summary(
+        center.result,
+        language,
+        busy: center.busy,
       );
       return IconButton(
         key: const ValueKey('v080-rc2-header-status'),

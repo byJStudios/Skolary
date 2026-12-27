@@ -1,3 +1,4 @@
+import '../../shared/widgets/subject_label.dart';
 import 'floating_modal_sheet.dart';
 
 import 'package:material_ui/material_ui.dart';
@@ -16,12 +17,14 @@ class JStudiosV075SubjectPicker extends StatefulWidget {
   const JStudiosV075SubjectPicker({
     super.key,
     required this.subjects,
+    this.labels = const {},
     required this.colors,
     this.selected,
     this.allowUnassigned = false,
     this.language = 'de',
   });
 
+  final Map<int, ({String subject, String teacher})> labels;
   final List<JStudiosSubject> subjects;
   final Map<int, int> colors;
   final int? selected;
@@ -32,6 +35,7 @@ class JStudiosV075SubjectPicker extends StatefulWidget {
     BuildContext context, {
     required List<JStudiosSubject> subjects,
     Map<int, int> colors = const {},
+    Map<int, ({String subject, String teacher})> labels = const {},
     int? selected,
     bool allowUnassigned = false,
     String language = 'de',
@@ -44,6 +48,7 @@ class JStudiosV075SubjectPicker extends StatefulWidget {
       heightFactor: 0.76,
       child: JStudiosV075SubjectPicker(
         subjects: subjects,
+        labels: labels,
         colors: colors,
         selected: selected,
         allowUnassigned: allowUnassigned,
@@ -71,10 +76,14 @@ class _JStudiosV075SubjectPickerState extends State<JStudiosV075SubjectPicker> {
   Widget build(BuildContext context) {
     final u = CalendarUiStrings(widget.language);
     final scheme = Theme.of(context).colorScheme;
+    final query = _query.toLowerCase().trim();
     final visible =
         widget.subjects
             .where(
-              (s) => s.name.toLowerCase().contains(_query.toLowerCase().trim()),
+              (s) =>
+                  s.name.toLowerCase().contains(query) ||
+                  (widget.labels[s.id]?.subject.toLowerCase().contains(query) ??
+                      false),
             )
             .toList()
           ..sort((a, b) => a.name.compareTo(b.name));
@@ -149,7 +158,10 @@ class _JStudiosV075SubjectPickerState extends State<JStudiosV075SubjectPicker> {
                         shape: BoxShape.circle,
                       ),
                     ),
-                    title: Text(subject.name),
+                    title: SubjectLabel(
+                      subject.name,
+                      widget.labels[subject.id]?.subject,
+                    ),
                     selected: widget.selected == subject.id,
                     trailing: widget.selected == subject.id
                         ? Icon(

@@ -1,3 +1,4 @@
+import '../../shared/design/workspace_header.dart';
 import '../../core/app_brand.dart';
 
 import 'package:material_ui/material_ui.dart';
@@ -49,34 +50,37 @@ class JStudiosDashboard extends StatelessWidget {
             .clamp(0.0, double.infinity)
             .toDouble();
 
+        final shortcuts = shortcutIds(settings);
         return Center(
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 1280),
-            child: ListView(
-              key: const ValueKey('v041-dashboard-scroll'),
-              padding: EdgeInsets.fromLTRB(
-                horizontalPadding,
-                compact ? 18 : 26,
-                horizontalPadding,
-                compact ? 150 : 40,
-              ),
-              children: [
-                _header(context, compact),
-                SizedBox(height: compact ? 28 : 34),
+            child: HeaderViewport(
+              builder: (top) => ListView(
+                key: const ValueKey('v041-dashboard-scroll'),
+                padding: EdgeInsets.fromLTRB(
+                  horizontalPadding,
+                  top + (compact ? 18 : 26),
+                  horizontalPadding,
+                  compact ? 150 : 40,
+                ),
+                children: [
+                  _header(context, compact),
+                  SizedBox(height: compact ? 28 : 34),
 
-                if (settings.showDashboardCards)
-                  _statistics(context, usableWidth),
+                  if (settings.showDashboardCards)
+                    _statistics(context, usableWidth),
 
-                if (settings.showQuickActions) ...[
-                  SizedBox(height: compact ? 32 : 42),
-                  _sectionHeading(context, texts('quickActions')),
-                  const SizedBox(height: 17),
-                  _quickActions(context, usableWidth),
+                  if (shortcuts.isNotEmpty) ...[
+                    SizedBox(height: compact ? 32 : 42),
+                    _sectionHeading(context, texts('quickActions')),
+                    const SizedBox(height: 17),
+                    _quickActions(context, usableWidth, shortcuts),
+                  ],
+
+                  const SizedBox(height: 46),
+                  _footer(context),
                 ],
-
-                const SizedBox(height: 46),
-                _footer(context),
-              ],
+              ),
             ),
           ),
         );
@@ -239,36 +243,49 @@ class JStudiosDashboard extends StatelessWidget {
     );
   }
 
-  Widget _quickActions(BuildContext context, double width) {
-    final first = _DashboardAction(
-      key: const ValueKey('v041-action-grades'),
-      text: texts('openGrades'),
-      icon: Icons.school_rounded,
-      primary: true,
-      onTap: () => onNavigate(1),
-    );
+  static List<String> shortcutIds(AppSettingsController settings) =>
+      settings.showQuickActions
+      ? settings.enabledNavigationOrder
+            .where(shortcutActions.containsKey)
+            .toList()
+      : const [];
 
-    final second = _DashboardAction(
-      key: const ValueKey('v041-action-attendance'),
-      text: texts('openAbsences'),
-      icon: Icons.event_available_rounded,
-      primary: false,
-      onTap: () => onNavigate(2),
-    );
+  static const shortcutActions = {
+    'grades': ('grades', 'openGrades', Icons.school_rounded),
+    'calendar': ('attendance', 'openAbsences', Icons.event_available_rounded),
+    'excuses': ('excuses', 'openExcuses', Icons.draw_outlined),
+  };
 
-    if (width < 560) {
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [first, const SizedBox(height: 11), second],
+  Widget _quickActions(
+    BuildContext context,
+    double width,
+    List<String> modules,
+  ) {
+    final minWidth = MediaQuery.textScalerOf(context).scale(15) / 15 * 260;
+    final horizontal =
+        width >= minWidth * modules.length + 14 * (modules.length - 1);
+    Widget action(String id) {
+      final (key, label, icon) = shortcutActions[id]!;
+      return _DashboardAction(
+        key: ValueKey('v041-action-$key'),
+        text: texts(label),
+        icon: icon,
+        primary: id == 'grades',
+        onTap: () =>
+            onNavigate(AppSettingsController.navigationModuleIds.indexOf(id)),
       );
     }
 
+    if (!horizontal) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: 11,
+        children: modules.map(action).toList(),
+      );
+    }
     return Row(
-      children: [
-        Expanded(child: first),
-        const SizedBox(width: 14),
-        Expanded(child: second),
-      ],
+      spacing: 14,
+      children: [for (final id in modules) Expanded(child: action(id))],
     );
   }
 

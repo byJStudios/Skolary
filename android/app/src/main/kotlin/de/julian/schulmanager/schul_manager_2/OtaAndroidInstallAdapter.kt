@@ -80,12 +80,17 @@ internal object OtaAndroidInstallAdapter {
         ) { apk ->
             if (cancelled()) return@withVerifiedApk OtaAndroidPreparation.Rejected("cancelled")
             val installer = context.packageManager.packageInstaller
+            // A recreated Activity cannot see the previous handoff object.
+            // Never submit again while Android owns its confirmed session.
+            if (installer.mySessions.any {
+                    it.isSealed && it.appPackageName == context.packageName
+                }) return@withVerifiedApk OtaAndroidPreparation.Rejected("busy")
             val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL)
             params.setAppPackageName(OtaPackageInspection.expectedPackage)
             params.setSize(expectedBytes)
             params.setInstallReason(PackageManager.INSTALL_REASON_USER)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                params.setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_REQUIRED)
+                params.setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED)
             }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 params.setPackageSource(PackageInstaller.PACKAGE_SOURCE_DOWNLOADED_FILE)

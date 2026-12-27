@@ -188,6 +188,19 @@ class OtaArtifact {
   final int bytes;
 }
 
+extension OtaDisplayVersion on OtaManifest {
+  String get displayVersion {
+    // The historical Pilot migration carries a Stable package.
+    final stableBridge =
+        (version == '1.1.0' && build == 96) ||
+        (version == '1.1.1' && build == 97);
+    final label = channel == OtaChannel.pilot && !stableBridge
+        ? 'Pilot'
+        : 'Stable';
+    return 'v$version $label';
+  }
+}
+
 /// Constructible only through signature and schema verification.
 class OtaManifest {
   OtaManifest._({

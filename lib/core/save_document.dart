@@ -12,6 +12,7 @@ Future<bool> saveDocument({
   required String extension,
   required String label,
   bool Function()? stillAllowed,
+  ValueChanged<String>? onSavedPath,
 }) async {
   bool allowed() => stillAllowed?.call() ?? true;
   if (!allowed()) return false;
@@ -53,5 +54,6 @@ Future<bool> saveDocument({
   );
   if (destination == null || !allowed()) return false;
   await file.saveTo(destination.path);
+  onSavedPath?.call(destination.path);
   return true;
 }

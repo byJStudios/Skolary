@@ -225,7 +225,7 @@ internal static class WindowsInstaller {
                 layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
                 layout.RowStyles.Add(new RowStyle(SizeType.Percent,100));
                 for (int i=0;i<4;i++) layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-                var selector = new ComboBox { DropDownStyle=ComboBoxStyle.DropDownList, Dock=DockStyle.Top };
+                var selector = new ComboBox { DropDownStyle=ComboBoxStyle.DropDownList };
                 selector.Items.AddRange(Texts.Select(t=>t[0]).Cast<object>().ToArray());
                 var heading = new Label { AutoSize=true, Dock=DockStyle.Fill };
                 var tabs = new TabControl { Dock=DockStyle.Fill };
@@ -266,7 +266,7 @@ internal static class WindowsInstaller {
                 };
                 terms.CheckedChanged += delegate { update(); }; privacy.CheckedChanged += delegate { update(); };
                 layout.Resize += delegate { int w=Math.Max(200,layout.ClientSize.Width-42); terms.MaximumSize=new Size(w,0); privacy.MaximumSize=new Size(w,0); note.MaximumSize=new Size(w,0); heading.MaximumSize=new Size(w,0); };
-                layout.Controls.Add(selector,0,0); layout.Controls.Add(heading,0,1); layout.Controls.Add(tabs,0,2); layout.Controls.Add(terms,0,3); layout.Controls.Add(privacy,0,4); layout.Controls.Add(note,0,5); layout.Controls.Add(buttons,0,6); form.Controls.Add(layout);
+                layout.Controls.Add(new SetupHeader(selector),0,0); layout.Controls.Add(heading,0,1); layout.Controls.Add(tabs,0,2); layout.Controls.Add(terms,0,3); layout.Controls.Add(privacy,0,4); layout.Controls.Add(note,0,5); layout.Controls.Add(buttons,0,6); form.Controls.Add(layout);
                 selector.SelectedIndex=language;
                 if(form.ShowDialog()!=DialogResult.OK || !termsSeen || !privacySeen || !terms.Checked || !privacy.Checked) return 1;
                 // User data directories are never opened; do not install while app is running.

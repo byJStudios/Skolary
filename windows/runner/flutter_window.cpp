@@ -51,6 +51,20 @@ bool FlutterWindow::OnCreate() {
       "jstudios/skolary/windows_caption", &flutter::StandardMethodCodec::GetInstance());
   caption_channel_->SetMethodCallHandler([this](const auto& call, auto result) {
     const auto& method = call.method_name();
+    if (method == "prepareCaption") {
+      // Establish the final client rectangle before Dart mounts the first route.
+      // Drag and snap hit regions follow once Flutter has laid out its controls.
+      result->Success(flutter::EncodableValue(ConfigureCaption(true)));
+      return;
+    }
+    if (method == "sessionFrame") {
+      const HWND hwnd = GetHandle();
+      if (flutter_controller_ && IsWindowVisible(hwnd) && !IsIconic(hwnd)) {
+        flutter_controller_->ForceRedraw();
+      }
+      result->Success();
+      return;
+    }
     if (method == "configure") {
       const auto* values = call.arguments()
           ? std::get_if<flutter::EncodableList>(call.arguments()) : nullptr;
@@ -97,6 +111,47 @@ bool FlutterWindow::OnCreate() {
       flutter_controller_->engine()->messenger(),
       "jstudios/skolary/product_device", &flutter::StandardMethodCodec::GetInstance());
   product_device_channel_->SetMethodCallHandler([](const auto& call, auto result) {
+    if (call.method_name() == "diagnostics") {
+      using Value = flutter::EncodableValue;
+      flutter::EncodableMap data;
+      auto read = [&](const char* key, const wchar_t* path, const wchar_t* field) {
+        wchar_t value[81]{};
+        DWORD size = sizeof(value);
+        if (RegGetValueW(HKEY_LOCAL_MACHINE, path, field, RRF_RT_REG_SZ,
+                         nullptr, value, &size) != ERROR_SUCCESS) return;
+        std::string label;
+        for (auto c : value) {
+          if (!c) break;
+          if (c < 32 || c > 126) return;
+          label.push_back(static_cast<char>(c));
+        }
+        data[Value(key)] = Value(label);
+      };
+      read("manufacturer", L"HARDWARE\\DESCRIPTION\\System\\BIOS", L"SystemManufacturer");
+      read("cpu", L"HARDWARE\\DESCRIPTION\\System\\CentralProcessor\\0", L"ProcessorNameString");
+      read("os", L"SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion", L"CurrentBuildNumber");
+      SYSTEM_INFO info{};
+      GetNativeSystemInfo(&info);
+      switch (info.wProcessorArchitecture) {
+        case PROCESSOR_ARCHITECTURE_AMD64: data[Value("architecture")] = Value("x64"); break;
+        case PROCESSOR_ARCHITECTURE_ARM64: data[Value("architecture")] = Value("ARM64"); break;
+        case PROCESSOR_ARCHITECTURE_INTEL: data[Value("architecture")] = Value("x86"); break;
+      }
+      MEMORYSTATUSEX memory{};
+      memory.dwLength = sizeof(memory);
+      if (GlobalMemoryStatusEx(&memory))
+        data[Value("ramMiB")] = Value(static_cast<int>(memory.ullTotalPhys / 1048576));
+      DISPLAY_DEVICEA display{};
+      display.cb = sizeof(display);
+      for (DWORD i = 0; EnumDisplayDevicesA(nullptr, i, &display, 0); ++i) {
+        if (display.StateFlags & DISPLAY_DEVICE_PRIMARY_DEVICE) {
+          data[Value("gpu")] = Value(std::string(display.DeviceString));
+          break;
+        }
+      }
+      result->Success(Value(data));
+      return;
+    }
     if (call.method_name() != "model") {
       result->NotImplemented();
       return;
@@ -311,7 +366,8 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
     return 0;
   }
   // Window chrome must be handled before the engine's default processing.
-  if (message == WM_NCCALCSIZE || message == WM_NCHITTEST ||
+  if (message == WM_GETMINMAXINFO || message == WM_NCCALCSIZE ||
+      message == WM_NCHITTEST ||
       message == WM_NCRBUTTONUP || message == WM_NCACTIVATE) {
     return Win32Window::MessageHandler(hwnd, message, wparam, lparam);
   }

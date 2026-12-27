@@ -58,6 +58,9 @@ enum SyncMessage {
   nativeAwaitDownload,
   nativeConflictUnchanged,
   nativeUnchecked,
+  nativeReconnect,
+  nativeConnection,
+  nativeNotSetUp,
   nativeNoConfirmed,
   nativeLastSuccess,
   nativeFreshness,
@@ -155,8 +158,6 @@ enum SyncMessage {
   confirmationPending,
   syncBlocked,
   readyPaused,
-  migrationRequired,
-  revisionPreview,
   lastConfirmed,
   readOnlyTest,
   authorizeCheck,
@@ -394,6 +395,10 @@ class SyncStrings {
       SyncMessage.nativeAwaitDownload:
           "Cloud-Änderungen stehen zum Herunterladen bereit.",
       SyncMessage.nativeConflictUnchanged: "Konflikt: Beide Datenstände unterscheiden sich. Nichts überschrieben.",
+      SyncMessage.nativeReconnect: "Erneut bei OneDrive anmelden",
+      SyncMessage.nativeConnection:
+          "Verbindung unterbrochen · Abgleich ausstehend",
+      SyncMessage.nativeNotSetUp: "Synchronisation nicht eingerichtet",
       SyncMessage.nativeUnchecked: "Cloud-Status noch nicht geprüft.",
       SyncMessage.nativeNoConfirmed: "Noch kein bestätigter Abgleich",
       SyncMessage.nativeLastSuccess: "Zuletzt erfolgreich",
@@ -509,15 +514,12 @@ class SyncStrings {
       SyncMessage.historyLimit:
           "Historiengrenze erreicht. Checkpoint-Prüfung erforderlich.",
       SyncMessage.current: "Aktuell",
-      SyncMessage.revisionPublished: "Revision veröffentlicht",
-      SyncMessage.revisionReceived: "Revision empfangen",
+      SyncMessage.revisionPublished: "Änderungen hochgeladen",
+      SyncMessage.revisionReceived: "Änderungen empfangen",
       SyncMessage.conflict: "Konflikt",
       SyncMessage.confirmationPending: "Bestätigung offen",
       SyncMessage.syncBlocked: "Synchronisation gesperrt",
-      SyncMessage.readyPaused: "Bereit, pausiert",
-      SyncMessage.migrationRequired: "Migration erforderlich",
-      SyncMessage.revisionPreview:
-          "Unveränderliche OneDrive-Revisionen (Preview)",
+      SyncMessage.readyPaused: "Synchronisation pausiert",
       SyncMessage.lastConfirmed: "Zuletzt bestätigt",
       SyncMessage.readOnlyTest:
           "Nur-Lesen-Test: Migration und Synchronisation gesperrt.",
@@ -766,6 +768,9 @@ class SyncStrings {
       SyncMessage.nativeAwaitDownload: "Cloud changes ready to download.",
       SyncMessage.nativeConflictUnchanged:
           "Conflict: snapshots differ. Nothing overwritten.",
+      SyncMessage.nativeReconnect: "Sign in to OneDrive again",
+      SyncMessage.nativeConnection: "Connection interrupted · Sync pending",
+      SyncMessage.nativeNotSetUp: "Sync not set up",
       SyncMessage.nativeUnchecked: "Cloud status not checked yet.",
       SyncMessage.nativeNoConfirmed: "No confirmed sync yet",
       SyncMessage.nativeLastSuccess: "Last successful sync",
@@ -877,14 +882,12 @@ class SyncStrings {
       SyncMessage.historyLimit:
           "History limit reached. Checkpoint review required.",
       SyncMessage.current: "Current",
-      SyncMessage.revisionPublished: "Revision published",
-      SyncMessage.revisionReceived: "Revision received",
+      SyncMessage.revisionPublished: "Changes uploaded",
+      SyncMessage.revisionReceived: "Changes received",
       SyncMessage.conflict: "Conflict",
       SyncMessage.confirmationPending: "Confirmation pending",
       SyncMessage.syncBlocked: "Sync blocked",
-      SyncMessage.readyPaused: "Ready, paused",
-      SyncMessage.migrationRequired: "Migration required",
-      SyncMessage.revisionPreview: "Immutable OneDrive revisions (preview)",
+      SyncMessage.readyPaused: "Sync paused",
       SyncMessage.lastConfirmed: "Last confirmed",
       SyncMessage.readOnlyTest: "Read-only test: migration and sync disabled.",
       SyncMessage.authorizeCheck: "Authorize OneDrive and check",
@@ -1134,6 +1137,10 @@ class SyncStrings {
       SyncMessage.nativeAwaitDownload:
           "Cloud-Ännerunge stinn zum Erofluede prett.",
       SyncMessage.nativeConflictUnchanged: "Konflikt: Béid Datebestänn ënnerscheede sech. Näischt iwwerschriwwen.",
+      SyncMessage.nativeReconnect: "Nees bei OneDrive umellen",
+      SyncMessage.nativeConnection:
+          "Verbindung ënnerbrach · Synchronisatioun steet aus",
+      SyncMessage.nativeNotSetUp: "Synchronisatioun net ageriicht",
       SyncMessage.nativeUnchecked: "Cloud-Status nach net gepréift.",
       SyncMessage.nativeNoConfirmed: "Nach kee bestätegten Ofgläich",
       SyncMessage.nativeLastSuccess: "Leschten erfollegräichen Ofgläich",
@@ -1250,15 +1257,12 @@ class SyncStrings {
       SyncMessage.historyLimit:
           "Historiegrenz erreecht. Checkpoint-Kontroll néideg.",
       SyncMessage.current: "Aktuell",
-      SyncMessage.revisionPublished: "Revisioun publizéiert",
-      SyncMessage.revisionReceived: "Revisioun empfaangen",
+      SyncMessage.revisionPublished: "Ännerungen eropgelueden",
+      SyncMessage.revisionReceived: "Ännerungen empfaangen",
       SyncMessage.conflict: "Konflikt",
       SyncMessage.confirmationPending: "Bestätegung steet aus",
       SyncMessage.syncBlocked: "Sync gespaart",
-      SyncMessage.readyPaused: "Prett, pauséiert",
-      SyncMessage.migrationRequired: "Migratioun néideg",
-      SyncMessage.revisionPreview:
-          "Onverännerbar OneDrive-Revisiounen (Virschau)",
+      SyncMessage.readyPaused: "Synchronisatioun pauséiert",
       SyncMessage.lastConfirmed: "Lescht Bestätegung",
       SyncMessage.readOnlyTest:
           "Test nëmme fir ze liesen: Migratioun a Sync gespaart.",
@@ -1506,6 +1510,10 @@ class SyncStrings {
       SyncMessage.nativeAwaitDownload: "Изменения из облака можно получить.",
       SyncMessage.nativeConflictUnchanged:
           "Конфликт: данные различаются. Ничего не перезаписано.",
+      SyncMessage.nativeReconnect: "Войдите в OneDrive снова",
+      SyncMessage.nativeConnection:
+          "Нет связи · Синхронизация ожидает подключения",
+      SyncMessage.nativeNotSetUp: "Синхронизация не настроена",
       SyncMessage.nativeUnchecked: "Состояние облака ещё не проверено.",
       SyncMessage.nativeNoConfirmed: "Синхронизация ещё не подтверждена",
       SyncMessage.nativeLastSuccess: "Последняя успешная синхронизация",
@@ -1627,15 +1635,12 @@ class SyncStrings {
       SyncMessage.historyLimit:
           "Достигнут предел истории. Требуется проверка контрольной точки.",
       SyncMessage.current: "Актуально",
-      SyncMessage.revisionPublished: "Ревизия опубликована",
-      SyncMessage.revisionReceived: "Ревизия получена",
+      SyncMessage.revisionPublished: "Изменения отправлены",
+      SyncMessage.revisionReceived: "Изменения получены",
       SyncMessage.conflict: "Конфликт",
       SyncMessage.confirmationPending: "Ожидается подтверждение",
       SyncMessage.syncBlocked: "Синхронизация заблокирована",
-      SyncMessage.readyPaused: "Готово к запуску, приостановлено",
-      SyncMessage.migrationRequired: "Требуется миграция",
-      SyncMessage.revisionPreview:
-          "Неизменяемые ревизии OneDrive (предварительная версия)",
+      SyncMessage.readyPaused: "Синхронизация приостановлена",
       SyncMessage.lastConfirmed: "Последнее подтверждение",
       SyncMessage.readOnlyTest:
           "Тест только для чтения: миграция и синхронизация отключены.",
@@ -1882,6 +1887,9 @@ class SyncStrings {
       SyncMessage.nativeAwaitDownload: "Zmiany w chmurze gotowe do pobrania.",
       SyncMessage.nativeConflictUnchanged:
           "Konflikt: stany danych różnią się. Nic nie nadpisano.",
+      SyncMessage.nativeReconnect: "Zaloguj się ponownie do OneDrive",
+      SyncMessage.nativeConnection: "Brak połączenia · Synchronizacja oczekuje",
+      SyncMessage.nativeNotSetUp: "Nie skonfigurowano synchronizacji",
       SyncMessage.nativeUnchecked: "Stan chmury nie został jeszcze sprawdzony.",
       SyncMessage.nativeNoConfirmed: "Brak potwierdzonej synchronizacji",
       SyncMessage.nativeLastSuccess: "Ostatnia udana synchronizacja",
@@ -2002,15 +2010,12 @@ class SyncStrings {
       SyncMessage.historyLimit:
           "Osiągnięto limit historii. Wymagana kontrola punktu kontrolnego.",
       SyncMessage.current: "Aktualne",
-      SyncMessage.revisionPublished: "Rewizja opublikowana",
-      SyncMessage.revisionReceived: "Rewizja odebrana",
+      SyncMessage.revisionPublished: "Przesłano zmiany",
+      SyncMessage.revisionReceived: "Odebrano zmiany",
       SyncMessage.conflict: "Konflikt",
       SyncMessage.confirmationPending: "Oczekuje na potwierdzenie",
       SyncMessage.syncBlocked: "Synchronizacja zablokowana",
-      SyncMessage.readyPaused: "Gotowe do uruchomienia, wstrzymane",
-      SyncMessage.migrationRequired: "Wymagana migracja",
-      SyncMessage.revisionPreview:
-          "Niezmienne rewizje OneDrive (wersja zapoznawcza)",
+      SyncMessage.readyPaused: "Synchronizacja wstrzymana",
       SyncMessage.lastConfirmed: "Ostatnie potwierdzenie",
       SyncMessage.readOnlyTest:
           "Test tylko do odczytu: migracja i synchronizacja wyłączone.",
@@ -2266,6 +2271,9 @@ class SyncStrings {
           "Bulut değişiklikleri indirilmeye hazır.",
       SyncMessage.nativeConflictUnchanged:
           "Çakışma: veri durumları farklı. Hiçbir şeyin üzerine yazılmadı.",
+      SyncMessage.nativeReconnect: "OneDrive’da yeniden oturum açın",
+      SyncMessage.nativeConnection: "Bağlantı kesildi · Eşitleme bekliyor",
+      SyncMessage.nativeNotSetUp: "Eşitleme ayarlanmadı",
       SyncMessage.nativeUnchecked: "Bulut durumu henüz kontrol edilmedi.",
       SyncMessage.nativeNoConfirmed: "Henüz doğrulanmış eşitleme yok",
       SyncMessage.nativeLastSuccess: "Son başarılı eşitleme",
@@ -2379,15 +2387,12 @@ class SyncStrings {
       SyncMessage.historyLimit:
           "Geçmiş sınırına ulaşıldı. Kontrol noktası incelemesi gerekli.",
       SyncMessage.current: "Güncel",
-      SyncMessage.revisionPublished: "Revizyon yayımlandı",
-      SyncMessage.revisionReceived: "Revizyon alındı",
+      SyncMessage.revisionPublished: "Değişiklikler yüklendi",
+      SyncMessage.revisionReceived: "Değişiklikler alındı",
       SyncMessage.conflict: "Çakışma",
       SyncMessage.confirmationPending: "Onay bekleniyor",
       SyncMessage.syncBlocked: "Eşitleme engellendi",
-      SyncMessage.readyPaused: "Hazır, duraklatıldı",
-      SyncMessage.migrationRequired: "Geçiş gerekli",
-      SyncMessage.revisionPreview:
-          "Değiştirilemez OneDrive revizyonları (önizleme)",
+      SyncMessage.readyPaused: "Eşitleme duraklatıldı",
       SyncMessage.lastConfirmed: "Son doğrulama",
       SyncMessage.readOnlyTest:
           "Salt okunur test: geçiş ve eşitleme devre dışı.",
@@ -2639,6 +2644,9 @@ class SyncStrings {
       SyncMessage.nativeAwaitDownload: "Хмарні зміни готові до завантаження.",
       SyncMessage.nativeConflictUnchanged:
           "Конфлікт: стани даних різняться. Нічого не перезаписано.",
+      SyncMessage.nativeReconnect: "Увійдіть у OneDrive знову",
+      SyncMessage.nativeConnection: "Немає зв’язку · Очікування синхронізації",
+      SyncMessage.nativeNotSetUp: "Синхронізацію не налаштовано",
       SyncMessage.nativeUnchecked: "Стан хмари ще не перевірено.",
       SyncMessage.nativeNoConfirmed: "Синхронізацію ще не підтверджено",
       SyncMessage.nativeLastSuccess: "Остання успішна синхронізація",
@@ -2754,15 +2762,12 @@ class SyncStrings {
       SyncMessage.historyLimit:
           "Досягнуто межі історії. Потрібна перевірка контрольної точки.",
       SyncMessage.current: "Актуально",
-      SyncMessage.revisionPublished: "Ревізію опубліковано",
-      SyncMessage.revisionReceived: "Ревізію отримано",
+      SyncMessage.revisionPublished: "Зміни надіслано",
+      SyncMessage.revisionReceived: "Зміни отримано",
       SyncMessage.conflict: "Конфлікт",
       SyncMessage.confirmationPending: "Очікується підтвердження",
       SyncMessage.syncBlocked: "Синхронізацію заблоковано",
-      SyncMessage.readyPaused: "Готово, призупинено",
-      SyncMessage.migrationRequired: "Потрібна міграція",
-      SyncMessage.revisionPreview:
-          "Незмінні ревізії OneDrive (попередня версія)",
+      SyncMessage.readyPaused: "Синхронізацію призупинено",
       SyncMessage.lastConfirmed: "Останнє підтвердження",
       SyncMessage.readOnlyTest:
           "Тест лише для читання: міграцію й синхронізацію вимкнено.",

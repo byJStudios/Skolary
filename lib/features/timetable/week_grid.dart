@@ -1,3 +1,5 @@
+import '../../shared/widgets/subject_label.dart';
+
 import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
@@ -549,9 +551,7 @@ class JStudiosV071WeekGrid extends StatelessWidget {
     final colors = Theme.of(context).colorScheme;
     final accent = colorFor(slot);
     final subject = subjectName(slot.subjectId);
-    final shortSubject = compactMode
-        ? (subjectShort?.call(slot.subjectId) ?? subject)
-        : subject;
+    final shortSubject = subjectShort?.call(slot.subjectId);
     final shortTeacher = compactMode ? (teacherShort?.call(slot) ?? '') : '';
     final assigned = slot.subjectId != null;
     final details = subjectDetails(slot);
@@ -622,13 +622,11 @@ class JStudiosV071WeekGrid extends StatelessWidget {
                       mainAxisAlignment: MainAxisAlignment.center,
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(
+                        SubjectLabel(
                           assigned
-                              ? shortSubject
+                              ? subject
                               : (compactMode ? '+' : unassignedLabel),
-                          maxLines: 1,
-                          softWrap: false,
-                          overflow: TextOverflow.ellipsis,
+                          assigned ? shortSubject : null,
                           style: Theme.of(context).textTheme.labelLarge
                               ?.copyWith(
                                 fontSize: veryCompact ? 11 : 12.5,

@@ -1,3 +1,5 @@
+import 'graph_client.dart';
+
 import 'dart:convert';
 
 import '../../domain/sync/revision_replica_plan.dart';
@@ -20,9 +22,17 @@ enum RevisionReplicaStatus {
   blocked,
 }
 
-enum RevisionReplicaBlockReason { historyCapacity }
+enum RevisionReplicaBlockReason { historyCapacity, connection, authorization }
 
 class RevisionReplicaResult {
+  factory RevisionReplicaResult.blocked(Object error) => RevisionReplicaResult(
+    RevisionReplicaStatus.blocked,
+    reason: error is JStudiosV080GraphUnauthorized
+        ? RevisionReplicaBlockReason.authorization
+        : isSyncConnectionFailure(error)
+        ? RevisionReplicaBlockReason.connection
+        : null,
+  );
   const RevisionReplicaResult(
     this.status, {
     this.imported = false,
@@ -417,8 +427,8 @@ class RevisionReplicaService {
         graph,
         _Intent(_IntentKind.merge, revision, local.fingerprint, graph.ids),
       );
-    } catch (_) {
-      return const RevisionReplicaResult(RevisionReplicaStatus.blocked);
+    } catch (error) {
+      return RevisionReplicaResult.blocked(error);
     } finally {
       _busy = false;
     }
@@ -539,8 +549,8 @@ class RevisionReplicaService {
             ),
           );
       }
-    } catch (_) {
-      return const RevisionReplicaResult(RevisionReplicaStatus.blocked);
+    } catch (error) {
+      return RevisionReplicaResult.blocked(error);
     } finally {
       _busy = false;
     }

@@ -130,6 +130,70 @@ void main() {
         clock: () => fixedNow,
       );
 
+  test(
+    'legacy authority retries only a version mismatch with a signed v2 read',
+    () async {
+      final commands = <List>[];
+      final result = await client(
+        MockClient((request) async {
+          final command = await checkEnvelope(request);
+          commands.add(command);
+          if (command[3] == 'analytics_activity') {
+            return http.Response('{"error":"invalid_or_expired_command"}', 403);
+          }
+          return success({
+            'v': 2,
+            'days': 7,
+            'installations': 0,
+            'activeAccounts': 0,
+            'counts': {
+              for (final metric in ProductMetric.values) metric.name: 0,
+            },
+            'daily': [
+              for (var day = 20000; day < 20007; day++)
+                {'day': day, 'users': 0, 'opens': 0},
+            ],
+            'byBuild': [],
+            'byPlatform': [],
+            'otherBuilds': 0,
+          });
+        }),
+      ).analyticsSummary(owner, extended: true);
+      expect(result.installations, 0);
+      expect(commands.map((c) => c[3]), [
+        'analytics_activity',
+        'analytics_dashboard',
+      ]);
+      expect(commands.first[5], commands.last[5]);
+      expect(commands.first[4], isNot(commands.last[4]));
+    },
+  );
+  for (final (status, code) in [
+    (403, 'unauthorized'),
+    (403, 'forbidden'),
+    (401, 'invalid_or_expired_command'),
+    (400, 'invalid_command'),
+    (503, 'analytics_detail_disabled'),
+  ]) {
+    test(
+      'owner rejection $status $code does not negotiate a lower version',
+      () async {
+        var calls = 0;
+        final service = client(
+          MockClient((request) async {
+            calls++;
+            await checkEnvelope(request);
+            return http.Response(jsonEncode({'error': code}), status);
+          }),
+        );
+        await expectLater(
+          service.analyticsSummary(owner, extended: true),
+          throwsStateError,
+        );
+        expect(calls, 1);
+      },
+    );
+  }
   test('analytics dashboard uses the existing signed owner protocol', () async {
     final summary = await client(
       MockClient((request) async {

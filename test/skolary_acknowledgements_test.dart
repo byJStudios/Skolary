@@ -40,6 +40,8 @@ void main() {
       expect(find.text('Sebastian Schmidt'), findsOneWidget);
       expect(find.text('Lerntoolbox'), findsOneWidget);
       expect(find.text('Morphe'), findsOneWidget);
+      await tester.scrollUntilVisible(find.text('Mornye'), 150);
+      expect(find.text('Mornye'), findsOneWidget);
       await tester.scrollUntilVisible(
         find.byKey(const ValueKey('skolary-third-party-licenses')),
         150,
@@ -49,12 +51,16 @@ void main() {
         find.byKey(const ValueKey('skolary-beta-tester-credits')),
         150,
       );
+      double lastTop = -1;
       for (final name in const [
-        'Maximilian Makarow',
-        'Maksim Schneider',
         'Leon Bossert',
+        'Maksim Schneider',
+        'Maximilian Makarow',
       ]) {
         expect(find.text(name), findsOneWidget);
+        final top = tester.getTopLeft(find.text(name)).dy;
+        expect(top, greaterThan(lastTop));
+        lastTop = top;
       }
       expect(tester.takeException(), isNull);
     });

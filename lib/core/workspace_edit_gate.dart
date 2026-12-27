@@ -9,6 +9,8 @@ final class WorkspaceEditGate {
   final bool Function() canBegin;
   final VoidCallback onIdle;
   int _count = 0;
+  int _inlineExcuses = 0;
+  bool get blocksModuleSwipe => _count != _inlineExcuses;
   bool _closed = false;
   bool get active => _count != 0;
 
@@ -19,14 +21,16 @@ final class WorkspaceEditGate {
 
   /// An inline form exists independently of a modal route. Hold it until
   /// disposal, even if a sync check started before the form was mounted.
-  VoidCallback holdDraft() {
+  VoidCallback holdDraft({bool pristineExcuse = false}) {
     if (_closed) return () {};
     _count++;
+    if (pristineExcuse) _inlineExcuses++;
     var released = false;
     return () {
       if (released) return;
       released = true;
       _count--;
+      if (pristineExcuse) _inlineExcuses--;
       if (!_closed && !active) onIdle();
     };
   }

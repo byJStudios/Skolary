@@ -108,7 +108,10 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(s.pinnedNavigation.length, 8);
-    expect(find.text('Unter Mehr (Platzlimit)'), findsNWidgets(3));
+    // Settings is the sixth pin and retains its mandatory status in More.
+    expect(find.textContaining('5/5 direkt sichtbar'), findsOneWidget);
+    expect(find.text('Immer aktiv'), findsNWidgets(2));
+    expect(find.text('Unter Mehr (Platzlimit)'), findsNWidgets(2));
     tester.view.physicalSize = const Size(820, 1400);
     await tester.pumpAndSettle();
     expect(find.text('Unter Mehr (Platzlimit)'), findsNothing);

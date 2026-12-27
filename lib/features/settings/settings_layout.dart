@@ -1,3 +1,6 @@
+import '../../shared/design/workspace_header.dart';
+import 'flex_settings.dart';
+
 import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
@@ -178,11 +181,16 @@ class _JStudiosV042SettingsLayoutState
         final wide = constraints.maxWidth >= 550 && !halfOpen;
         final bottomClearance = JStudiosNavigationInsets.bottomOf(context);
 
+        final intro = context
+            .dependOnInheritedWidgetOfExactType<SettingsIntro>();
+        Widget viewport(Widget Function(double) builder) =>
+            intro == null ? builder(0) : HeaderViewport(builder: builder);
         if (!wide) {
           // This is the single-column view used by the cover display and by
           // the lower Flex panel. If an old parent already scrolls, return a
           // Column instead of nesting an unbounded ListView inside it.
           final children = <Widget>[
+            ?intro?.heading,
             for (var i = 0; i < widget.sections.length; i++) ...[
               if (i > 0) const SizedBox(height: 16),
               widget.sections[i],
@@ -199,14 +207,19 @@ class _JStudiosV042SettingsLayoutState
           // height while scrolling back from About and cause visible jumps.
           return KeyedSubtree(
             key: const PageStorageKey('v0491-settings-position'),
-            child: SingleChildScrollView(
-              key: const ValueKey('v0491-settings-compact-scroll'),
-              controller: _scroll,
-              primary: false,
-              padding: EdgeInsets.only(bottom: math.max(30.0, bottomClearance)),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: children,
+            child: viewport(
+              (top) => SingleChildScrollView(
+                key: const ValueKey('v0491-settings-compact-scroll'),
+                controller: _scroll,
+                primary: false,
+                padding: EdgeInsets.only(
+                  top: top,
+                  bottom: math.max(30.0, bottomClearance),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: children,
+                ),
               ),
             ),
           );
@@ -268,21 +281,29 @@ class _JStudiosV042SettingsLayoutState
                   onNotification: _handleScrollStart,
                   child: KeyedSubtree(
                     key: const PageStorageKey('v0491-settings-position'),
-                    child: SingleChildScrollView(
-                      key: const ValueKey('v0491-settings-scroll'),
-                      controller: _scroll,
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          for (var i = 0; i < widget.sections.length; i++) ...[
-                            if (i > 0) const SizedBox(height: 16),
-                            KeyedSubtree(
-                              key: _sectionKeys[i],
-                              child: widget.sections[i],
-                            ),
+                    child: viewport(
+                      (top) => SingleChildScrollView(
+                        key: const ValueKey('v0491-settings-scroll'),
+                        controller: _scroll,
+                        padding: EdgeInsets.only(top: top),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            ?intro?.heading,
+                            for (
+                              var i = 0;
+                              i < widget.sections.length;
+                              i++
+                            ) ...[
+                              if (i > 0) const SizedBox(height: 16),
+                              KeyedSubtree(
+                                key: _sectionKeys[i],
+                                child: widget.sections[i],
+                              ),
+                            ],
+                            SizedBox(height: math.max(32.0, bottomClearance)),
                           ],
-                          SizedBox(height: math.max(32.0, bottomClearance)),
-                        ],
+                        ),
                       ),
                     ),
                   ),

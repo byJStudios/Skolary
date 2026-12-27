@@ -41,3 +41,59 @@ String browserDevice() {
     standalone: standalone,
   );
 }
+
+@JS('navigator.hardwareConcurrency')
+external JSNumber? get _cores;
+@JS('navigator.deviceMemory')
+external JSNumber? get _memory;
+@JS('screen.width')
+external JSNumber? get _screenWidth;
+@JS('screen.height')
+external JSNumber? get _screenHeight;
+@JS('navigator.serviceWorker')
+external _Workers? get _workers;
+
+extension type _Workers(JSObject _) implements JSObject {
+  external JSObject? get controller;
+}
+
+Map<String, Object?> browserDiagnostics() {
+  final result = <String, Object?>{};
+  void read(String key, Object? Function() get) {
+    try {
+      result[key] = get();
+    } catch (_) {
+      /* restricted browser */
+    }
+  }
+
+  read('cores', () => _cores?.toDartInt);
+  read('ramMiB', () => ((_memory?.toDartDouble ?? 0) * 1024).round());
+  read('screenWidth', () => _screenWidth?.toDartInt);
+  read('screenHeight', () => _screenHeight?.toDartInt);
+  read(
+    'touch',
+    () => _maxTouchPoints == null ? null : _maxTouchPoints!.toDartInt > 0,
+  );
+  read('worker', () => _workers == null ? null : _workers!.controller != null);
+  read('browserMajor', () {
+    final ua = _userAgent.toDart;
+    for (final pattern in [
+      'Edg(?:A|iOS)?',
+      'SamsungBrowser',
+      'Firefox',
+      'FxiOS',
+      'Chrome',
+      'CriOS',
+      'Version',
+    ]) {
+      final match = RegExp(
+        '$pattern/([0-9]+)',
+        caseSensitive: false,
+      ).firstMatch(ua);
+      if (match != null) return int.tryParse(match[1]!);
+    }
+    return null;
+  });
+  return result;
+}

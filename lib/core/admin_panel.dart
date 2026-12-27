@@ -1,3 +1,6 @@
+import '../shared/design/workspace_header.dart';
+import 'app_settings.dart';
+
 import 'dart:typed_data' show BytesBuilder;
 
 import 'package:flutter/foundation.dart';
@@ -100,7 +103,9 @@ class JStudiosV075AdminTheme {
 }
 
 class JStudiosAdminPanel extends StatelessWidget {
+  final GlobalKey<NavigatorState>? ownerNavigator;
   const JStudiosAdminPanel({
+    this.ownerNavigator,
     super.key,
     required this.admin,
     required this.access,
@@ -113,8 +118,12 @@ class JStudiosAdminPanel extends StatelessWidget {
     this.workspaceDarkTheme,
     this.workspaceThemeMode,
     this.archive,
+    this.settings,
+    this.language = 'de',
   });
   final OwnerAnalyticsArchiveSync? archive;
+  final AppSettingsController? settings;
+  final String language;
 
   final ThemeData? workspaceTheme, workspaceDarkTheme;
   final ThemeMode? workspaceThemeMode;
@@ -132,6 +141,7 @@ class JStudiosAdminPanel extends StatelessWidget {
       return const Scaffold(body: Center(child: Text('Zugriff verweigert.')));
     }
     return MaterialApp(
+      navigatorKey: ownerNavigator,
       title: ProductAnalyticsPolicy.ownerPanelEnabled
           ? 'JStudios Owner Panel'
           : 'JStudios Admin Panel',
@@ -147,11 +157,13 @@ class JStudiosAdminPanel extends StatelessWidget {
       darkTheme: workspaceDarkTheme,
       themeMode: workspaceThemeMode ?? ThemeMode.system,
       home: _AdminPanelScreen(
+        settings: settings,
         admin: admin,
         access: access,
         onClose: onClose,
         directoryLookup: directoryLookup,
         archive: archive,
+        language: language,
       ),
     );
   }
@@ -164,9 +176,13 @@ class _AdminPanelScreen extends StatefulWidget {
     required this.onClose,
     this.directoryLookup,
     this.archive,
+    this.settings,
+    this.language = 'de',
   });
 
   final OwnerAnalyticsArchiveSync? archive;
+  final AppSettingsController? settings;
+  final String language;
   final MicrosoftUser admin;
   final AccessControl access;
   final VoidCallback onClose;
@@ -186,6 +202,8 @@ class _AdminPanelScreenState extends State<_AdminPanelScreen> {
   bool _analyticsLoading = false;
   int _analyticsGeneration = 0;
   int _analyticsDays = 7;
+  bool _diagnosis = false, _all = false;
+  int get _detailDays => _analyticsDays > 90 ? 90 : _analyticsDays;
   bool _showAnalytics = false;
   List<IssuedAccess> _issued = [];
   Map<String, ProductAnalyticsChoice> _rosterChoices = {};
@@ -398,7 +416,7 @@ class _AdminPanelScreenState extends State<_AdminPanelScreen> {
         try {
           final accounts = await widget.access.ownerAnalyticsAccounts(
             widget.admin,
-            days: _analyticsDays,
+            days: _detailDays,
           );
           if (mounted &&
               generation == _analyticsGeneration &&
@@ -411,9 +429,28 @@ class _AdminPanelScreenState extends State<_AdminPanelScreen> {
           }
         }
       }
-    } catch (_) {
+    } catch (error) {
       if (mounted && generation == _analyticsGeneration) {
-        setState(() => _analyticsError = 'Analytics nicht verfügbar.');
+        // Never render transport text, account details or response bodies.
+        const safe = {
+          'Owner-Anfrage abgelehnt. Kontobindung, Schlüssel und Systemzeit prüfen.',
+          'Analytics-Schnittstelle nicht unterstützt.',
+          'Zu viele Anfragen. Bitte später erneut versuchen.',
+          'Analytics-Dienst nicht verfügbar.',
+          'Ungültige Analytics-Antwort.',
+          'Analytics-Dienst nicht erreichbar.',
+          'Keine Administratorberechtigung.',
+          'Admin-Schluessel fehlt.',
+          'Der lokale Admin-Schluessel stimmt nicht ueberein.',
+        };
+        setState(
+          () => _analyticsError =
+              error is StateError && safe.contains(error.message)
+              ? error.message
+              : error is FormatException
+              ? 'Analytics-Datenformat nicht unterstützt.'
+              : 'Analytics konnte lokal nicht verarbeitet werden.',
+        );
       }
     } finally {
       if (mounted && generation == _analyticsGeneration) {
@@ -455,9 +492,31 @@ class _AdminPanelScreenState extends State<_AdminPanelScreen> {
     final devices = await widget.access.ownerAnalyticsDevices(
       widget.admin,
       account,
-      days: _analyticsDays,
+      days: _detailDays,
     );
     if (!active()) throw StateError('Analytics session changed');
+    // Device reads are lazy. Never silently compare a later live report with
+    // an older overview (for example after opening the calendar).
+    final snapshot = _analytics;
+    final check = await widget.access.ownerAnalytics(
+      widget.admin,
+      days: _analyticsDays,
+    );
+    if (!active() ||
+        snapshot == null ||
+        !mapEquals(snapshot.counts, check.counts) ||
+        snapshot.installations != check.installations ||
+        snapshot.activeAccounts != check.activeAccounts ||
+        devices.length != account.installations ||
+        devices.fold<int>(0, (n, d) => n + d.counts[ProductMetric.opens]!) !=
+            account.opens) {
+      if (active()) {
+        setState(
+          () => _analyticsError = 'Datenstand geändert. Bitte aktualisieren.',
+        );
+      }
+      throw StateError('Analytics snapshot changed');
+    }
     return (name: name, devices: devices);
   }
 
@@ -1589,203 +1648,377 @@ class _AdminPanelScreenState extends State<_AdminPanelScreen> {
       return const Scaffold(body: Center(child: Text('Zugriff verweigert.')));
     }
 
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text(
-          ProductAnalyticsPolicy.ownerPanelEnabled
-              ? 'JStudios Owner Panel'
-              : 'JStudios Admin Panel',
-        ),
-        leading: IconButton(
-          tooltip: 'Zurück zum Skolary',
-          onPressed: widget.onClose,
-          icon: const Icon(Icons.arrow_back),
-        ),
-        actions: [
-          IconButton(
-            tooltip: _showAnalytics
-                ? 'Analytics aktualisieren'
-                : 'Einladungsliste aktualisieren',
-            onPressed: _showAnalytics
-                ? (_ready && !_analyticsLoading ? _loadAnalytics : null)
-                : (_busy || _refreshing ? null : _refresh),
-            icon: const Icon(Icons.refresh),
-          ),
-        ],
-      ),
-      body: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 950),
-          child: ListView(
-            padding: const EdgeInsets.all(20),
-            children: [
-              if (ProductAnalyticsPolicy.ownerPanelEnabled &&
-                  AccessControl.directoryAdmissionEnabled) ...[
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: [
-                    ChoiceChip(
-                      label: const Text('Benutzerverwaltung'),
-                      selected: !_showAnalytics,
-                      onSelected: (_) => setState(() => _showAnalytics = false),
-                    ),
-                    ChoiceChip(
-                      label: const Text('Analytics'),
-                      selected: _showAnalytics,
-                      onSelected: (_) {
-                        if (_showAnalytics) return;
-                        setState(() => _showAnalytics = true);
-                        if (_ready && !_analyticsLoading) _loadAnalytics();
-                      },
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 16),
-              ],
-              if (!_showAnalytics) ...[
-                Row(
-                  children: [
-                    const Icon(Icons.admin_panel_settings_outlined, size: 36),
-                    const SizedBox(width: 14),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'Benutzerverwaltung',
-                            style: Theme.of(context).textTheme.headlineMedium,
-                          ),
-                          const SizedBox(height: 4),
-                          Text('Administrator: ${widget.admin.email}'),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-
-                const SizedBox(height: 22),
-
-                Row(
-                  children: [
-                    Expanded(
-                      child: _metric(
-                        'Belegte Pilotplätze',
-                        _registryConfirmed ? '$_consumed' : '—',
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: _metric(
-                        AccessControl.centralAuthorityEnabled
-                            ? 'Globales Freigabelimit'
-                            : 'Lokales Freigabelimit',
-                        '${AccessControl.maximumUsers}',
-                      ),
-                    ),
-                  ],
-                ),
-
-                if (_error != null) ...[
-                  const SizedBox(height: 16),
-                  Card(
-                    child: Padding(
-                      padding: const EdgeInsets.all(14),
-                      child: SelectableText(
-                        _error!,
-                        style: const TextStyle(color: Colors.redAccent),
-                      ),
-                    ),
-                  ),
-                ],
-
-                const SizedBox(height: 18),
-                _keySection(),
-
-                const SizedBox(height: 16),
-                _invitationSection(),
-
-                if (AccessControl.centralAuthorityEnabled) ...[
-                  const SizedBox(height: 16),
-                  _legacySection(),
-                  const SizedBox(height: 16),
-                  _backupSection(),
-                ],
-
-                const SizedBox(height: 16),
-                _issuedSection(),
-              ] else if (ProductAnalyticsPolicy.ownerPanelEnabled &&
-                  AccessControl.directoryAdmissionEnabled) ...[
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: [
-                    for (final days in [7, 30, 90])
-                      ChoiceChip(
-                        label: Text('$days Tage'),
-                        selected: _analyticsDays == days,
-                        onSelected: !_ready || _analyticsLoading
-                            ? null
-                            : (_) {
-                                if (_analyticsDays == days) return;
-                                setState(() => _analyticsDays = days);
-                                _loadAnalytics();
-                              },
-                      ),
-                  ],
-                ),
-                const SizedBox(height: 12),
-                if (_analyticsLoading) const LinearProgressIndicator(),
-                if (_analyticsError != null) Text(_analyticsError!),
-                if (_analytics != null)
-                  ProductAnalyticsPanel(summary: _analytics!),
-                if (_analyticsAccountsUnavailable)
-                  const Text('Nutzer- und Gerätedetails nicht verfügbar.'),
-                if (widget.archive != null) ...[
-                  const SizedBox(height: 12),
-                  _section('OneDrive-Jahresarchiv', [
-                    Text(
-                      widget.archive!.status?.enabled == true
-                          ? (widget.archive!.savedDays == null
-                                ? 'Verschlüsseltes Archiv · 365 Tage'
-                                : '${widget.archive!.savedDays} gesicherte Tage · ${widget.archive!.pendingDays} ausstehend')
-                          : 'Archiv derzeit nicht verfügbar.',
-                    ),
-                    if (widget.archive!.missingDays > 0)
-                      Text(
-                        '${widget.archive!.missingDays} nicht wiederherstellbare Tage',
-                        style: TextStyle(
-                          color: Theme.of(context).colorScheme.error,
-                        ),
-                      ),
-                    if (widget.archive!.failed)
-                      const Text(
-                        'Archiv konnte nicht geprüft oder synchronisiert werden.',
-                      ),
-                    if (widget.archive!.busy) const LinearProgressIndicator(),
-                    OutlinedButton.icon(
-                      onPressed: widget.archive!.busy || !_ready
-                          ? null
-                          : () => widget.archive!.sync(force: true),
-                      icon: const Icon(Icons.cloud_sync_outlined),
-                      label: const Text('Archiv synchronisieren'),
-                    ),
-                  ]),
-                ],
-                if (_analyticsAccounts != null)
-                  ProductAnalyticsAccountsPanel(
-                    key: ValueKey(_analyticsGeneration),
-                    accounts: _analyticsAccounts!,
-                    days: _analyticsDays,
-                    load: _loadAnalyticsDetails,
-                  ),
-              ],
-
-              const SizedBox(height: 12),
+    final settings = widget.settings;
+    return PopScope<Object?>(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) widget.onClose();
+      },
+      child: WorkspaceHeader(
+        height: kToolbarHeight,
+        child: Scaffold(
+          appBar: AppBar(
+            backgroundColor: Colors.transparent,
+            surfaceTintColor: Colors.transparent,
+            scrolledUnderElevation: 0,
+            elevation: 0,
+            flexibleSpace: SizedBox.expand(
+              child: HeaderGlass(
+                surface: Theme.of(context).scaffoldBackgroundColor,
+                opacity: settings?.glassOpacity ?? .35,
+                blur: settings?.glassBlur ?? 10,
+                enabled: settings?.glassEnabled ?? false,
+              ),
+            ),
+            title: const Text(
+              ProductAnalyticsPolicy.ownerPanelEnabled
+                  ? 'JStudios Owner Panel'
+                  : 'JStudios Admin Panel',
+            ),
+            leading: IconButton(
+              tooltip: 'Zurück zum Skolary',
+              onPressed: widget.onClose,
+              icon: const Icon(Icons.arrow_back),
+            ),
+            actions: [
+              IconButton(
+                tooltip: _showAnalytics
+                    ? 'Analytics aktualisieren'
+                    : 'Einladungsliste aktualisieren',
+                onPressed: _showAnalytics
+                    ? (_ready && !_analyticsLoading ? _loadAnalytics : null)
+                    : (_busy || _refreshing ? null : _refresh),
+                icon: const Icon(Icons.refresh),
+              ),
             ],
+          ),
+          body: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 950),
+              child: SafeArea(
+                top: false,
+                child: HeaderViewport(
+                  builder: (top) => ListView(
+                    key: ValueKey((_showAnalytics, _diagnosis)),
+                    padding: EdgeInsets.fromLTRB(20, top + 20, 20, 20),
+                    children: [
+                      if (ProductAnalyticsPolicy.ownerPanelEnabled &&
+                          AccessControl.directoryAdmissionEnabled) ...[
+                        AnalyticsChoices(
+                          children: [
+                            ChoiceChip(
+                              label: const Text('Benutzerverwaltung'),
+                              selected: !_showAnalytics,
+                              onSelected: (_) => setState(() {
+                                _showAnalytics = false;
+                                _diagnosis = false;
+                              }),
+                            ),
+                            ChoiceChip(
+                              label: const Text('Analytics'),
+                              selected: _showAnalytics && !_diagnosis,
+                              onSelected: (_) {
+                                if (_showAnalytics && !_diagnosis) return;
+                                setState(() {
+                                  _showAnalytics = true;
+                                  _diagnosis = false;
+                                });
+                                if (_ready && !_analyticsLoading) {
+                                  _loadAnalytics();
+                                }
+                              },
+                            ),
+                            ChoiceChip(
+                              label: const Text('Diagnose'),
+                              selected: _diagnosis,
+                              onSelected: (_) {
+                                setState(() {
+                                  _diagnosis = true;
+                                  _showAnalytics = true;
+                                });
+                                if (_ready && !_analyticsLoading) {
+                                  _loadAnalytics();
+                                }
+                              },
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 16),
+                      ],
+                      if (!_showAnalytics) ...[
+                        Row(
+                          children: [
+                            const Icon(
+                              Icons.admin_panel_settings_outlined,
+                              size: 36,
+                            ),
+                            const SizedBox(width: 14),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    'Benutzerverwaltung',
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .headlineMedium,
+                                  ),
+                                  const SizedBox(height: 4),
+                                  Text('Administrator: ${widget.admin.email}'),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+
+                        const SizedBox(height: 22),
+
+                        Row(
+                          children: [
+                            Expanded(
+                              child: _metric(
+                                'Belegte Pilotplätze',
+                                _registryConfirmed ? '$_consumed' : '—',
+                              ),
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: _metric(
+                                AccessControl.centralAuthorityEnabled
+                                    ? 'Globales Freigabelimit'
+                                    : 'Lokales Freigabelimit',
+                                '${AccessControl.maximumUsers}',
+                              ),
+                            ),
+                          ],
+                        ),
+
+                        if (_error != null) ...[
+                          const SizedBox(height: 16),
+                          Card(
+                            child: Padding(
+                              padding: const EdgeInsets.all(14),
+                              child: SelectableText(
+                                _error!,
+                                style: const TextStyle(color: Colors.redAccent),
+                              ),
+                            ),
+                          ),
+                        ],
+
+                        const SizedBox(height: 18),
+                        _keySection(),
+
+                        const SizedBox(height: 16),
+                        _invitationSection(),
+
+                        if (AccessControl.centralAuthorityEnabled) ...[
+                          const SizedBox(height: 16),
+                          _legacySection(),
+                          const SizedBox(height: 16),
+                          _backupSection(),
+                        ],
+
+                        const SizedBox(height: 16),
+                        _issuedSection(),
+                      ] else if (ProductAnalyticsPolicy.ownerPanelEnabled &&
+                          AccessControl.directoryAdmissionEnabled) ...[
+                        AnalyticsChoices(
+                          children: [
+                            for (final days in [
+                              7,
+                              30,
+                              90,
+                              if (ProductAnalyticsPolicy.activityV4) 365,
+                              0,
+                            ])
+                              ChoiceChip(
+                                label: Text(
+                                  days == 0 ? 'Gesamt' : '$days Tage',
+                                ),
+                                selected: days == 0
+                                    ? _all
+                                    : !_all && _analyticsDays == days,
+                                onSelected: !_ready || _analyticsLoading
+                                    ? null
+                                    : (_) {
+                                        setState(() {
+                                          _all = days == 0;
+                                          _analyticsDays = _all ? 90 : days;
+                                        });
+                                        _loadAnalytics();
+                                      },
+                              ),
+                          ],
+                        ),
+                        const SizedBox(height: 12),
+                        if (_all || _analyticsDays > 30)
+                          const Text(
+                            'Live-Daten je nach Einwilligung bis zu 30 oder 90 Tage. Frühere Zeiträume ohne Meldung sind keine Nullwerte.',
+                          ),
+                        if (_analyticsDays == 365)
+                          const Text(
+                            'Monatswerte · Geräte und Konten aus den verfügbaren 90 Tagen.',
+                          ),
+                        if (_analyticsLoading) const LinearProgressIndicator(),
+                        if (_analyticsError != null) Text(_analyticsError!),
+                        if (!_diagnosis && _analytics != null)
+                          ProductAnalyticsPanel(
+                            summary: _analytics!,
+                            language: widget.language,
+                          ),
+                        if (_analyticsAccountsUnavailable)
+                          const Text(
+                            'Nutzer- und Gerätedetails nicht verfügbar.',
+                          ),
+                        if (_analytics?.installations == 0)
+                          const Text(
+                            'Keine Nutzungsdaten im gewählten Zeitraum.',
+                          ),
+                        if (_diagnosis && widget.archive == null)
+                          _section('OneDrive-Jahresarchiv', [
+                            const Text(
+                              'Archivschnittstelle in diesem Build nicht aktiv. OneDrive wurde nicht abgefragt.',
+                            ),
+                          ]),
+                        if (_diagnosis && widget.archive != null) ...[
+                          const SizedBox(height: 12),
+                          _section('OneDrive-Jahresarchiv', [
+                            Text(
+                              _archiveLabel(widget.archive!, widget.language),
+                            ),
+                            if (widget.archive!.busy)
+                              const LinearProgressIndicator(),
+                            OutlinedButton.icon(
+                              onPressed: widget.archive!.busy || !_ready
+                                  ? null
+                                  : () => widget.archive!.sync(force: true),
+                              icon: const Icon(Icons.cloud_sync_outlined),
+                              label: const Text('Archiv synchronisieren'),
+                            ),
+                          ]),
+                        ],
+                        if (_diagnosis && _analyticsAccounts != null)
+                          ProductAnalyticsAccountsPanel(
+                            key: ValueKey(_analyticsGeneration),
+                            accounts: _analyticsAccounts!,
+                            language: widget.language,
+                            days: _detailDays,
+                            load: _loadAnalyticsDetails,
+                          ),
+                      ],
+
+                      const SizedBox(height: 12),
+                    ],
+                  ),
+                ),
+              ),
+            ),
           ),
         ),
       ),
     );
   }
+}
+
+String _archiveLabel(OwnerAnalyticsArchiveSync archive, String language) {
+  final labels = switch (language) {
+    'de' => [
+      'Status unbekannt',
+      'Serverseitig deaktiviert · OneDrive nicht abgefragt',
+      'Prüfung läuft',
+      'Prüfung fehlgeschlagen',
+      'Noch kein Archiv',
+      'Aktuell',
+      'Gesichert',
+      'Ausstehend',
+      'Nicht wiederherstellbar',
+      'Aktiv',
+    ],
+    'lb' => [
+      'Status onbekannt',
+      'Desaktivéiert',
+      'Kontroll leeft',
+      'Kontroll feelgeschloen',
+      'Nach keen Archiv',
+      'Aktuell',
+      'Geséchert',
+      'Ausstoend',
+      'Net restauréierbar',
+      'Aktiv',
+    ],
+    'pl' => [
+      'Stan nieznany',
+      'Wyłączone',
+      'Sprawdzanie',
+      'Błąd sprawdzania',
+      'Brak archiwum',
+      'Aktualne',
+      'Zapisane',
+      'Oczekujące',
+      'Nie do odzyskania',
+      'Aktywne',
+    ],
+    'tr' => [
+      'Durum bilinmiyor',
+      'Devre dışı',
+      'Kontrol ediliyor',
+      'Kontrol başarısız',
+      'Henüz arşiv yok',
+      'Güncel',
+      'Kaydedilen',
+      'Bekleyen',
+      'Kurtarılamayan',
+      'Etkin',
+    ],
+    'ru' => [
+      'Статус неизвестен',
+      'Отключено',
+      'Проверка',
+      'Ошибка проверки',
+      'Архива пока нет',
+      'Актуально',
+      'Сохранено',
+      'В ожидании',
+      'Невосстановимо',
+      'Включено',
+    ],
+    'uk' => [
+      'Стан невідомий',
+      'Вимкнено',
+      'Перевірка',
+      'Помилка перевірки',
+      'Архіву ще немає',
+      'Актуально',
+      'Збережено',
+      'Очікують',
+      'Неможливо відновити',
+      'Увімкнено',
+    ],
+    _ => [
+      'Status unknown',
+      'Disabled',
+      'Checking',
+      'Check failed',
+      'No archive yet',
+      'Up to date',
+      'Saved',
+      'Pending',
+      'Unrecoverable',
+      'Enabled',
+    ],
+  };
+  if (archive.busy) return labels[2];
+  if (archive.failed) return labels[3];
+  if (archive.status == null) return labels[0];
+  if (!archive.status!.enabled) return labels[1];
+  final saved = archive.savedDays;
+  if (saved == null) return labels[9];
+  return [
+    if (archive.pendingDays == 0 && archive.missingDays == 0)
+      labels[saved == 0 ? 4 : 5],
+    '${labels[6]} · $saved',
+    '${labels[7]} · ${archive.pendingDays}',
+    if (archive.missingDays > 0) '${labels[8]} · ${archive.missingDays}',
+  ].join('\n');
 }

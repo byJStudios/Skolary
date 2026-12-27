@@ -1,3 +1,4 @@
+import 'app/navigation/windows_caption.dart';
 import 'core/app_brand.dart';
 import 'shared/widgets/skolary_wordmark.dart';
 import 'shared/widgets/web_source_offer.dart';
@@ -84,6 +85,7 @@ Future<void> main() async {
   if (jstudiosDiagnostics) {
     runApp(const JStudiosDiagnosticsApp());
   } else {
+    await WindowsCaptionFrame.prepare();
     runApp(const JStudiosAccessGate());
   }
 }
@@ -159,6 +161,16 @@ class _JStudiosAccessGateState extends State<JStudiosAccessGate>
   bool _busy = false;
   bool _restoring = true;
   bool _adminPanelOpen = false;
+  final _ownerNavigator = GlobalKey<NavigatorState>();
+
+  @override
+  Future<bool> didPopRoute() async {
+    if (!_adminPanelOpen) return false;
+    final navigator = _ownerNavigator.currentState;
+    if (navigator != null) await navigator.maybePop();
+    return true;
+  }
+
   bool _webExitInProgress = false;
   bool _signatureSigningOut = false;
   bool _revisionOnly = false;
@@ -228,6 +240,7 @@ class _JStudiosAccessGateState extends State<JStudiosAccessGate>
         _firstRunSession = true;
         _restoring = false;
       });
+      _sessionFrame("onboarding.ready");
       return;
     }
     setState(() => _loginLanguage = stored ?? 'system');
@@ -290,11 +303,19 @@ class _JStudiosAccessGateState extends State<JStudiosAccessGate>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) {
-        _bootstrapLogin();
-      }
-    });
+    if (WindowsCaptionFrame.supported) {
+      // Session restoration has no geometry dependency. Begin after initState
+      // even if the native surface has not yet produced a frame.
+      scheduleMicrotask(() {
+        if (mounted) unawaited(_bootstrapLogin());
+      });
+    } else {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) {
+          _bootstrapLogin();
+        }
+      });
+    }
   }
 
   Future<LegalDocumentBundle> _loadLegalBundle() async {
@@ -373,6 +394,19 @@ class _JStudiosAccessGateState extends State<JStudiosAccessGate>
     }
   }
 
+  void _sessionFrame(String phase) {
+    if (!mounted || !WindowsCaptionFrame.supported) return;
+    if (const bool.fromEnvironment('SKOLARY_START_TRACE')) {
+      debugPrint(
+        'SKOLARY_START $phase state=${WidgetsBinding.instance.lifecycleState?.name} restoring=$_restoring busy=$_busy',
+      );
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) debugPrint('SKOLARY_PAINT $phase');
+      });
+    }
+    unawaited(WindowsCaptionFrame.refreshSessionFrame());
+  }
+
   Future<void> _restoreSession() async {
     if (_busy || _chooseInitialLanguage || _chooseInitialDesign) return;
     _pendingReceivePreference = null;
@@ -386,7 +420,11 @@ class _JStudiosAccessGateState extends State<JStudiosAccessGate>
 
     try {
       if (!await _legalDocumentsReady()) return;
+      _sessionFrame('restore.begin');
       final user = await _auth.restoreSession();
+      _sessionFrame(
+        user == null ? 'restore.interactiveRequired' : 'restore.identity',
+      );
 
       if (!mounted) return;
 
@@ -423,6 +461,8 @@ class _JStudiosAccessGateState extends State<JStudiosAccessGate>
         _restoring = false;
         _restoreError = LoginMessage.restoreFailed;
       });
+    } finally {
+      _sessionFrame("restore.settled");
     }
   }
 
@@ -442,6 +482,7 @@ class _JStudiosAccessGateState extends State<JStudiosAccessGate>
       _restoreError = null;
     });
 
+    _sessionFrame("interactive.begin");
     try {
       // The verified bundle was loaded before the login screen became ready.
       // Avoid an asynchronous boundary before browser popup authentication.
@@ -478,6 +519,8 @@ class _JStudiosAccessGateState extends State<JStudiosAccessGate>
         _busy = false;
         _error = LoginMessage.loginFailed;
       });
+    } finally {
+      _sessionFrame("interactive.settled");
     }
   }
 
@@ -995,6 +1038,7 @@ class _JStudiosAccessGateState extends State<JStudiosAccessGate>
         _restoreError = null;
         _adminPanelOpen = false;
       });
+      _sessionFrame("workspace.ready");
       opening = false;
       _startProductAnalytics(user);
       _startOwnerArchive(user);
@@ -1010,6 +1054,16 @@ class _JStudiosAccessGateState extends State<JStudiosAccessGate>
             });
           }
         });
+        syncedProfile.syncDashboard = (transport, admitted) async {
+          if (transport is ProfileGraphTransport && admitted()) {
+            await settings.synchronizeDashboard(
+              transport.dashboard(),
+              ProfileDocument.accountFor(user),
+              admitted,
+            );
+          }
+        };
+        settings.dashboardChanged = syncedProfile.synchronize;
         syncedProfile.start();
       }
       if (completedFirstRun) {
@@ -1150,6 +1204,7 @@ class _JStudiosAccessGateState extends State<JStudiosAccessGate>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state != AppLifecycleState.resumed || !mounted) return;
+    _sessionFrame("resumed");
     final archive = _ownerArchive;
     if (archive != null) unawaited(archive.sync());
     final controller = _analyticsChoice;
@@ -1163,6 +1218,7 @@ class _JStudiosAccessGateState extends State<JStudiosAccessGate>
 
   void _startOwnerArchive(MicrosoftUser user) {
     if (kIsWeb ||
+        !ProductAnalyticsPolicy.archiveAuthority ||
         !ProductAnalyticsPolicy.ownerPanelEnabled ||
         !AccessControl.isAdmin(user) ||
         !JStudiosAppVersion.profileGraphCasVerified ||
@@ -1264,6 +1320,9 @@ class _JStudiosAccessGateState extends State<JStudiosAccessGate>
           enabled: () => controller.permits(revision),
           consentRevision: revision,
           deviceProvider: () => readProductDevice(platform),
+          diagnostics: const bool.fromEnvironment('SKOLARY_DEVICE_DIAGNOSTICS')
+              ? ProductDiagnosticsReader(platform).read
+              : null,
           channel: productChannelForBuild(platform),
           foreground: foreground,
         );
@@ -1646,7 +1705,16 @@ class _JStudiosAccessGateState extends State<JStudiosAccessGate>
       );
     }
     final analytics = _analyticsChoice;
+    final profileSync = _profileSync;
     return previous.SchulManagerApp(
+      profileStatus:
+          _profileSyncLoadFailed || profileSync?.remoteMissing == true
+          ? ProfileUiMessage.syncUnavailable
+          : profileSync == null
+          ? ProfileUiMessage.photoLocal
+          : profileSync.pending
+          ? ProfileUiMessage.syncPending
+          : ProfileUiMessage.photoSync,
       settings: _settings!,
       analyticsChoice: analytics,
       onProductMetric: analytics == null
@@ -1676,6 +1744,7 @@ class _JStudiosAccessGateState extends State<JStudiosAccessGate>
           ? _receivePrivateWebSync
           : null,
       onSaveProfile: _saveProfile,
+      onEditFullProfile: _editProfile,
       onSignOut: () {
         _signOut();
       },
@@ -1689,7 +1758,7 @@ class _JStudiosAccessGateState extends State<JStudiosAccessGate>
     );
   }
 
-  Future<void> _editProfile(BuildContext context) async {
+  Future<void> _editProfile(BuildContext context, [ProfileField? field]) async {
     final user = _user;
     final sync = _profileSync;
     final u = ProfileUiStrings(_settings?.effectiveLanguage ?? 'de');
@@ -1745,6 +1814,7 @@ class _JStudiosAccessGateState extends State<JStudiosAccessGate>
       barrierDismissible: false,
       builder: (dialogContext) {
         return JStudiosProfileEditor(
+          field: field,
           profile: profile,
           initialPhoto: _avatar,
           language: _settings?.effectiveLanguage ?? 'de',
@@ -2041,6 +2111,9 @@ class _JStudiosAccessGateState extends State<JStudiosAccessGate>
                 builder: (context, _) {
                   final settings = _settings!;
                   return JStudiosAdminPanel(
+                    ownerNavigator: _ownerNavigator,
+                    settings: settings,
+                    language: settings.effectiveLanguage,
                     admin: user,
                     workspaceTheme:
                         previous.SchulManagerApp.buildThemeForSettings(
@@ -2357,6 +2430,7 @@ class _JStudiosAccessGateState extends State<JStudiosAccessGate>
 
     return MaterialApp(
       navigatorKey: _loginNavigator,
+      builder: windowsCaptionBuilder,
       locale: Locale(language == 'lb' ? 'de' : language),
       supportedLocales: const [
         Locale('de'),

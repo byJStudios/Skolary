@@ -1,3 +1,6 @@
+import 'package:schul_manager_2/core/app_settings.dart';
+import 'package:schul_manager_2/shared/design/workspace_header.dart';
+
 import 'dart:io';
 import 'dart:ui' as ui;
 
@@ -104,7 +107,9 @@ class FixtureAccess extends AccessControl {
           'lastDay': 20833,
           'counts': {
             for (final metric in ProductMetric.values)
-              metric.name: metric == ProductMetric.opens ? 3 : 0,
+              metric.name: metric == ProductMetric.opens
+                  ? (platform == 'web' ? 4 : 3)
+                  : 0,
           },
         }),
     ];
@@ -180,6 +185,21 @@ class FixtureAccess extends AccessControl {
   }
 }
 
+Future<void> openAnalytics(
+  WidgetTester tester, [
+  String label = 'Analytics',
+  int index = 0,
+]) async {
+  final chip = find.widgetWithText(ChoiceChip, label);
+  if (chip.evaluate().isNotEmpty) {
+    await tester.tap(chip);
+    return;
+  }
+  await tester.tap(find.byType(DropdownButton<int>).at(index));
+  await tester.pumpAndSettle();
+  await tester.tap(find.text(label).last);
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   // Optional local screenshot evidence uses the pinned SDK's normal fonts.
@@ -239,6 +259,49 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  if (enabled && ProductAnalyticsPolicy.ownerPanelEnabled) {
+    testWidgets(
+      'owner glass covers system inset when scrolling and back closes panel',
+      (tester) async {
+        tester.view.physicalSize = const Size(412, 840);
+        tester.view.devicePixelRatio = 1;
+        tester.view.padding = const FakeViewPadding(top: 36);
+        addTearDown(tester.view.reset);
+        final settings = AppSettingsController(storageScope: 'owner-ui')
+          ..glassEnabled = true
+          ..glassBlur = 12;
+        addTearDown(settings.dispose);
+        var back = 0;
+        await tester.pumpWidget(
+          JStudiosAdminPanel(
+            admin: admin,
+            access: FixtureAccess(),
+            settings: settings,
+            onClose: () => back++,
+          ),
+        );
+        await tester.pumpAndSettle();
+        await openAnalytics(tester);
+        await tester.pumpAndSettle();
+        final rect = tester.getRect(find.byType(HeaderGlass));
+        expect(rect.top, 0);
+        expect(rect.height, kToolbarHeight + 36);
+        expect(
+          tester.getTopLeft(find.text('JStudios Owner Panel')).dy,
+          greaterThanOrEqualTo(36),
+        );
+        await tester.drag(find.byType(ListView).first, const Offset(0, -320));
+        await tester.pumpAndSettle();
+        expect(
+          tester.getRect(find.byKey(const ValueKey('workspace-header-blur'))),
+          rect,
+        );
+        await tester.binding.handlePopRoute();
+        await tester.pumpAndSettle();
+        expect(back, 1);
+      },
+    );
+  }
   testWidgets(
     'pending approval can be bound on phone without an invitation code',
     (tester) async {
@@ -314,7 +377,7 @@ void main() {
       final access = FixtureAccess();
       await open(tester, access, (_) async => throw StateError('not needed'));
       expect(find.text('JStudios Owner Panel'), findsOneWidget);
-      await tester.tap(find.widgetWithText(ChoiceChip, 'Analytics'));
+      await openAnalytics(tester);
       await tester.pumpAndSettle();
       expect(access.analyticsReads, 1);
       expect(find.text('Aktive Installationen'), findsOneWidget);
@@ -323,9 +386,12 @@ void main() {
       await tester.tap(find.byTooltip('Analytics aktualisieren'));
       await tester.pumpAndSettle();
       expect(access.analyticsReads, 2);
-      expect(find.text('Analytics nicht verfügbar.'), findsOneWidget);
+      expect(
+        find.text('Analytics konnte lokal nicht verarbeitet werden.'),
+        findsOneWidget,
+      );
       expect(find.text('Aktive Installationen'), findsNothing);
-      await tester.tap(find.widgetWithText(ChoiceChip, 'Benutzerverwaltung'));
+      await openAnalytics(tester, 'Benutzerverwaltung', 0);
       await tester.pumpAndSettle();
       expect(find.text('Administrator: ${admin.email}'), findsOneWidget);
     },
@@ -374,7 +440,7 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      await tester.tap(find.widgetWithText(ChoiceChip, 'Analytics'));
+      await openAnalytics(tester);
       await tester.pumpAndSettle();
       await tester.tap(find.byTooltip('Analytics aktualisieren'));
       await tester.pumpAndSettle();
@@ -417,13 +483,15 @@ void main() {
           displayName: 'Synthetic Student',
         ),
       );
-      await tester.tap(find.widgetWithText(ChoiceChip, 'Analytics'));
+      await openAnalytics(tester);
       await tester.pumpAndSettle();
       await tester.tap(find.byTooltip('Analytics aktualisieren'));
       await tester.pumpAndSettle();
-      await tester.tap(find.widgetWithText(ChoiceChip, '90 Tage'));
+      await openAnalytics(tester, '90 Tage', 1);
       await tester.pumpAndSettle();
       expect(find.textContaining('Letzte 90 UTC-Kalendertage'), findsOneWidget);
+      await openAnalytics(tester, 'Diagnose', 0);
+      await tester.pumpAndSettle();
       final account = find.text(target);
       await tester.scrollUntilVisible(
         account,

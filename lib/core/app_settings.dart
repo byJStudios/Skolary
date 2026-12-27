@@ -1,3 +1,8 @@
+import 'dart:async';
+
+import '../domain/sync/dashboard_preferences.dart';
+import '../data/sync/profile_sync_service.dart';
+
 import 'dart:convert';
 
 import 'package:material_ui/material_ui.dart';
@@ -77,6 +82,191 @@ class AppSettingsController extends ChangeNotifier {
   bool compactMode = true;
   bool reduceMotion = false;
 
+  // Local geometry, deliberately outside the synchronized v1 card order.
+  bool decimalSubjects = false;
+  int metricAlignment = 0;
+  Set<String> autoHeightCards = {'bySubject', 'actions'};
+  Future<void> setGridAppearance(
+    int alignment,
+    Set<String> automatic, {
+    bool? decimal,
+  }) => _updateActivity.run(
+    () => _serialize(() async {
+      final next = automatic.intersection({'actions', 'bySubject'});
+      final index = alignment.clamp(0, 2);
+      await _prefs.setString(
+        _key('dashboard.appearance.v1'),
+        [index, ...next, if (decimal ?? decimalSubjects) 'decimal'].join(','),
+      );
+      metricAlignment = index;
+      decimalSubjects = decimal ?? decimalSubjects;
+      autoHeightCards = next;
+      notifyListeners();
+    }),
+  );
+
+  final dashboardLayouts = <int, String>{};
+  DashboardPreferences dashboard = const DashboardPreferences();
+  DashboardPreferences? _base, dashboardConflict;
+  bool _journalInvalid = false;
+  Future<void> Function()? dashboardChanged;
+  Future<void> _writes = Future.value();
+  Timer? _debounce;
+  bool _disposed = false;
+
+  @override
+  void dispose() {
+    _disposed = true;
+    _debounce?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _serialize(Future<void> Function() work) {
+    final next = _writes.then((_) => work());
+    _writes = next.catchError((Object _) {});
+    return next;
+  }
+
+  void _apply(DashboardPreferences next) {
+    dashboard = next;
+    showDashboardCards = next.cards.any(DashboardPreferences.metrics.contains);
+    showQuickActions = next.cards.contains('actions');
+    hideGradePreviews = next.hide;
+  }
+
+  Future<void> _store(
+    DashboardPreferences next,
+    DashboardPreferences? base, {
+    DashboardPreferences? conflict,
+    bool local = false,
+  }) async {
+    if (_journalInvalid) throw StateError('Unreadable dashboard journal');
+    await _prefs.setString(
+      _key('dashboard.shared.v1'),
+      jsonEncode({
+        'draft': next.fields,
+        'base': base?.fields,
+        'conflict': conflict?.fields,
+      }),
+    );
+    _base = base;
+    dashboardConflict = conflict;
+    _apply(next);
+    if (_disposed) return;
+    notifyListeners();
+    if (local && dashboardChanged != null) {
+      _debounce?.cancel();
+      _debounce = Timer(const Duration(milliseconds: 700), () {
+        if (!_disposed) unawaited(dashboardChanged?.call());
+      });
+    }
+  }
+
+  Future<void> _edit(
+    DashboardPreferences Function(DashboardPreferences) change,
+  ) => _updateActivity.run(
+    () => _serialize(
+      () => _store(
+        change(dashboard),
+        _base,
+        conflict: dashboardConflict,
+        local: true,
+      ),
+    ),
+  );
+
+  Future<void> resolveDashboard(bool useCloud) => _updateActivity.run(
+    () => _serialize(() async {
+      final other = dashboardConflict;
+      if (other != null) {
+        await _store(useCloud ? other : dashboard, other, local: true);
+      }
+    }),
+  );
+
+  Future<void> synchronizeDashboard(
+    ProfileTransport transport,
+    String account,
+    bool Function() active,
+  ) async {
+    await _writes;
+    if (!active() ||
+        _disposed ||
+        _journalInvalid ||
+        dashboardConflict != null) {
+      return;
+    }
+    final sent = dashboard, base = _base;
+    final record = await transport.read();
+    if (!active() || _disposed || !identical(sent, dashboard)) return;
+    if (record == null && base != null) {
+      throw StateError('Dashboard removed remotely');
+    }
+    final remote = record == null
+        ? null
+        : DashboardPreferences.decode(record.raw, account);
+    final merged = remote == null
+        ? sent
+        : sent.merge(base ?? const DashboardPreferences(), remote);
+    if (merged == null) {
+      await _serialize(() async {
+        if (active() && !_disposed && identical(sent, dashboard)) {
+          await _store(sent, base, conflict: remote);
+        }
+      });
+      return;
+    }
+    if (!merged.same(remote)) {
+      final raw = merged.encode(account);
+      final reply = await transport.commit(record, raw);
+      if (reply.raw != raw) throw StateError('Unconfirmed dashboard');
+    }
+    await _serialize(() async {
+      if (!active() || _disposed || !identical(_base, base)) return;
+      // Preserve edits made during the conditional write, including privacy.
+      final current = dashboard;
+      final next = current.merge(sent, merged);
+      if (next == null) {
+        await _store(current, base, conflict: merged);
+        return;
+      }
+      if (!merged.same(base) || !next.same(current)) await _store(next, merged);
+    });
+  }
+
+  static List<String> layoutOrder(String layout) {
+    final rows = (jsonDecode(layout) as List).cast<Map>().toList()
+      ..sort((a, b) {
+        final dy = (a['row'] as int).compareTo(b['row'] as int);
+        return dy != 0
+            ? dy
+            : (a['column'] as int).compareTo(b['column'] as int);
+      });
+    final order = rows
+        .map((e) => e['id'] as String)
+        .where(DashboardPreferences.ids.contains)
+        .toSet()
+        .toList();
+    if (rows.isNotEmpty && order.isEmpty) {
+      throw const FormatException('Unknown cards');
+    }
+    return order;
+  }
+
+  Future<void> saveLayout(int columns, String layout) => _updateActivity.run(
+    () => _serialize(() async {
+      final order = layoutOrder(layout);
+      await _prefs.setString(_key('dashboard.v1.$columns'), layout);
+      dashboardLayouts[columns] = layout;
+      final next = dashboard.copy(cards: order);
+      if (!next.same(dashboard)) {
+        await _store(next, _base, conflict: dashboardConflict, local: true);
+      }
+    }),
+  );
+
+  Future<void> setActionOrder(List<String> value) =>
+      _edit((d) => DashboardPreferences.parse({...d.fields, 'actions': value}));
   bool showDashboardCards = true;
   bool showQuickActions = true;
   bool hideGradePreviews = false;
@@ -395,11 +585,54 @@ class AppSettingsController extends ChangeNotifier {
     compactMode = await _prefs.getBool(_key('compact')) ?? true;
     reduceMotion = await _prefs.getBool(_key('reduceMotion')) ?? false;
 
+    final appearance =
+        (await _prefs.getString(_key('dashboard.appearance.v1')) ??
+                '0,bySubject,actions')
+            .split(',');
+    decimalSubjects = appearance.contains('decimal');
+    metricAlignment = (int.tryParse(appearance.first) ?? 0).clamp(0, 2);
+    autoHeightCards = appearance.skip(1).toSet().intersection({
+      'actions',
+      'bySubject',
+    });
+    for (final n in [4, 6, 8, 12]) {
+      final raw = await _prefs.getString(_key('dashboard.v1.$n'));
+      if (raw != null) dashboardLayouts[n] = raw;
+    }
     showDashboardCards = await _prefs.getBool(_key('dashboardCards')) ?? true;
 
     showQuickActions = await _prefs.getBool(_key('quickActions')) ?? true;
 
     hideGradePreviews = await _prefs.getBool(_key('hideGrades')) ?? false;
+    var cards = [
+      if (showDashboardCards) ...DashboardPreferences.metrics,
+      'bySubject',
+      if (showQuickActions) 'actions',
+    ];
+    // b98 has no modification timestamps. Seed from the narrowest saved
+    // layout, preserving each original layout for its own device class.
+    for (final raw in dashboardLayouts.values) {
+      try {
+        cards = layoutOrder(raw);
+        break;
+      } catch (_) {}
+    }
+    _apply(DashboardPreferences(cards: cards, hide: hideGradePreviews));
+    final saved = await _prefs.getString(_key('dashboard.shared.v1'));
+    if (saved != null) {
+      try {
+        final doc = jsonDecode(saved) as Map;
+        _base = doc['base'] == null
+            ? null
+            : DashboardPreferences.parse(doc['base']);
+        dashboardConflict = doc['conflict'] == null
+            ? null
+            : DashboardPreferences.parse(doc['conflict']);
+        _apply(DashboardPreferences.parse(doc['draft']));
+      } catch (_) {
+        _journalInvalid = true;
+      }
+    }
 
     glassEnabled = await _prefs.getBool(_key('glassEnabled')) ?? true;
     glassOpacity = (await _prefs.getDouble(_key('glassOpacity')) ?? 0.35)
@@ -567,23 +800,20 @@ class AppSettingsController extends ChangeNotifier {
     await _prefs.setBool(_key('reduceMotion'), value);
   });
 
-  Future<void> setDashboardCards(bool value) => _updateActivity.run(() async {
-    showDashboardCards = value;
-    notifyListeners();
-    await _prefs.setBool(_key('dashboardCards'), value);
-  });
-
-  Future<void> setQuickActions(bool value) => _updateActivity.run(() async {
-    showQuickActions = value;
-    notifyListeners();
-    await _prefs.setBool(_key('quickActions'), value);
-  });
-
-  Future<void> setHideGrades(bool value) => _updateActivity.run(() async {
-    hideGradePreviews = value;
-    notifyListeners();
-    await _prefs.setBool(_key('hideGrades'), value);
-  });
+  Future<void> setDashboardCards(bool value) => _edit(
+    (d) => d.copy(
+      cards: [
+        if (value) ...DashboardPreferences.metrics,
+        ...d.cards.where((id) => !DashboardPreferences.metrics.contains(id)),
+      ],
+    ),
+  );
+  Future<void> setQuickActions(bool value) => _edit(
+    (d) => d.copy(
+      cards: [...d.cards.where((id) => id != 'actions'), if (value) 'actions'],
+    ),
+  );
+  Future<void> setHideGrades(bool value) => _edit((d) => d.copy(hide: value));
 
   Future<void> setGlassEnabled(bool value) => _updateActivity.run(() async {
     glassEnabled = value;
@@ -632,6 +862,8 @@ class AppSettingsController extends ChangeNotifier {
       'boldText',
       'compact',
       'reduceMotion',
+      'dashboard.appearance.v1',
+      for (final n in [4, 6, 8, 12]) 'dashboard.v1.$n',
       'dashboardCards',
       'quickActions',
       'hideGrades',
@@ -658,6 +890,8 @@ class AppSettingsController extends ChangeNotifier {
     boldText = false;
     compactMode = true;
     reduceMotion = false;
+    dashboardLayouts.clear();
+    await _edit((_) => const DashboardPreferences());
     showDashboardCards = true;
     showQuickActions = true;
     hideGradePreviews = false;

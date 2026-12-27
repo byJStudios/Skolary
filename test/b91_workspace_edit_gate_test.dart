@@ -5,6 +5,21 @@ import 'package:material_ui/material_ui.dart';
 import 'package:schul_manager_2/core/workspace_edit_gate.dart';
 
 void main() {
+  test(
+    'pristine excuse allows swiping but still protects sync and nested changes',
+    () {
+      final gate = WorkspaceEditGate(canBegin: () => true, onIdle: () {});
+      final form = gate.holdDraft(pristineExcuse: true);
+      expect(gate.active, isTrue);
+      expect(gate.blocksModuleSwipe, isFalse);
+      final edit = gate.holdDraft();
+      expect(gate.blocksModuleSwipe, isTrue);
+      edit();
+      expect(gate.blocksModuleSwipe, isFalse);
+      form();
+      expect(gate.active, isFalse);
+    },
+  );
   test('nested edit leases are idempotent and only final release retries', () {
     var canBegin = false;
     var retries = 0;

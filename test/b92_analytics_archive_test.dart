@@ -123,47 +123,46 @@ void main() {
       );
     },
   );
-  test(
-    'weekly owner sync creates once, verifies readback and purges revoked days',
-    () async {
-      final today = analyticsUtcDay(DateTime.now()), day = today - 2;
-      final sample = await fixture(day), cloud = FakeCloud();
-      var granted = true, issued = false;
-      AnalyticsArchiveStatus status() => AnalyticsArchiveStatus(
-        enabled: true,
-        today: today,
-        availableDays: granted ? {day} : {},
-        keyDays: granted && issued ? {day} : {},
-        grants: {},
-      );
-      final sync = OwnerAnalyticsArchiveSync(
-        accountScope: 'a' * 64,
-        active: () => true,
-        fetchStatus: () async => status(),
-        fetchDay: (_) async {
-          issued = true;
-          return sample.day;
-        },
-        fetchKeys: (_) async =>
-            granted ? sample.keys : {'v': 1, 'day': day, 'keys': []},
-        openCloud: () async => cloud,
-      );
-      addTearDown(sync.dispose);
-      await sync.sync(force: true);
-      expect(sync.failed, isFalse);
-      expect(sync.savedDays, 1);
-      expect(sync.pendingDays, 0);
-      expect(cloud.creates, 1);
-      expect(sync.lastVerification, (accounts: 1, reports: 1));
-      await sync.sync(force: true);
-      expect(cloud.creates, 1);
-      granted = false;
-      await sync.sync(force: true);
-      expect(cloud.removals, 1);
-      expect(sync.savedDays, 0);
-      expect(cloud.files, isEmpty);
-    },
-  );
+  test('weekly owner sync creates once, verifies readback and preserves ciphertext without counting revoked days', () async {
+    final today = analyticsUtcDay(DateTime.now()), day = today - 2;
+    final sample = await fixture(day), cloud = FakeCloud();
+    var granted = true, issued = false;
+    AnalyticsArchiveStatus status() => AnalyticsArchiveStatus(
+      enabled: true,
+      today: today,
+      availableDays: granted ? {day} : {},
+      keyDays: granted && issued ? {day} : {},
+      grants: {},
+    );
+    final sync = OwnerAnalyticsArchiveSync(
+      accountScope: 'a' * 64,
+      active: () => true,
+      fetchStatus: () async => status(),
+      fetchDay: (_) async {
+        issued = true;
+        return sample.day;
+      },
+      fetchKeys: (_) async =>
+          granted ? sample.keys : {'v': 1, 'day': day, 'keys': []},
+      openCloud: () async => cloud,
+    );
+    addTearDown(sync.dispose);
+    await sync.sync(force: true);
+    expect(sync.failed, isFalse);
+    expect(sync.savedDays, 1);
+    expect(sync.pendingDays, 0);
+    expect(cloud.creates, 1);
+    expect(sync.lastVerification, (accounts: 1, reports: 1));
+    await sync.sync(force: true);
+    expect(cloud.creates, 1);
+    granted = false;
+    await sync.sync(force: true);
+    expect(cloud.removals, 0);
+    expect(sync.lastVerification, isNull);
+    expect(sync.missingDays, 1);
+    expect(sync.savedDays, 0);
+    expect(cloud.files.keys, contains(day));
+  });
   test('session loss prevents archive upload after remote export', () async {
     final today = analyticsUtcDay(DateTime.now()), day = today - 2;
     final sample = await fixture(day), cloud = FakeCloud();

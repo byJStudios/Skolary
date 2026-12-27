@@ -27,7 +27,9 @@ class MainActivity : FlutterActivity() {
             "jstudios/skolary/product_device"
         ).also { channel ->
             channel.setMethodCallHandler { call, result ->
-                if (call.method != "model") result.notImplemented()
+                if (call.method == "diagnostics") {
+                    result.success(productDiagnostics())
+                } else if (call.method != "model") result.notImplemented()
                 else {
                     val model = (android.os.Build.MANUFACTURER + " " + android.os.Build.MODEL).trim()
                     result.success(if (model.matches(Regex("[A-Za-z0-9][A-Za-z0-9 ._()+/-]{0,79}"))) model else "Android")
@@ -148,6 +150,7 @@ class MainActivity : FlutterActivity() {
 
     override fun onResume() {
         super.onResume()
+        if (BuildConfig.SKOLARY_OTA_INSTALL_HANDOFF) OtaReplacement.onVisible(this)
         otaHandoff?.setResumed(true)
     }
 

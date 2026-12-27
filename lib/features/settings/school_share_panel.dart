@@ -18,6 +18,11 @@ class SchoolSharePanel extends StatefulWidget {
   });
   final MicrosoftUser user;
   final String language;
+  static Iterable<String> searchLabels(String language) =>
+      (_SchoolSharePanelState.labels[language] ??
+              _SchoolSharePanelState.labels['de']!)
+          .take(5);
+
   @override
   State<SchoolSharePanel> createState() => _SchoolSharePanelState();
 }
@@ -305,6 +310,8 @@ class _SchoolSharePanelState extends State<SchoolSharePanel> {
                   Text('${t(17)}: ${review.conflicts.join(', ')}'),
                 const Divider(),
               ],
+              Text(t(3), style: Theme.of(context).textTheme.titleMedium),
+              const SizedBox(height: 8),
               Text(t(16)),
               const Divider(),
               for (final line in details)
@@ -405,6 +412,8 @@ class _SchoolSharePanelState extends State<SchoolSharePanel> {
   Widget build(BuildContext context) => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
+      Text(t(3), style: Theme.of(context).textTheme.titleMedium),
+      const SizedBox(height: 8),
       Text(t(16)),
       CheckboxListTile(
         value: _subjects,
@@ -437,12 +446,16 @@ class _SchoolSharePanelState extends State<SchoolSharePanel> {
             icon: const Icon(Icons.ios_share_outlined),
             label: Text(t(3)),
           ),
-          OutlinedButton.icon(
-            onPressed: _busy ? null : _import,
-            icon: const Icon(Icons.file_open_outlined),
-            label: Text(t(4)),
-          ),
         ],
+      ),
+      const Divider(height: 32),
+      Align(
+        alignment: Alignment.centerLeft,
+        child: OutlinedButton.icon(
+          onPressed: _busy ? null : _import,
+          icon: const Icon(Icons.file_open_outlined),
+          label: Text(t(4)),
+        ),
       ),
       if (_busy) const LinearProgressIndicator(),
     ],

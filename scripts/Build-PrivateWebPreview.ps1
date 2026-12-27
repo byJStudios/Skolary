@@ -107,7 +107,7 @@ if($OwnerProfileAppTest){
 $releaseApproval=$null
 $stableRelease=$false
 if($releaseBuild){
- if($config.packageVersion -ceq '1.1.0+96' -and !$config.publicProfileCandidate){throw 'v1.1.0 requires complete public profile candidate configuration'}
+ if($config.packageVersion -cin @('1.1.0+96','1.1.1+97','1.1.1+98','1.1.1+99','1.1.1+100','1.1.1+101','1.1.1+102','1.1.1+103') -and !$config.publicProfileCandidate){throw 'v1.1.0 requires complete public profile candidate configuration'}
  if(Test-Path (Join-Path $repo 'assets/legal_review')){throw 'Private legal review assets cannot enter a hosted release'}
  Import-Module (Join-Path $PSScriptRoot 'SkolaryWebReleaseApproval.psm1') -Force
  $releaseApproval=Read-SkolaryWebReleaseApproval -Path $ReleaseApprovalFile -Commit $head -Release $config.packageVersion -LegalPin $config.legalPin -BuildReviewOnly:$config.publicProfileCandidate
@@ -294,6 +294,7 @@ if($s -notmatch $pattern){throw 'Unexpected bootstrap footer'}
 $p=Join-Path $dist 'flutter_service_worker.js'
 if(Test-Path $p){Remove-Item -LiteralPath $p}
 Copy-Item (Join-Path $assets 'server.mjs') $out
+Copy-Item (Join-Path $assets 'Skolary-Preview.cmd') $out
 if($pilot){
  Run-Native '06_Static_Cache' $node @((Join-Path $assets 'prepare_private_cache.cjs'),$web)
  # Build evidence is not part of the deployable static asset directory.

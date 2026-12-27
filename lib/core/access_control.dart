@@ -347,7 +347,12 @@ class AccessControl {
     int days = 7,
   }) => _withOwnerAnalyticsKey(
     admin,
-    (key) => _centralClient().analyticsSummary(key, days: days),
+    (key) => _centralClient().analyticsSummary(
+      key,
+      days: days,
+      extended: ProductAnalyticsPolicy.extendedAuthority,
+      snapshot: ProductAnalyticsPolicy.activityV4,
+    ),
   );
 
   Future<List<ProductAnalyticsAccount>> ownerAnalyticsAccounts(

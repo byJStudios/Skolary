@@ -370,19 +370,21 @@ class JStudiosV065GlassPresets extends StatelessWidget {
     await settings.setGlassBlur(blur);
   }
 
+  static (String, String, String, String) labels(String language) =>
+      switch (language) {
+        'en' => ('Glass presets', 'Subtle', 'Standard', 'Strong'),
+        'lb' => ('Glas-Virastellungen', 'Diskret', 'Standard', 'Staark'),
+        'ru' => ('Предустановки стекла', 'Лёгкий', 'Стандартный', 'Сильный'),
+        'pl' => ('Ustawienia wstępne szkła', 'Subtelny', 'Standard', 'Mocny'),
+        'tr' => ('Cam ön ayarları', 'Hafif', 'Standart', 'Yoğun'),
+        'uk' => ('Скляні ефекти', 'Легкий', 'Стандарт', 'Сильний'),
+        _ => ('Glas-Voreinstellungen', 'Dezent', 'Standard', 'Stark'),
+      };
+
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
-    final language = settings.effectiveLanguage;
-    final translated = switch (language) {
-      'en' => ('Glass presets', 'Subtle', 'Standard', 'Strong'),
-      'lb' => ('Glas-Virastellungen', 'Diskret', 'Standard', 'Staark'),
-      'ru' => ('Предустановки стекла', 'Лёгкий', 'Стандартный', 'Сильный'),
-      'pl' => ('Ustawienia wstępne szkła', 'Subtelny', 'Standard', 'Mocny'),
-      'tr' => ('Cam ön ayarları', 'Hafif', 'Standart', 'Yoğun'),
-      'uk' => ('Скляні ефекти', 'Легкий', 'Стандарт', 'Сильний'),
-      _ => ('Glas-Voreinstellungen', 'Dezent', 'Standard', 'Stark'),
-    };
+    final translated = labels(settings.effectiveLanguage);
     final presets = <(String, double, double)>[
       (translated.$2, 0.35, 10),
       (translated.$3, 0.20, 18),

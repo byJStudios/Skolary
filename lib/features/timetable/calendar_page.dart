@@ -1,3 +1,4 @@
+import '../../shared/widgets/subject_label.dart';
 import '../../shared/widgets/floating_modal_sheet.dart';
 
 import 'dart:async';
@@ -304,16 +305,6 @@ class _JStudiosV070CalendarState extends State<JStudiosV070Calendar> {
 
   JStudiosSubject? _subject(int? id) => _subjectById[id];
 
-  String _shortSubject(int? subjectId) {
-    final subject = _subject(subjectId);
-    return subject == null
-        ? '?'
-        : JStudiosV075TimetableLabels.subject(
-            subject.name,
-            _subjectLabels[subjectId]?.subject ?? '',
-          );
-  }
-
   String _shortTeacher(JStudiosV070Slot slot) {
     final defaultTeacher = _defaultsFor(slot.subjectId).teacher.trim();
     final actualTeacher = slot.teacher.trim();
@@ -527,14 +518,15 @@ class _JStudiosV070CalendarState extends State<JStudiosV070Calendar> {
                     OutlinedButton.icon(
                       key: const ValueKey('v075-rc3-slot-subject'),
                       icon: const Icon(Icons.menu_book_outlined),
-                      label: Text(
+                      label: SubjectLabel(
                         _subject(subjectId)?.name ?? _t('unassigned'),
-                        overflow: TextOverflow.ellipsis,
+                        _subjectLabels[subjectId]?.subject,
                       ),
                       onPressed: () async {
                         final chosen = await JStudiosV075SubjectPicker.show(
                           ctx,
                           subjects: _subjects,
+                          labels: _subjectLabels,
                           language: widget.settings.effectiveLanguage,
                           colors: _colors,
                           selected: subjectId,
@@ -864,14 +856,15 @@ class _JStudiosV070CalendarState extends State<JStudiosV070Calendar> {
                     OutlinedButton.icon(
                       key: const ValueKey('v075-rc3-block-subject'),
                       icon: const Icon(Icons.menu_book_outlined),
-                      label: Text(
+                      label: SubjectLabel(
                         _subject(subjectId)?.name ?? _t('unassigned'),
-                        overflow: TextOverflow.ellipsis,
+                        _subjectLabels[subjectId]?.subject,
                       ),
                       onPressed: () async {
                         final chosen = await JStudiosV075SubjectPicker.show(
                           ctx,
                           subjects: _subjects,
+                          labels: _subjectLabels,
                           language: widget.settings.effectiveLanguage,
                           colors: _colors,
                           selected: subjectId,
@@ -1389,10 +1382,9 @@ class _JStudiosV070CalendarState extends State<JStudiosV070Calendar> {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Text(
+                            SubjectLabel(
                               subject.name,
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
+                              _subjectLabels[subject.id]?.subject,
                               style: Theme.of(context).textTheme.titleSmall
                                   ?.copyWith(fontWeight: FontWeight.w700),
                             ),
@@ -1519,10 +1511,9 @@ class _JStudiosV070CalendarState extends State<JStudiosV070Calendar> {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Text(
+                            SubjectLabel(
                               subject?.name ?? _t('unassigned'),
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
+                              _subjectLabels[subject?.id]?.subject,
                               style: Theme.of(context).textTheme.titleSmall
                                   ?.copyWith(fontWeight: FontWeight.w700),
                             ),
@@ -1753,7 +1744,7 @@ class _JStudiosV070CalendarState extends State<JStudiosV070Calendar> {
       selectedDay: _selectedDay,
       compactMode: constraints.maxWidth < 700,
       scrollWithParent: followParentScroll,
-      subjectShort: _shortSubject,
+      subjectShort: (id) => _subjectLabels[id]?.subject ?? '',
       teacherShort: _shortTeacher,
       subjectName: (id) => _subject(id)?.name ?? _t('unassigned'),
       subjectDetails: (slot) => [
@@ -2143,7 +2134,8 @@ class _JStudiosV070CalendarState extends State<JStudiosV070Calendar> {
     final action = await showSkolaryFloatingSheet<String>(
       context: context,
       showDragHandle: true,
-      builder: (ctx) => SafeArea(
+      builder: (ctx) => SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(6, 0, 6, 12),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -2647,10 +2639,9 @@ class _JStudiosV070CalendarState extends State<JStudiosV070Calendar> {
                           ),
                           const SizedBox(width: 9),
                           Expanded(
-                            child: Text(
+                            child: SubjectLabel(
                               _subject(block.first.subjectId)?.name ?? '',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
+                              _subjectLabels[block.first.subjectId]?.subject,
                             ),
                           ),
                           if (block.isMultiple)

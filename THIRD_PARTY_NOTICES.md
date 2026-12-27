@@ -24,3 +24,7 @@ docs/reproducibility/b84-web-dependencies.json. Source packages are
 available from pub.dev; the WASM source project is
 https://github.com/simolus3/sqlite3.dart/releases/tag/sqlite3-3.6.0.
 These dependency records supplement, not replace, the upstream notices.
+
+## Dashboard
+
+[xtal_dashboard 0.7.1](third_party_notices/dart/xtal_dashboard/LICENSE) is distributed under the MIT license. Copyright (c) 2026 terashimako.

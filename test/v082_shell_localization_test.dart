@@ -28,7 +28,7 @@ void main() {
   });
   for (final language in languages) {
     testWidgets(
-      'settings section labels and blocked sync render in $language',
+      'settings section labels and signed-out sync render in $language',
       (tester) async {
         tester.view.physicalSize = const Size(1024, 800);
         tester.view.devicePixelRatio = 1;
@@ -53,9 +53,16 @@ void main() {
           find.text(ExcuseStrings(language)(ExcuseMessage.settingsTitle)),
           findsWidgets,
         );
-        await tester.tap(find.byKey(const ValueKey('v042-category-5')));
+        await tester.tap(find.byKey(const ValueKey('settings-sync')));
         await tester.pumpAndSettle();
-        expect(find.text(u(ShellMessage.revisionBlocked)), findsOneWidget);
+        final offline = find.widgetWithIcon(ListTile, Icons.cloud_off_outlined);
+        expect(
+          find.descendant(
+            of: offline,
+            matching: find.text(u(ShellMessage.signInFirst)),
+          ),
+          findsOneWidget,
+        );
         expect(tester.takeException(), isNull);
         await tester.pumpWidget(const SizedBox.shrink());
       },

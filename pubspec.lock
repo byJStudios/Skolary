@@ -1018,6 +1018,14 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "7.1.0"
+  xtal_dashboard:
+    dependency: "direct main"
+    description:
+      name: xtal_dashboard
+      sha256: "46c9ef29d2734d07827bb129a0dad1738fec2a84afc9b03ce0d90b250f3c9416"
+      url: "https://pub.dev"
+    source: hosted
+    version: "0.7.1"
   yaml:
     dependency: transitive
     description:

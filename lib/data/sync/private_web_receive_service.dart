@@ -29,8 +29,10 @@ class PrivateWebReceiveResult {
     this.status, {
     this.imported = false,
     this.diagnosticCode,
+    this.connectionInterrupted = false,
   });
   final PrivateWebReceiveStatus status;
+  final bool connectionInterrupted;
   final bool imported;
 
   /// Fixed, non-sensitive support code; never contains account data or URLs.
@@ -510,6 +512,7 @@ class PrivateWebReceiveService {
         PrivateWebReceiveStatus.blocked,
         imported: imported,
         diagnosticCode: downloadCode ?? failureStage,
+        connectionInterrupted: isSyncConnectionFailure(error),
       );
     } finally {
       _busy = false;

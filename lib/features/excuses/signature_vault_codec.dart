@@ -18,7 +18,9 @@ class SignatureVaultSnapshot {
     String scope,
     Map<String, Uint8List> values,
   ) {
-    if (scope.isEmpty || scope.length > 256 || values.length > 15) {
+    if (scope.isEmpty ||
+        scope.length > 256 ||
+        values.length > SignatureVaultCodec.capacity) {
       throw const FormatException('Invalid signature vault');
     }
     var total = 0;
@@ -112,8 +114,10 @@ class SignatureTransferReview {
       used.add(label);
       added[label] = entry.value;
     }
-    if (used.length > 15) {
-      throw const FormatException('Signature vault exceeds 15 slots');
+    if (used.length > SignatureVaultCodec.capacity) {
+      throw const FormatException(
+        'Signature vault exceeds ${SignatureVaultCodec.capacity} slots',
+      );
     }
     return SignatureTransferReview._(
       local,
@@ -125,6 +129,7 @@ class SignatureTransferReview {
 }
 
 class SignatureVaultCodec {
+  static const capacity = 15;
   static const format = 'skolary-signature-vault-v1';
   static const maxFileBytes = 8 * 1024 * 1024;
   static const _maxPlainBytes = 6 * 1024 * 1024;
@@ -228,7 +233,7 @@ class SignatureVaultCodec {
         throw const FormatException('Wrong signature vault account or format');
       }
       final entries = content['entries'] as Map<String, dynamic>;
-      if (entries.length > 15) {
+      if (entries.length > SignatureVaultCodec.capacity) {
         throw const FormatException('Too many signatures');
       }
       return SignatureVaultSnapshot.fromBytes(expectedScope, {

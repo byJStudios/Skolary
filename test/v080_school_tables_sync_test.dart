@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -44,6 +45,51 @@ void main() {
         hash,
       );
       expect((await b.subjects()).single.name, 'WI');
+      // Hold the remote read after its comparison snapshot was taken.
+      final source = a;
+      final remote = b;
+      final response = Completer<void>();
+      final lateImport = response.future.then(
+        (_) =>
+            source.importSyncTables(exported, expectedLocalFingerprint: hash),
+      );
+      for (final name in ['Mathematik', 'Deutsch', 'Englisch']) {
+        final id = await source.addSubject(name);
+        await source.addGrade(
+          subjectId: id,
+          gradeTenths: 23,
+          weight: 1,
+          kind: 'oral',
+          semester: '12.1',
+        );
+        await source.addGrade(
+          subjectId: id,
+          gradeTenths: 17,
+          weight: 2,
+          kind: 'written',
+          semester: '12.1',
+        );
+      }
+      final rejected = expectLater(lateImport, throwsStateError);
+      response.complete();
+      await rejected;
+      await source.close();
+      a = await JStudiosSchoolRepository.open(
+        tenantId: 'tenant',
+        userId: 'user',
+        rootDirectory: left.path,
+        factory: ffi.databaseFactoryFfi,
+      );
+      expect(await a.grades(), hasLength(6));
+      final latest = await a.exportSyncTables();
+      await remote.importSyncTables(latest, expectedLocalFingerprint: hash);
+      expect(await remote.subjects(), hasLength(4));
+      expect(await remote.grades(), hasLength(6));
+      expect(
+        JStudiosV080Snapshot(tables: await remote.exportSyncTables())
+            .fingerprint,
+        JStudiosV080Snapshot(tables: latest).fingerprint,
+      );
     } finally {
       await a?.close();
       await b?.close();

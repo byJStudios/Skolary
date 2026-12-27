@@ -253,6 +253,7 @@ void main() {
         await store.register(bad);
         await store.register(bad);
       });
+      var loads = 0;
       final t = ExcuseStrings('de');
       await tester.pumpWidget(
         MaterialApp(
@@ -262,15 +263,20 @@ void main() {
                 user: user,
                 language: 'de',
                 portal: true,
+                onCount: (_) => loads++,
               ),
             ),
           ),
         ),
       );
-      for (var i = 0; i < 10; i++) {
+      final repair = find.byKey(const ValueKey('signature-repair-all'));
+      // Native PNG inspection completes on a real isolate, outside fake time.
+      for (var i = 0; i < 200 && repair.evaluate().isEmpty; i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 25)),
+        );
         await tester.pump(const Duration(milliseconds: 50));
       }
-      final repair = find.byKey(const ValueKey('signature-repair-all'));
       expect(repair, findsOneWidget);
       expect(
         find.byKey(const ValueKey('signature-repair-Unterschrift 1')),
@@ -304,7 +310,15 @@ void main() {
         isFalse,
       );
       expect(after.bytes('Unterschrift 3'), bad);
+      final beforeCancel = loads;
       await tester.tap(find.byTooltip(t(ExcuseMessage.cancel)));
+      for (var i = 0; i < 200 && loads == beforeCancel; i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 25)),
+        );
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+      expect(loads, greaterThan(beforeCancel));
       await tester.pumpAndSettle();
       expect(
         (await tester.runAsync(store.snapshot))!.fingerprint,

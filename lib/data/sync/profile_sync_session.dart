@@ -72,6 +72,7 @@ final class ProfileSyncSession extends ChangeNotifier
   final bool Function() workspaceActive;
   final bool Function() cloudAllowed;
   final Future<ProfileTransport> Function(bool Function() active) openTransport;
+  Future<void> Function(ProfileTransport, bool Function())? syncDashboard;
   ProfileJournalState _state;
   ProfileJournalState get state => _state;
   bool _closed = false;
@@ -231,6 +232,9 @@ final class ProfileSyncSession extends ChangeNotifier
                 _pending = true;
               }
             });
+            if (admitted() && !_remoteMissing) {
+              await syncDashboard?.call(transport, admitted);
+            }
           } finally {
             transport.close();
             if (identical(_transport, transport)) _transport = null;

@@ -23,7 +23,7 @@ function Get-SkolaryCandidateConfig {
  }
  # Current engineering candidate is local-only. Historical releases
  # remain frozen in their source commits. No hosted approval by inference.
- $profileLane=($package -ceq '1.1.0+96' -and $short -ceq 'Stable')
+ $profileLane=($package -cin @('1.1.0+96','1.1.1+97','1.1.1+98','1.1.1+99','1.1.1+100','1.1.1+101','1.1.1+102','1.1.1+103') -and $short -ceq 'Stable')
  $publicProfile=$PublicProfileCandidate -and $profileLane -and ([bool]$TesterCandidate -xor [bool]$WebCandidate) -and !$OwnerProfileOta -and $ProfilePreviewEvidence -and $EnableAnalyticsConsentUi -and $EnableDirectoryAdmission -and $AdmissionApiId -and $EnableVerifiedSignatureV3Preview -and $EnableSignatureCloudPreview -and !$EnableSignatureHdWrite -and (!$EnableOta -or ($TesterCandidate -and $OtaChannel -ceq 'stable' -and ([bool]$EnableAndroidInstallHandoff -xor [bool]$EnableWindowsInstallHandoff)))
  if($PublicProfileCandidate -and !$publicProfile){throw 'Explicit complete v1.1.0 ordinary-account release candidate configuration required'}
  if(!$profileLane -and ($package -cne '1.0.4+84' -or $short -cne 'Stable')){throw 'Unknown local candidate policy'}
@@ -103,6 +103,7 @@ function Get-SkolaryCandidateConfig {
  }
  if($privateProfileOta){$defines+='--dart-define=SKOLARY_PROFILE_OWNER_ONLY=true'}
  if($EnableOwnerAnalyticsPanel -and (!$profileLane -or $TesterCandidate -or $WebCandidate -or !$central -or !$legal -or !$EnableDirectoryAdmission -or !$AdmissionApiId -or ($EnableOta -and !$privateProfileOta))){throw 'Owner analytics panel requires private native owner candidate'}
+ if($EnableOwnerAnalyticsPanel -and $OwnerProfileOta){$defines+='--dart-define=SKOLARY_OWNER_ACTIVITY_V4=true';$defines+='--dart-define=SKOLARY_OWNER_ARCHIVE_API=true'}
  $defines+=("--dart-define=SKOLARY_OWNER_ANALYTICS_PANEL="+$(if($EnableOwnerAnalyticsPanel){'true'}else{'false'}))
  if($EnableAnalyticsConsentUi -and (!$profileLane -or !$central -or !$legal -or !$EnableDirectoryAdmission -or !$AdmissionApiId -or !$ProfilePreviewEvidence)){throw 'Analytics choice requires a gated v1.1.0 candidate'}
  $defines+=("--dart-define=SKOLARY_ANALYTICS_CONSENT_UI="+$(if($EnableAnalyticsConsentUi){'true'}else{'false'}))

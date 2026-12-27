@@ -25,8 +25,11 @@ class RevisionSyncCoordinator extends ChangeNotifier
     _enabled = startEnabled;
     WidgetsBinding.instance.addObserver(this);
     _subscription = changes.listen((_) {
+      if (_closed) return;
+      final changed = !_dirty;
       _dirty = true;
       _schedule();
+      if (changed) notifyListeners();
     });
     _poll = Timer.periodic(pollInterval, (_) => unawaited(check()));
     if (_enabled) unawaited(Future<void>.microtask(check));
@@ -138,14 +141,14 @@ class RevisionSyncCoordinator extends ChangeNotifier
           _lastConfirmed = null;
         }
       }
-    } catch (_) {
+    } catch (error) {
       if (!_closed) {
         _dirty = _dirty || wasDirty;
         if (!sessionActive()) {
           _result = null;
           _lastConfirmed = null;
         } else if (_enabled && generation == _generation) {
-          _result = const RevisionReplicaResult(RevisionReplicaStatus.blocked);
+          _result = RevisionReplicaResult.blocked(error);
           _report(RevisionReplicaStatus.blocked);
         }
       }

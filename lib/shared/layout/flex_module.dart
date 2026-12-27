@@ -97,13 +97,6 @@ class JStudiosV049FlexModule extends StatelessWidget {
             fontWeight: FontWeight.w600,
           ),
         ),
-        const SizedBox(height: 8),
-        Text(
-          texts('comingSoonHint'),
-          style: theme.textTheme.bodyMedium?.copyWith(
-            color: colors.onSurfaceVariant,
-          ),
-        ),
       ],
     );
   }

@@ -65,17 +65,33 @@ enum NativeSyncOutcome {
   nativeConflictUnchanged,
 }
 
+enum NativeSyncFailure {
+  authorization,
+  connection,
+  other;
+
+  static NativeSyncFailure classify(Object error) {
+    if (error is JStudiosV080GraphUnauthorized) return authorization;
+    if (isSyncConnectionFailure(error)) {
+      return connection;
+    }
+    return other;
+  }
+}
+
 class JStudiosV080SyncResult {
   const JStudiosV080SyncResult({
     required this.status,
     required this.message,
     this.outcome,
+    this.failure,
     this.checkedAt,
     this.backupPath,
   });
   final JStudiosV080SyncStatus status;
   final String message;
   final NativeSyncOutcome? outcome;
+  final NativeSyncFailure? failure;
   final DateTime? checkedAt;
   final String? backupPath;
 }
@@ -449,6 +465,7 @@ class JStudiosV080SyncService {
       return JStudiosV080SyncResult(
         status: JStudiosV080SyncStatus.error,
         message: describeError(error),
+        failure: NativeSyncFailure.classify(error),
       );
     } finally {
       try {
@@ -563,6 +580,7 @@ class JStudiosV080SyncService {
       return JStudiosV080SyncResult(
         status: JStudiosV080SyncStatus.error,
         message: describeError(error),
+        failure: NativeSyncFailure.classify(error),
       );
     } finally {
       try {
@@ -852,6 +870,7 @@ class JStudiosV080SyncService {
       return JStudiosV080SyncResult(
         status: JStudiosV080SyncStatus.error,
         message: describeError(error),
+        failure: NativeSyncFailure.classify(error),
         checkedAt: DateTime.now(),
       );
     } finally {
@@ -1242,6 +1261,7 @@ class JStudiosV080SyncService {
       return JStudiosV080SyncResult(
         status: JStudiosV080SyncStatus.error,
         message: describeError(error),
+        failure: NativeSyncFailure.classify(error),
       );
     } finally {
       try {

@@ -130,7 +130,9 @@ internal class OtaAndroidHandoff(private val activity: Activity) {
             override fun onReceive(context: Context, intent: Intent) {
                 if (closed || work !== attempt || intent.action != action ||
                     intent.getIntExtra(PackageInstaller.EXTRA_SESSION_ID, -1) != prepared.sessionId) return
-                when (intent.getIntExtra(PackageInstaller.EXTRA_STATUS, Int.MIN_VALUE)) {
+                val status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, Int.MIN_VALUE)
+                android.util.Log.i("SkolaryOTA", "session_status id=" + prepared.sessionId + " code=" + status)
+                when (status) {
                     PackageInstaller.STATUS_PENDING_USER_ACTION -> {
                         if (attempt.confirmationOpened) return
                         if (!resumed) {
@@ -171,6 +173,7 @@ internal class OtaAndroidHandoff(private val activity: Activity) {
             if (!attempt.submitted) {
                 finish(attempt, "failed")
             } else {
+                android.util.Log.i("SkolaryOTA", "session_submitted id=" + prepared.sessionId)
                 // A missing callback before confirmation must not leave the
                 // old workspace locked forever. Only release after the OS
                 // accepts abandonment or the session no longer exists.
@@ -212,7 +215,8 @@ internal class OtaAndroidHandoff(private val activity: Activity) {
     fun close() {
         closed = true
         val attempt = work ?: return
-        if (attempt.submitted) abandonSubmitted(attempt)
+        // Activity teardown is not a user cancellation after OS confirmation.
+        if (attempt.submitted && !attempt.confirmationOpened) abandonSubmitted(attempt)
         finish(attempt, "cancelled")
     }
 }

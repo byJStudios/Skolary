@@ -181,14 +181,25 @@ Win32Window::MessageHandler(HWND hwnd,
                             WPARAM const wparam,
                             LPARAM const lparam) noexcept {
   switch (message) {
+    case WM_GETMINMAXINFO: {
+      if (!caption_enabled_) break;
+      MONITORINFO monitor{};
+      monitor.cbSize = sizeof(monitor);
+      if (!GetMonitorInfo(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST),
+                          &monitor)) break;
+      // The custom frame owns the entire HWND. Keep it inside the work
+      // area, including on monitors with negative origins or a left taskbar.
+      auto* limits = reinterpret_cast<MINMAXINFO*>(lparam);
+      const RECT& work = monitor.rcWork;
+      limits->ptMaxPosition = {work.left - monitor.rcMonitor.left,
+                               work.top - monitor.rcMonitor.top};
+      limits->ptMaxSize = {work.right - work.left, work.bottom - work.top};
+      return 0;
+    }
     case WM_NCCALCSIZE: {
-      if (!caption_enabled_ || !wparam) break;
-      // MetaClear zero glass-frame / LensLink decorations=false:
-      // restored Flutter surface owns the entire window.
-      // Maximized work-area insets remain native.
-      if (IsZoomed(hwnd)) {
-        DefWindowProc(hwnd, message, wparam, lparam);
-      }
+      if (!caption_enabled_) break;
+      // Maximization already accounts for the taskbar in WM_GETMINMAXINFO.
+      // Applying native frame insets here would shrink the client twice.
       return 0;
     }
     case WM_NCHITTEST:

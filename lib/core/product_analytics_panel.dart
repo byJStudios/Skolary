@@ -4,9 +4,15 @@
 import 'package:material_ui/material_ui.dart';
 
 import 'product_analytics.dart';
+import 'diagnostic_copy.dart';
 
 class ProductAnalyticsPanel extends StatelessWidget {
-  const ProductAnalyticsPanel({super.key, required this.summary});
+  const ProductAnalyticsPanel({
+    super.key,
+    required this.summary,
+    this.language = 'de',
+  });
+  final String language;
   final ProductAnalyticsSummary summary;
   int count(ProductMetric metric) => summary.counts[metric] ?? 0;
 
@@ -88,7 +94,7 @@ class ProductAnalyticsPanel extends StatelessWidget {
           const SizedBox(height: 12),
           _AnalyticsCard(
             title: 'Aktivitätsverlauf',
-            child: _Timeline(points: summary.daily),
+            child: _Timeline(points: summary.daily, language: language),
           ),
         ],
         const SizedBox(height: 12),
@@ -159,26 +165,58 @@ class ProductAnalyticsPanel extends StatelessWidget {
         const SizedBox(height: 12),
         _AnalyticsCard(
           title: 'Gemeldete Builds',
-          child: summary.builds.isEmpty
-              ? const Text('Keine Meldungen im Zeitraum.')
-              : Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    _Bars(
-                      rows: [
-                        for (final row in summary.builds)
-                          ('b${row.label}', row.installations),
-                      ],
-                    ),
-                    if (summary.otherBuilds > 0)
-                      Text('Weitere Builds: ${summary.otherBuilds}'),
-                    const SizedBox(height: 4),
-                    Text(
-                      'Installationen können mehrere Builds gemeldet haben.',
-                      style: theme.textTheme.bodySmall,
-                    ),
-                  ],
+          child: _BuildDistribution(summary: summary),
+        ),
+      ],
+    );
+  }
+}
+
+class _BuildDistribution extends StatefulWidget {
+  const _BuildDistribution({required this.summary});
+  final ProductAnalyticsSummary summary;
+  @override
+  State<_BuildDistribution> createState() => _BuildDistributionState();
+}
+
+class _BuildDistributionState extends State<_BuildDistribution> {
+  bool history = false;
+  @override
+  Widget build(BuildContext context) {
+    final summary = widget.summary;
+    final historical = history || summary.currentBuilds == null;
+    final rows = historical ? summary.builds : summary.currentBuilds!;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (summary.currentBuilds != null)
+          Wrap(
+            spacing: 8,
+            children: [
+              for (final old in [false, true])
+                ChoiceChip(
+                  label: Text(old ? 'Historisch' : 'Aktuell'),
+                  selected: history == old,
+                  onSelected: (_) => setState(() => history = old),
                 ),
+            ],
+          ),
+        if (rows.isEmpty)
+          const Text('Keine Meldungen im Zeitraum.')
+        else
+          _Bars(
+            rows: [
+              for (final row in rows) ('b${row.label}', row.installations),
+            ],
+          ),
+        if (historical && summary.otherBuilds > 0)
+          Text('Weitere Builds: ${summary.otherBuilds}'),
+        const SizedBox(height: 4),
+        Text(
+          historical
+              ? 'Installationen können mehrere Builds gemeldet haben.'
+              : 'Zuletzt gemeldeter Build je Installation im Zeitraum.',
+          style: Theme.of(context).textTheme.bodySmall,
         ),
       ],
     );
@@ -275,63 +313,224 @@ class _ResultRow extends StatelessWidget {
 }
 
 class _Timeline extends StatefulWidget {
-  const _Timeline({required this.points});
+  const _Timeline({required this.points, required this.language});
+  final String language;
   final List<ProductAnalyticsPoint> points;
   @override
   State<_Timeline> createState() => _TimelineState();
 }
 
 class _TimelineState extends State<_Timeline> {
-  bool _users = true;
+  int metric = 0;
+  List<String> get labels => switch (widget.language) {
+    'de' => [
+      'Nutzer',
+      'Öffnungen',
+      'Installationen',
+      'Synchronisation',
+      'Updates',
+      'Fehler',
+      'Kalender',
+      'Noten',
+      'Fehlzeiten',
+      'Keine Daten',
+      'Balken antippen, um den Wert oben anzuzeigen',
+    ],
+    'ru' => [
+      'Пользователи',
+      'Запуски',
+      'Установки',
+      'Синхронизация',
+      'Обновления',
+      'Ошибки',
+      'Календарь',
+      'Оценки',
+      'Пропуски',
+      'Нет данных',
+      'Нажмите на столбец для подробностей',
+    ],
+    'uk' => [
+      'Користувачі',
+      'Відкриття',
+      'Встановлення',
+      'Синхронізація',
+      'Оновлення',
+      'Помилки',
+      'Календар',
+      'Оцінки',
+      'Пропуски',
+      'Немає даних',
+      'Натисніть стовпчик для деталей',
+    ],
+    'tr' => [
+      'Kullanıcılar',
+      'Açılışlar',
+      'Kurulumlar',
+      'Eşitleme',
+      'Güncellemeler',
+      'Hatalar',
+      'Takvim',
+      'Notlar',
+      'Devamsızlık',
+      'Veri yok',
+      'Ayrıntılar için sütuna dokunun',
+    ],
+    'pl' => [
+      'Użytkownicy',
+      'Otwarcia',
+      'Instalacje',
+      'Synchronizacja',
+      'Aktualizacje',
+      'Błędy',
+      'Kalendarz',
+      'Oceny',
+      'Nieobecności',
+      'Brak danych',
+      'Dotknij słupka, aby zobaczyć szczegóły',
+    ],
+    'lb' => [
+      'Benotzer',
+      'Ouverturen',
+      'Installatiounen',
+      'Synchronisatioun',
+      'Aktualiséierungen',
+      'Feeler',
+      'Kalenner',
+      'Notten',
+      'Absencen',
+      'Keng Donnéeën',
+      'Fir Detailer op d’Sträif tippen',
+    ],
+    _ => [
+      'Users',
+      'Opens',
+      'Installations',
+      'Sync',
+      'Updates',
+      'Errors',
+      'Calendar',
+      'Grades',
+      'Absences',
+      'No data',
+      'Tap a bar for details',
+    ],
+  };
+  int valueOf(ProductAnalyticsPoint point) {
+    int count(ProductMetric m) => point.metrics?[m] ?? 0;
+    return switch (metric) {
+      0 => point.users,
+      1 => point.opens,
+      2 => point.installations ?? 0,
+      3 => count(ProductMetric.syncOk) + count(ProductMetric.syncError),
+      4 => count(ProductMetric.updateOk) + count(ProductMetric.updateError),
+      5 => count(ProductMetric.syncError) + count(ProductMetric.updateError),
+      6 => count(ProductMetric.calendar),
+      7 => count(ProductMetric.grades),
+      8 => count(ProductMetric.absences),
+      _ => point.firstSeen ?? 0,
+    };
+  }
+
+  String metricLabel(int i) => i == 9
+      ? switch (widget.language) {
+          'de' => 'Neu erfasst',
+          'tr' => 'İlk kayıt',
+          'pl' => 'Pierwsza rejestracja',
+          'lb' => 'Nei erfaasst',
+          'uk' => 'Вперше',
+          'ru' => 'Впервые',
+          _ => 'First seen',
+        }
+      : labels[i];
   int? _selected;
   @override
   void didUpdateWidget(covariant _Timeline oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.points != widget.points) _selected = null;
+    if (oldWidget.points != widget.points) {
+      _selected = null;
+      if (widget.points.first.installations == null && metric > 1 ||
+          widget.points.first.firstSeen == null && metric == 9) {
+        metric = 0;
+      }
+    }
   }
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context), points = widget.points;
-    final values = [for (final p in points) _users ? p.users : p.opens];
+    final values = [for (final p in points) valueOf(p)];
     final max = values.fold<int>(1, (n, v) => v > n ? v : n);
-    final selected = points[_selected ?? points.length - 1];
+    final valid = [
+      for (final p in points)
+        if (p.users > 0) valueOf(p),
+    ];
+    final last = points.lastIndexWhere((p) => p.users > 0);
+    final index = _selected ?? (last < 0 ? points.length - 1 : last);
+    final selected = points[index];
+    String detail(ProductAnalyticsPoint p) => [
+      _activityDay(p.day),
+      if (p.span > 1) '– ${_activityDay(p.day + p.span - 1)}',
+      'UTC · ${metricLabel(metric)} · ${p.users == 0 ? labels[9] : valueOf(p)}',
+    ].join(' ');
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Wrap(
-          spacing: 6,
+        AnalyticsChoices(
           children: [
-            ChoiceChip(
-              label: const Text('Nutzer'),
-              selected: _users,
-              onSelected: (_) => setState(() => _users = true),
-            ),
-            ChoiceChip(
-              label: const Text('Öffnungen'),
-              selected: !_users,
-              onSelected: (_) => setState(() => _users = false),
-            ),
+            for (
+              var i = 0;
+              i <
+                  (points.first.installations == null
+                      ? 2
+                      : points.first.firstSeen == null
+                      ? 9
+                      : 10);
+              i++
+            )
+              ChoiceChip(
+                label: Text(metricLabel(i)),
+                selected: metric == i,
+                onSelected: (_) => setState(() => metric = i),
+              ),
           ],
         ),
         const SizedBox(height: 8),
         Text(
-          '${_activityDay(selected.day)} · ${_users ? selected.users : selected.opens} ${_users ? 'Nutzer' : 'Öffnungen'}',
+          points.first.span > 7 ||
+                  points.last.span > 7 ||
+                  points.any((p) => p.span > 7)
+              ? 'Monatlich · UTC'
+              : points.first.span > 1
+              ? 'Wöchentlich · UTC'
+              : 'Täglich · UTC',
+          style: theme.textTheme.bodySmall,
+        ),
+        if (metric == 9)
+          const Text(
+            'Erste Meldung einer Installation im noch gespeicherten Datenbestand.',
+          ),
+        if (valid.isNotEmpty)
+          Text(
+            'Ø ${(valid.reduce((a, b) => a + b) / valid.length).toStringAsFixed(1)} · Max. ${valid.reduce((a, b) => a > b ? a : b)} · Zuletzt ${valid.last}',
+          ),
+        Text(
+          detail(selected),
+          key: const ValueKey('bar-details'),
           style: theme.textTheme.labelLarge,
         ),
         const SizedBox(height: 8),
         LayoutBuilder(
           builder: (context, c) => GestureDetector(
+            key: const ValueKey('analytics-bars'),
             behavior: HitTestBehavior.opaque,
-            onTapDown: (d) => setState(
-              () =>
-                  _selected = (d.localPosition.dx / c.maxWidth * points.length)
-                      .floor()
-                      .clamp(0, points.length - 1),
-            ),
+            onTapUp: (d) {
+              final position = (d.localPosition.dx / c.maxWidth * points.length)
+                  .floor()
+                  .clamp(0, points.length - 1);
+              setState(() => _selected = position);
+            },
             child: Semantics(
-              label:
-                  '${_users ? 'Nutzer' : 'Öffnungen'} pro Tag, ${points.length} Tage; Maximum $max',
+              label: '${metricLabel(metric)} · $max',
               child: SizedBox(
                 height: 112,
                 child: Row(
@@ -346,14 +545,16 @@ class _TimelineState extends State<_Timeline> {
                           child: Align(
                             alignment: Alignment.bottomCenter,
                             child: Container(
-                              height: value == 0
+                              height: points[i].users == 0
+                                  ? 0
+                                  : value == 0
                                   ? 2
                                   : ((104 * value / max).clamp(
                                       2,
                                       104,
                                     )).toDouble(),
                               decoration: BoxDecoration(
-                                color: i == (_selected ?? points.length - 1)
+                                color: i == index
                                     ? theme.colorScheme.primary
                                     : theme.colorScheme.primary.withValues(
                                         alpha: value == 0 ? 0.12 : 0.48,
@@ -379,15 +580,12 @@ class _TimelineState extends State<_Timeline> {
             ),
             const Spacer(),
             Text(
-              _activityDay(points.last.day),
+              _activityDay(points.last.day + points.last.span - 1),
               style: theme.textTheme.bodySmall,
             ),
           ],
         ),
-        Text(
-          'Tageswerte (UTC) · Balken antippen für Details',
-          style: theme.textTheme.bodySmall,
-        ),
+        Text('UTC · ${labels[10]}', style: theme.textTheme.bodySmall),
       ],
     );
   }
@@ -403,6 +601,10 @@ String productDeviceDisplayName(String? model, ProductPlatform platform) {
     };
   }
   final canonical = model.trim().toUpperCase();
+  if (platform == ProductPlatform.windows &&
+      windowsProductLabel(model) == 'Windows-PC') {
+    return 'Windows-PC';
+  }
   const names = {
     'SAMSUNG SM-S938B': 'Galaxy S25 Ultra',
     'SAMSUNG SM-F956B': 'Galaxy Z Fold6',
@@ -451,10 +653,12 @@ class ProductAnalyticsAccountsPanel extends StatelessWidget {
   const ProductAnalyticsAccountsPanel({
     super.key,
     required this.accounts,
+    this.language = 'de',
     required this.load,
     this.days = 7,
   });
   final List<ProductAnalyticsAccount> accounts;
+  final String language;
   final int days;
   final Future<ProductAccountDetails> Function(ProductAnalyticsAccount) load;
 
@@ -473,6 +677,7 @@ class ProductAnalyticsAccountsPanel extends StatelessWidget {
         _ProductAccountTile(
           key: ValueKey(account.oid),
           account: account,
+          language: language,
           load: load,
         ),
       ],
@@ -501,9 +706,11 @@ class _ProductAccountTile extends StatefulWidget {
   const _ProductAccountTile({
     super.key,
     required this.account,
+    required this.language,
     required this.load,
   });
   final ProductAnalyticsAccount account;
+  final String language;
   final Future<ProductAccountDetails> Function(ProductAnalyticsAccount) load;
   @override
   State<_ProductAccountTile> createState() => _ProductAccountTileState();
@@ -576,7 +783,8 @@ class _ProductAccountTileState extends State<_ProductAccountTile> {
                           ),
                         ],
                       ),
-                      if (device.device != null &&
+                      if (device.platform != ProductPlatform.windows &&
+                          device.device != null &&
                           productDeviceDisplayName(
                                 device.device,
                                 device.platform,
@@ -596,6 +804,10 @@ class _ProductAccountTileState extends State<_ProductAccountTile> {
                       ),
                       const SizedBox(height: 8),
                       _DeviceMetrics(device: device),
+                      DeviceDiagnosticsPanel(
+                        device: device,
+                        language: widget.language,
+                      ),
                       const SizedBox(height: 6),
                       if (index < data.devices.length - 1) const Divider(),
                     ],
@@ -646,4 +858,134 @@ class _DeviceMetrics extends StatelessWidget {
       ],
     );
   }
+}
+
+class DeviceDiagnosticsPanel extends StatelessWidget {
+  const DeviceDiagnosticsPanel({
+    super.key,
+    required this.device,
+    required this.language,
+  });
+  final ProductAnalyticsDevice device;
+  final String language;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = DiagnosticCopy(language);
+    final d = device.diagnostics;
+    final web = device.platform == ProductPlatform.web;
+    final windows = device.platform == ProductPlatform.windows;
+    final theme = Theme.of(context).textTheme;
+    String resolution(String w, String h) => d[w] != null && d[h] != null
+        ? '${d[w]} × ${d[h]}'
+        : t(DiagnosticMessage.unknown);
+    String flag(String key) => switch (d[key]) {
+      true => t(DiagnosticMessage.yes),
+      false => t(DiagnosticMessage.no),
+      _ => t(DiagnosticMessage.unknown),
+    };
+    final width = d['width'] as int?, height = d['height'] as int?;
+    final groups = <String, List<String>>{
+      t(DiagnosticMessage.device): [
+        if (web)
+          t(DiagnosticMessage.estimate)
+        else if (d['manufacturer'] == null && d['product'] == null)
+          device.device ?? t(DiagnosticMessage.unknown),
+        for (final key in ['manufacturer', 'product'])
+          if (d[key] != null &&
+              (!windows ||
+                  windowsProductLabel(d[key].toString()) != 'Windows-PC'))
+            '${d[key]}',
+        if (windows && d['scale100'] is int)
+          'DPI: ${((d['scale100'] as int) * 96 / 100).round()} (logisch)',
+        if (web) 'Touch: ${flag('touch')}',
+      ],
+      t(DiagnosticMessage.os): [
+        if (web)
+          device.device ?? t(DiagnosticMessage.unknown)
+        else if (windows)
+          'Windows · Build ${d["os"] ?? t(DiagnosticMessage.unknown)}'
+        else
+          d['os']?.toString() ?? t(DiagnosticMessage.unknown),
+        if (d['api'] != null) 'API ${d["api"]}',
+        if (d['browserMajor'] != null)
+          '${t(DiagnosticMessage.browser)} ${d["browserMajor"]}',
+      ],
+      t(DiagnosticMessage.hardware): [
+        if (d['architecture'] != null) '${d["architecture"]}',
+        if (!web) 'CPU / SoC: ${d["cpu"] ?? t(DiagnosticMessage.unknown)}',
+        if (windows)
+          '${t(DiagnosticMessage.gpu)}: ${d["gpu"] ?? t(DiagnosticMessage.unknown)}',
+        if (web && d['cores'] != null)
+          '${t(DiagnosticMessage.cores)}: ${d["cores"]}',
+        if (d['ramMiB'] != null)
+          'RAM: ${web ? "≈ " : ""}${((d["ramMiB"] as int) / 1024).toStringAsFixed(1)} GiB'
+        else
+          'RAM: ${t(DiagnosticMessage.unknown)}',
+      ],
+      t(DiagnosticMessage.display): [
+        '${t(DiagnosticMessage.screen)}: ${resolution("screenWidth", "screenHeight")} ${web ? "CSS-px" : "px"}',
+        '${t(DiagnosticMessage.window)}: ${resolution("width", "height")} ${t(DiagnosticMessage.logical)}',
+        if (width != null && height != null && width != height)
+          width > height
+              ? t(DiagnosticMessage.wide)
+              : t(DiagnosticMessage.tall),
+        if (d['scale100'] != null)
+          '${t(DiagnosticMessage.scale)}: ${(d["scale100"] as int) / 100}×',
+        if (d['hz'] != null) '${d["hz"]} Hz',
+        if (d['posture'] != null)
+          d['posture'] == 'flat'
+              ? t(DiagnosticMessage.flat)
+              : t(DiagnosticMessage.folded),
+      ],
+      'Skolary': [
+        '${d["version"] ?? t(DiagnosticMessage.unknown)} · b${device.build} · ${_channelLabel(device.channel)}',
+        if (web) '${t(DiagnosticMessage.worker)}: ${flag("worker")}',
+      ],
+    };
+    return ExpansionTile(
+      tilePadding: EdgeInsets.zero,
+      title: Text(t(DiagnosticMessage.details)),
+      expandedCrossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        for (final group in groups.entries) ...[
+          Text(group.key, style: theme.titleSmall),
+          Text(group.value.join(' · '), style: theme.bodyMedium),
+          const SizedBox(height: 12),
+        ],
+      ],
+    );
+  }
+}
+
+class AnalyticsChoices extends StatelessWidget {
+  const AnalyticsChoices({super.key, required this.children});
+  final List<ChoiceChip> children;
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, bounds) {
+      if (bounds.maxWidth >= 560) {
+        return Wrap(spacing: 6, runSpacing: 4, children: children);
+      }
+      final selected = children.indexWhere((item) => item.selected);
+      return DropdownButton<int>(
+        isExpanded: true,
+        itemHeight: null,
+        value: selected < 0 ? null : selected,
+        items: [
+          for (var i = 0; i < children.length; i++)
+            DropdownMenuItem(
+              value: i,
+              enabled: children[i].onSelected != null,
+              child: children[i].label,
+            ),
+        ],
+        onChanged: children.every((item) => item.onSelected == null)
+            ? null
+            : (index) {
+                if (index != null) children[index].onSelected?.call(true);
+              },
+      );
+    },
+  );
 }

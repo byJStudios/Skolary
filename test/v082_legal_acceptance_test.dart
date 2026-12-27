@@ -305,6 +305,12 @@ void main() {
           await tester.pumpAndSettle();
           expect(find.text(docs.terms.text), findsOneWidget);
           expect(tester.widget<Checkbox>(terms).value, isFalse);
+          expect(
+            tester
+                .getCenter(find.byKey(const ValueKey('legal-ready-viewport')))
+                .dy,
+            closeTo(tester.getCenter(terms).dy, .5),
+          );
           expect(tester.widget<Checkbox>(terms).onChanged, isNotNull);
           await tester.tap(find.byKey(const ValueKey('legal-document-cancel')));
           await tester.pumpAndSettle();
@@ -332,6 +338,12 @@ void main() {
           await tester.pumpAndSettle();
           expect(find.text(docs.privacy.text), findsOneWidget);
           expect(tester.widget<Checkbox>(privacy).value, isFalse);
+          expect(
+            tester
+                .getCenter(find.byKey(const ValueKey('legal-ready-viewport')))
+                .dy,
+            closeTo(tester.getCenter(privacy).dy, .5),
+          );
           await tester.ensureVisible(privacy);
           await tester.tap(privacy);
           await tester.pumpAndSettle();
@@ -415,6 +427,11 @@ void main() {
       scroll.jumpTo(scroll.position.maxScrollExtent);
       await tester.pumpAndSettle();
       expect(tester.widget<Checkbox>(terms).onChanged, isNotNull);
+      final readyLabel = find.byKey(const ValueKey('legal-ready-label'));
+      expect(
+        tester.getCenter(readyLabel).dy,
+        closeTo(tester.getCenter(terms).dy, .5),
+      );
       expect(tester.getRect(documentScroll), documentRect);
       expect(tester.getRect(confirmButton), buttonRect);
       await tester.ensureVisible(terms);

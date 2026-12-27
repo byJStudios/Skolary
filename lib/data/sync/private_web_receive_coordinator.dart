@@ -4,6 +4,7 @@ import 'package:flutter/widgets.dart';
 
 import '../../core/updates/update_pause_lease.dart';
 import 'private_web_receive_service.dart';
+import 'graph_client.dart';
 import 'sync_drain_gate.dart';
 
 typedef PrivateWebReceiveRunner = Future<PrivateWebReceiveResult> Function({
@@ -137,10 +138,13 @@ class PrivateWebReceiveCoordinator extends ChangeNotifier
       );
       if (!_closed && result.imported) _revision++;
       if (!_closed && _enabled) _result = result;
-    } catch (_) {
+    } catch (error) {
       if (!_closed && _enabled) {
-        _result = const PrivateWebReceiveResult(
-          PrivateWebReceiveStatus.blocked,
+        _result = PrivateWebReceiveResult(
+          error is JStudiosV080GraphUnauthorized
+              ? PrivateWebReceiveStatus.authorizationRequired
+              : PrivateWebReceiveStatus.blocked,
+          connectionInterrupted: isSyncConnectionFailure(error),
           diagnosticCode: 'W01',
         );
       }

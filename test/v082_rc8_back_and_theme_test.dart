@@ -99,10 +99,24 @@ void main() {
     final expected = SchulManagerApp(settings: settings)
         .buildDiagnosticsOledTheme()
         .colorScheme;
-    final chips = tester
-        .widgetList<ChoiceChip>(find.byType(ChoiceChip))
-        .where((c) => c.side != null)
-        .toList();
+    final chips = <ChoiceChip>[];
+    Future<void> go(String id) async {
+      final row = find.byKey(ValueKey('settings-$id'));
+      await tester.ensureVisible(row);
+      await tester.tap(row);
+      await tester.pumpAndSettle();
+    }
+
+    await go('appearance');
+    for (final id in ['theme', 'layout']) {
+      await go(id);
+      chips.addAll(
+        tester
+            .widgetList<ChoiceChip>(find.byType(ChoiceChip))
+            .where((c) => c.side != null),
+      );
+      await go('back');
+    }
     expect(chips.length, greaterThan(8));
     for (final chip in chips) {
       expect(

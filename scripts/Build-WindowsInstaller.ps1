@@ -79,10 +79,13 @@ try{
 $archiveHash=(Get-FileHash -LiteralPath $payload).Hash.ToLowerInvariant()
 $manifestHash=(Get-FileHash -LiteralPath $manifestFile).Hash.ToLowerInvariant()
 $releaseId=$cfg.packageVersion.Replace('+','-b')+'-'+$variant+'-'+$archiveHash.Substring(0,12)
+$geometry=Join-Path $out 'SetupGeometry.cs'
+& (Join-Path $PSScriptRoot 'Export-SetupGeometry.ps1') -Destination $geometry
 $pins=Join-Path $out 'SetupPins.cs'
 $versionParts=$cfg.packageVersion.Split([char[]]'.+' )
 if($versionParts.Count -ne 4 -or @($versionParts|Where-Object { [long]$_ -gt 65535 }).Count){throw 'Installer file version out of range'}
 $fileVersion=$versionParts -join '.'
+$displayVersion=if($cfg.packageVersion -cin @('1.1.1+97','1.1.1+98','1.1.1+99','1.1.1+100','1.1.1+101','1.1.1+102','1.1.1+103')){'v1.1.1 Stable'}else{$cfg.packageVersion}
 $pinSource=@"
 [assembly: System.Reflection.AssemblyProduct("Skolary")]
 [assembly: System.Reflection.AssemblyCompany("JStudios")]
@@ -94,14 +97,14 @@ internal static class SetupPins {
  internal const string Legal = "$pin";
  internal const string Variant = "$variant";
  internal const string ReleaseId = "$releaseId";
- internal const string DisplayVersion = "$($cfg.packageVersion)";
+ internal const string DisplayVersion = "$displayVersion";
 }
 "@
 [IO.File]::WriteAllText($pins,$pinSource,$utf8)
 $setup=Join-Path $out ("Skolary_Setup_"+$cfg.packageVersion.Replace('+','_b')+"_"+$variant+"_STAGING.exe")
 $icon=Join-Path $repo 'windows/runner/resources/app_icon.ico'
 $references=@('/r:System.dll','/r:System.Core.dll','/r:System.Drawing.dll','/r:System.Windows.Forms.dll','/r:System.Web.Extensions.dll','/r:System.IO.Compression.dll','/r:System.IO.Compression.FileSystem.dll')
-& $compiler /nologo /target:winexe /platform:anycpu /optimize+ /codepage:65001 ("/out:"+$setup) ("/win32icon:"+$icon) @references ("/resource:"+$payload+",SkolaryPayload") ("/resource:"+$manifestFile+",SkolaryManifest") ("/resource:"+$legal+",SkolaryLegal") (Join-Path $PSScriptRoot 'WindowsInstallerCore.cs') (Join-Path $PSScriptRoot 'WindowsInstaller.cs') $pins
+& $compiler /nologo /target:winexe /platform:anycpu /optimize+ /codepage:65001 ("/out:"+$setup) ("/win32icon:"+$icon) @references ("/resource:"+$payload+",SkolaryPayload") ("/resource:"+$manifestFile+",SkolaryManifest") ("/resource:"+$legal+",SkolaryLegal") (Join-Path $PSScriptRoot 'WindowsInstallerCore.cs') (Join-Path $PSScriptRoot 'WindowsInstaller.cs') (Join-Path $PSScriptRoot 'SetupHeader.cs') $geometry $pins
 if($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $setup)){throw 'Installer compilation failed'}
 $vi=(Get-Item -LiteralPath $setup).VersionInfo
 if("$($vi.FileMajorPart).$($vi.FileMinorPart).$($vi.FileBuildPart).$($vi.FilePrivatePart)" -cne $fileVersion -or $vi.ProductName -cne 'Skolary'){throw 'Installer version resource mismatch'}

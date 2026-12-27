@@ -256,6 +256,8 @@ class _JStudiosV075AbsenceHistoryState
             padding: const EdgeInsets.only(bottom: 8),
             child: Card(
               child: ExpansionTile(
+                shape: const Border(),
+                collapsedShape: const Border(),
                 key: ValueKey('v075-history-day-${_date(day.day)}'),
                 initiallyExpanded: days.length == 1,
                 title: Text(

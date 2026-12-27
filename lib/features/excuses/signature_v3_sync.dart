@@ -41,7 +41,9 @@ class SignatureV3Document {
       throw const FormatException('Invalid signature document');
     }
     final entries = data['entries'] as Map<String, dynamic>;
-    if (entries.length > 15) throw const FormatException('Too many signatures');
+    if (entries.length > SignatureVaultCodec.capacity) {
+      throw const FormatException('Too many signatures');
+    }
     final bytes = <String, Uint8List>{};
     for (final entry in entries.entries) {
       final value = entry.value;
@@ -72,7 +74,7 @@ class SignatureV3Document {
 class SignatureV3Baseline {
   SignatureV3Baseline(Map<String, String> values)
     : entries = Map.unmodifiable(values) {
-    if (entries.length > 15 ||
+    if (entries.length > SignatureVaultCodec.capacity ||
         entries.entries.any(
           (e) =>
               e.key.trim().isEmpty ||
@@ -133,7 +135,7 @@ class SignatureV3Merge {
       }
     }
     final capacity =
-        selected.length > 15 ||
+        selected.length > SignatureVaultCodec.capacity ||
         selected.values.fold<int>(0, (n, v) => n + v.length) >
             SignatureVaultSnapshot.maxTotalBytes;
     if (conflicts.isNotEmpty || capacity) {

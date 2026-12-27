@@ -406,6 +406,7 @@ class _LegalDocumentConfirmationState
     final t = LegalStrings(widget.language);
     final document = widget.document;
     final terms = document.kind == LegalDocumentKind.terms;
+    final label = t(terms ? LegalMessage.acceptTerms : LegalMessage.ackPrivacy);
     return Dialog(
       insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 20),
       child: SizedBox(
@@ -477,11 +478,7 @@ class _LegalDocumentConfirmationState
                   crossAxisAlignment: CrossAxisAlignment.center,
                   children: [
                     Semantics(
-                      label: t(
-                        terms
-                            ? LegalMessage.acceptTerms
-                            : LegalMessage.ackPrivacy,
-                      ),
+                      label: label,
                       child: Checkbox(
                         key: ValueKey(terms ? 'legal-terms' : 'legal-privacy'),
                         value: _checked,
@@ -493,34 +490,48 @@ class _LegalDocumentConfirmationState
                     ),
                     const SizedBox(width: 8),
                     Expanded(
-                      child: SingleChildScrollView(
-                        primary: false,
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Visibility(
-                              visible: !_reachedEnd,
-                              maintainSize: true,
-                              maintainAnimation: true,
-                              maintainState: true,
-                              child: Padding(
-                                padding: const EdgeInsets.only(bottom: 6),
-                                child: Text(
-                                  t(LegalMessage.scrollToEnd),
-                                  style: Theme.of(context).textTheme.bodySmall,
+                      // Keep the measured footer height when the hint goes
+                      // away, so the document viewport never changes extent.
+                      child: Stack(
+                        children: [
+                          Visibility(
+                            visible: !_reachedEnd,
+                            maintainSize: true,
+                            maintainAnimation: true,
+                            maintainState: true,
+                            child: SingleChildScrollView(
+                              primary: false,
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    t(LegalMessage.scrollToEnd),
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .bodySmall,
+                                  ),
+                                  const SizedBox(height: 6),
+                                  Text(label),
+                                ],
+                              ),
+                            ),
+                          ),
+                          if (_reachedEnd)
+                            Positioned.fill(
+                              child: Align(
+                                alignment: AlignmentDirectional.centerStart,
+                                child: SingleChildScrollView(
+                                  key: const ValueKey('legal-ready-viewport'),
+                                  primary: false,
+                                  child: Text(
+                                    label,
+                                    key: const ValueKey('legal-ready-label'),
+                                  ),
                                 ),
                               ),
                             ),
-                            Text(
-                              t(
-                                terms
-                                    ? LegalMessage.acceptTerms
-                                    : LegalMessage.ackPrivacy,
-                              ),
-                            ),
-                          ],
-                        ),
+                        ],
                       ),
                     ),
                   ],

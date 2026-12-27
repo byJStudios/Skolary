@@ -1,10 +1,12 @@
+import '../../shared/design/glass_theme.dart';
+
 import 'dart:convert';
 import 'dart:typed_data' as binary;
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/foundation.dart'
-    show kIsWeb, defaultTargetPlatform, TargetPlatform;
+    show compute, kIsWeb, defaultTargetPlatform, TargetPlatform;
 import 'package:file_selector/file_selector.dart';
 
 import '../../core/microsoft_auth.dart';
@@ -433,6 +435,106 @@ class _SignaturePainter extends CustomPainter {
   bool shouldRepaint(covariant _SignaturePainter oldDelegate) => true;
 }
 
+/// Read the same account-local labels as the editor, without starting sync.
+/// The parent keys this widget by tenant and user.
+class SignatureCountBuilder extends StatefulWidget {
+  const SignatureCountBuilder({
+    super.key,
+    required this.user,
+    required this.builder,
+  });
+  final MicrosoftUser? user;
+  final Widget Function(int? count, bool failed, ValueChanged<int> update)
+  builder;
+  @override
+  State<SignatureCountBuilder> createState() => _SignatureCountBuilderState();
+}
+
+class _SignatureCountBuilderState extends State<SignatureCountBuilder> {
+  int? count;
+  bool failed = false;
+  int ticket = 0;
+  int? generation;
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final user = widget.user;
+    if (user == null) return;
+    final next =
+        SignatureV3Scope.maybeOf(context)?.localGeneration ??
+        SignatureSyncScope.maybeOf(context)?.localGeneration ??
+        -1;
+    if (next == generation) return;
+    generation = next;
+    _read(user, ++ticket);
+  }
+
+  Future<void> _read(MicrosoftUser user, int request) async {
+    int? result;
+    try {
+      result = (await SignatureTemplates.forUser(user).labels()).length;
+    } catch (_) {
+      result = null;
+    }
+    if (mounted &&
+        request == ticket &&
+        (result != count || failed != (result == null))) {
+      setState(() {
+        count = result;
+        failed = result == null;
+      });
+    }
+  }
+
+  void update(int value) {
+    if (!mounted) return;
+    ticket++;
+    if (count != value || failed) {
+      setState(() {
+        count = value;
+        failed = false;
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.builder(count, failed, update);
+}
+
+String signatureSummary(
+  int count,
+  String language, {
+  int total = SignatureVaultCodec.capacity,
+}) {
+  if (count == 0) {
+    return const {
+      "de": "Keine Unterschriften registriert",
+      "en": "No signatures registered",
+      "lb": "Keng Ënnerschrëft registréiert",
+      "ru": "Нет зарегистрированных подписей",
+      "pl": "Brak zarejestrowanych podpisów",
+      "tr": "Kayıtlı imza yok",
+      "uk": "Немає зареєстрованих підписів",
+    }[language]!;
+  }
+  if (count == total) {
+    return const {
+          'de': 'Alle Unterschriften registriert',
+          'en': 'All signatures registered',
+          'lb': 'All Ënnerschrëfte registréiert',
+          'ru': 'Все подписи зарегистрированы',
+          'pl': 'Wszystkie podpisy zarejestrowane',
+          'tr': 'Tüm imzalar kaydedildi',
+          'uk': 'Усі підписи зареєстровано',
+        }[language] ??
+        'All signatures registered';
+  }
+  return ExcuseStrings(language).format(ExcuseMessage.signatureCount, {
+    'count': '$count',
+    'total': '$total',
+  });
+}
+
 /// Lives in the global Settings page, separate from transient excuse forms.
 class JStudiosSignatureSettings extends StatefulWidget {
   const JStudiosSignatureSettings({
@@ -440,10 +542,12 @@ class JStudiosSignatureSettings extends StatefulWidget {
     required this.user,
     required this.language,
     this.portal = false,
+    this.onCount,
   });
   final MicrosoftUser user;
   final String language;
   final bool portal;
+  final ValueChanged<int>? onCount;
 
   @override
   State<JStudiosSignatureSettings> createState() =>
@@ -459,6 +563,7 @@ class _JStudiosSignatureSettingsState extends State<JStudiosSignatureSettings> {
   String _f(ExcuseMessage message, Map<String, String> values) =>
       _strings.format(message, values);
   List<String> _labels = [];
+  bool _loaded = false;
   Map<String, String> _reviewedDigests = {};
   Map<String, bool> _suspectByLabel = {};
   int _reloadTicket = 0;
@@ -473,7 +578,8 @@ class _JStudiosSignatureSettingsState extends State<JStudiosSignatureSettings> {
     }
   }
 
-  int _observedGeneration = -1;
+  // -1 is the valid local-only generation. Load once on first dependency pass.
+  int _observedGeneration = -2;
 
   @override
   void didChangeDependencies() {
@@ -493,12 +599,6 @@ class _JStudiosSignatureSettingsState extends State<JStudiosSignatureSettings> {
     }
   }
 
-  @override
-  void initState() {
-    super.initState();
-    _reload();
-  }
-
   Future<void> _reload() async {
     final ticket = ++_reloadTicket;
     try {
@@ -516,7 +616,8 @@ class _JStudiosSignatureSettingsState extends State<JStudiosSignatureSettings> {
             health[label] = _suspectByLabel[label]!;
           } else {
             try {
-              health[label] = SignatureRaster.isSuspicious(
+              health[label] = await compute(
+                SignatureRaster.isSuspicious,
                 snapshot.bytes(label),
               );
             } catch (_) {
@@ -530,9 +631,11 @@ class _JStudiosSignatureSettingsState extends State<JStudiosSignatureSettings> {
       if (mounted && ticket == _reloadTicket) {
         setState(() {
           _labels = next;
+          _loaded = true;
           _reviewedDigests = digests;
           _suspectByLabel = health;
         });
+        widget.onCount?.call(next.length);
       }
     } catch (_) {
       if (mounted && ticket == _reloadTicket) {
@@ -550,7 +653,7 @@ class _JStudiosSignatureSettingsState extends State<JStudiosSignatureSettings> {
   }
 
   Future<void> _add() async {
-    if (_busy || _labels.length >= 15) {
+    if (_busy || _labels.length >= SignatureVaultCodec.capacity) {
       return;
     }
     if (widget.portal) {
@@ -841,19 +944,63 @@ class _JStudiosSignatureSettingsState extends State<JStudiosSignatureSettings> {
     }
   }
 
+  Widget _registrationButton() => OutlinedButton.icon(
+    key: const ValueKey('settings-register-signature'),
+    onPressed: _busy || _labels.length >= SignatureVaultCodec.capacity
+        ? null
+        : _add,
+    icon: widget.portal
+        ? const Icon(Icons.add_rounded)
+        : Icon(
+            Icons.draw_outlined,
+            color: JStudiosV073GlassTheme.illustration(context),
+          ),
+    label: Text(_t(ExcuseMessage.register)),
+  );
+
   @override
   Widget build(BuildContext context) => Column(
     crossAxisAlignment: CrossAxisAlignment.start,
     children: [
-      Text(
-        _f(ExcuseMessage.signatureCount, {'count': _labels.length.toString()}),
-      ),
+      if (_loaded && _labels.isEmpty)
+        ListTile(
+          contentPadding: EdgeInsets.zero,
+          leading: const Icon(Icons.draw_outlined),
+          title: Text(signatureSummary(0, widget.language)),
+          subtitle: Align(
+            alignment: Alignment.centerLeft,
+            child: _registrationButton(),
+          ),
+        )
+      else if (_loaded)
+        Text(signatureSummary(_labels.length, widget.language)),
       const SizedBox(height: 8),
       if (widget.portal) ...[
-        LinearProgressIndicator(value: _labels.length / 15),
+        LinearProgressIndicator(
+          value: _labels.length / SignatureVaultCodec.capacity,
+        ),
         const SizedBox(height: 12),
       ],
       Text(_t(ExcuseMessage.signatureHint)),
+      if (!widget.portal && (!_loaded || _labels.isNotEmpty)) ...[
+        const SizedBox(height: 8),
+        Wrap(
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: 6,
+          children: [
+            _registrationButton(),
+            const Icon(Icons.arrow_forward_rounded, size: 16),
+            Icon(
+              Icons.save_outlined,
+              color: JStudiosV073GlassTheme.illustration(context),
+            ),
+            Text(
+              _t(ExcuseMessage.saveTemplate),
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+          ],
+        ),
+      ],
       if (_v3 != null) ...[
         const SizedBox(height: 12),
         SignatureV3Panel(controller: _v3!, language: widget.language),
@@ -932,12 +1079,10 @@ class _JStudiosSignatureSettingsState extends State<JStudiosSignatureSettings> {
           ),
         ),
       const SizedBox(height: 8),
-      OutlinedButton.icon(
-        onPressed: _busy || _labels.length >= 15 ? null : _add,
-        icon: const Icon(Icons.add_rounded),
-        label: Text(_t(ExcuseMessage.register)),
-      ),
-      const SizedBox(height: 12),
+      if (widget.portal && (!_loaded || _labels.isNotEmpty)) ...[
+        _registrationButton(),
+        const SizedBox(height: 12),
+      ],
       if (!SignatureTemplates.automatic) ...[
         Text(_t(ExcuseMessage.signatureTransferHint)),
         const SizedBox(height: 8),
@@ -990,11 +1135,14 @@ class _SignaturePortalCaptureState extends State<_SignaturePortalCapture> {
   bool get _repairing => widget.replacements.isNotEmpty;
   bool get _complete => _repairing
       ? _replacementIndex >= widget.replacements.length
-      : _count >= 15;
-  double get _progress =>
-      _repairing ? _replacementIndex / widget.replacements.length : _count / 15;
+      : _count >= SignatureVaultCodec.capacity;
+  double get _progress => _repairing
+      ? _replacementIndex / widget.replacements.length
+      : _count / SignatureVaultCodec.capacity;
   String get _title {
-    if (!_repairing) return '${(_count + 1).clamp(1, 15)}/15';
+    if (!_repairing) {
+      return '${(_count + 1).clamp(1, SignatureVaultCodec.capacity)}/${SignatureVaultCodec.capacity}';
+    }
     final i = _complete ? widget.replacements.length - 1 : _replacementIndex;
     return '${widget.replacements[i].label} · ${i + 1}/${widget.replacements.length}';
   }

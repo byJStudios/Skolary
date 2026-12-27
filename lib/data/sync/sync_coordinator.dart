@@ -50,6 +50,10 @@ class JStudiosV080SyncCoordinator extends ChangeNotifier
   int _revision = 0;
 
   bool get busy => _busy;
+  // Background runs re-check mayImport inside the repository transaction.
+  // Exclusive manual conflict resolution still owns the edit gate.
+  bool _background = false;
+  bool get exclusive => _busy && !_background;
   bool get conflictDialogOpen => _dialogOpen;
   JStudiosV080SyncResult? get result => _result;
   JStudiosV080SyncStatus get status =>
@@ -153,6 +157,7 @@ class JStudiosV080SyncCoordinator extends ChangeNotifier
   void _finish() {
     _lastFinished = DateTime.now();
     _busy = false;
+    _background = false;
     _revisionDrain.finish();
     if (_closed) return;
     final retryImport =
@@ -244,6 +249,7 @@ class JStudiosV080SyncCoordinator extends ChangeNotifier
       return;
     }
     _debounce?.cancel();
+    _background = !manual;
     if (perform) _dirty = false;
     _busy = true;
     _lastAttempt = DateTime.now();
@@ -273,6 +279,7 @@ class JStudiosV080SyncCoordinator extends ChangeNotifier
         _result = JStudiosV080SyncResult(
           status: JStudiosV080SyncStatus.error,
           message: _service.describeError(error),
+          failure: NativeSyncFailure.classify(error),
         );
       }
     } finally {
@@ -313,6 +320,7 @@ class JStudiosV080SyncCoordinator extends ChangeNotifier
         _result = JStudiosV080SyncResult(
           status: JStudiosV080SyncStatus.error,
           message: message,
+          failure: NativeSyncFailure.classify(error),
         );
       }
       return null;
@@ -356,6 +364,7 @@ class JStudiosV080SyncCoordinator extends ChangeNotifier
         _result = JStudiosV080SyncResult(
           status: JStudiosV080SyncStatus.error,
           message: _service.describeError(error),
+          failure: NativeSyncFailure.classify(error),
         );
       }
     } finally {

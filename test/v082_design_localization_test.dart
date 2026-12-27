@@ -74,7 +74,8 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      expect(find.text(strings(DesignMessage.navTitle)), findsOneWidget);
+      // The settings shell owns the page title. The standalone control owns the hint.
+      expect(find.text(strings(DesignMessage.navHint)), findsOneWidget);
       expect(find.text(strings(DesignMessage.colorsTitle)), findsOneWidget);
       expect(find.byKey(const ValueKey('v075-preset-16')), findsOneWidget);
       final picker = find.byKey(const ValueKey('custom-picker'));

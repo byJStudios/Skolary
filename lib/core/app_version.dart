@@ -1,7 +1,7 @@
 /// Central release metadata. Verified against pubspec by the release test.
 abstract final class JStudiosAppVersion {
-  static const name = '1.1.0';
-  static const build = '96';
+  static const name = '1.1.1';
+  static const build = '103';
   static const candidate = 'Stable';
   static const compactCandidate = 'Stable';
   static const developerBadge = bool.fromEnvironment('SKOLARY_DEVELOPER_BADGE');
@@ -123,10 +123,11 @@ abstract final class JStudiosAppVersion {
   static const nativePilotInspection = bool.fromEnvironment(
     'SKOLARY_NATIVE_PILOT_INSPECTION',
   );
+  static const publicLabel = 'v$name $candidate';
   static const badge = nativePilotInspection
       ? 'v$name b$build Pilot (local only)'
       : pilotWeb
-      ? 'v$name Web $candidate'
+      ? (stableWebRelease ? publicLabel : 'v$name Web Pilot')
       : revisionAccountPreview
       ? 'v0.8.2 Web Alpha 10 Revision Preview'
       : privateWebSilentReceive
@@ -141,11 +142,11 @@ abstract final class JStudiosAppVersion {
       ? 'v0.8.2 Web Alpha 5 Preview'
       : privateWebPreview
       ? 'v0.8.2 Web Alpha 3'
-      : 'v$name b$build';
+      : publicLabel;
   static const release = nativePilotInspection
       ? 'Version $name $candidate b$build (sync disabled for inspection)'
       : pilotWeb
-      ? 'v$name Web $candidate'
+      ? (stableWebRelease ? publicLabel : 'v$name Web Pilot')
       : revisionAccountPreview
       ? 'v0.8.2 Private Web Alpha 10 Revision Preview'
       : privateWebSilentReceive
@@ -160,5 +161,5 @@ abstract final class JStudiosAppVersion {
       ? 'v0.8.2 Private Web Alpha 5 Preview'
       : privateWebPreview
       ? 'v0.8.2 Private Web Alpha 3'
-      : 'Version $name $candidate b$build';
+      : publicLabel;
 }

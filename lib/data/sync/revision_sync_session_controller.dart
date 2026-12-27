@@ -202,6 +202,9 @@ class RevisionSyncSessionController extends ChangeNotifier {
       user.tenantId == session.tenantId &&
       user.id == session.user;
   bool get active => !_closed && session.active;
+  // Lifecycle operations own the session. Replica transfers check the import
+  // gate separately and can run alongside committed local writes.
+  bool get exclusive => _busy;
   bool get busy => _busy || (_center?.busy ?? false);
   bool get preflightOnly => RevisionAccountSyncPreview.preflightOnly;
   bool get attached => _replica != null;

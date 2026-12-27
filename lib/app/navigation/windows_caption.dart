@@ -4,11 +4,143 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
-/// Native integration is opt-in by the visible Windows workspace header.
-/// Other routes retain the standard frame, including blocking dialogs.
+/// Keep native hit testing and window controls outside the Navigator.
+Widget windowsCaptionBuilder(
+  BuildContext context,
+  Widget? child, {
+  double uiScale = 1,
+}) {
+  final content = child ?? const SizedBox.shrink();
+  if (!WindowsCaptionFrame.supported) return content;
+  return _WindowOverlay(
+    child: WindowsCaptionFrame(uiScale: uiScale, child: content),
+  );
+}
+
+/// The workspace can reserve native-sized controls even when Flutter content
+/// is independently scaled. Modal overlays retain the underlying page title.
+class WindowsCaptionTitle extends StatefulWidget {
+  const WindowsCaptionTitle({super.key, required this.child});
+  final Widget child;
+
+  static double minimumHeight(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<_CaptionInset>()?.height ?? 0;
+
+  static double inset(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<_CaptionInset>()?.width ?? 0;
+
+  @override
+  State<WindowsCaptionTitle> createState() => _WindowsCaptionTitleState();
+}
+
+class _CaptionInset extends InheritedWidget {
+  const _CaptionInset({
+    required this.width,
+    required this.height,
+    required super.child,
+  });
+  final double width, height;
+
+  @override
+  bool updateShouldNotify(_CaptionInset oldWidget) =>
+      oldWidget.width != width || oldWidget.height != height;
+}
+
+class _WindowsCaptionTitleState extends State<WindowsCaptionTitle> {
+  _WindowsCaptionFrameState? owner;
+
+  @override
+  Widget build(BuildContext context) {
+    owner = context.findAncestorStateOfType<_WindowsCaptionFrameState>();
+    final active = TickerMode.valuesOf(context).enabled;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final box = context.findRenderObject();
+      if (active && box is RenderBox && box.attached && box.hasSize) {
+        final left = box.localToGlobal(Offset.zero).dx;
+        final right = box.localToGlobal(Offset(box.size.width, 0)).dx;
+        owner?._setTitle(this, (left, right));
+      } else {
+        owner?._setTitle(this, null);
+      }
+    });
+    return widget.child;
+  }
+
+  @override
+  void dispose() {
+    final frame = owner;
+    WidgetsBinding.instance.addPostFrameCallback(
+      (_) => frame?._setTitle(this, null),
+    );
+    super.dispose();
+  }
+}
+
+// Caption tooltips need an overlay even when no route has been pushed yet.
+class _WindowOverlay extends StatefulWidget {
+  const _WindowOverlay({required this.child});
+  final Widget child;
+
+  @override
+  State<_WindowOverlay> createState() => _WindowOverlayState();
+}
+
+class _WindowOverlayState extends State<_WindowOverlay> {
+  late final _entry = OverlayEntry(builder: (_) => widget.child);
+
+  @override
+  void didUpdateWidget(_WindowOverlay oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _entry.markNeedsBuild();
+  }
+
+  @override
+  Widget build(BuildContext context) => Overlay(initialEntries: [_entry]);
+}
+
 class WindowsCaptionFrame extends StatefulWidget {
-  const WindowsCaptionFrame({super.key, required this.builder});
-  final Widget Function(BuildContext, GlobalKey?, Widget?) builder;
+  const WindowsCaptionFrame({
+    super.key,
+    required this.child,
+    required this.uiScale,
+  });
+  final Widget child;
+  final double uiScale;
+
+  static Future<void> prepare() async {
+    if (!supported) return;
+    try {
+      await _WindowsCaptionFrameState._channel.invokeMethod<bool>(
+        'prepareCaption',
+      );
+    } on MissingPluginException {
+      // Non-runner embeddings retain the normal post-layout configuration.
+    } on PlatformException {
+      // The first measured configure call will select the native fallback.
+    }
+  }
+
+  // The runner can still be hidden while Flutter finishes a restore.
+  // Request one frame from both sides of the embedding, never a resize.
+  static Future<void> refreshSessionFrame() async {
+    if (!supported) return;
+    final binding = WidgetsBinding.instance;
+    if (binding.lifecycleState == AppLifecycleState.paused ||
+        binding.lifecycleState == AppLifecycleState.detached) {
+      return;
+    }
+    binding.scheduleForcedFrame();
+    try {
+      await _WindowsCaptionFrameState._channel.invokeMethod<void>(
+        'sessionFrame',
+      );
+    } on MissingPluginException {
+      // A test embedding may have no native caption handler.
+    } on PlatformException {
+      // Flutter's frame request above is independent of native chrome.
+    }
+  }
 
   static bool get supported =>
       !kIsWeb && defaultTargetPlatform == TargetPlatform.windows;
@@ -21,13 +153,25 @@ class _WindowsCaptionFrameState extends State<WindowsCaptionFrame>
     with WidgetsBindingObserver {
   static const _channel = MethodChannel('jstudios/skolary/windows_caption');
   final _drag = GlobalKey(), _maximize = GlobalKey();
+  // A restored workspace can replace the login MaterialApp in the same frame.
+  // Never restore WS_CAPTION under a newly mounted caption.
+  static _WindowsCaptionFrameState? _owner;
   bool _queued = false, _configured = false, _maximized = false;
   bool _available = true;
   List<int>? _last;
+  _WindowsCaptionTitleState? _title;
+  (double, double)? _span;
+
+  void _setTitle(_WindowsCaptionTitleState source, (double, double)? span) {
+    if (!mounted || (span == null && source != _title)) return;
+    _title = span == null ? null : source;
+    if (_span != span) setState(() => _span = span);
+  }
 
   @override
   void initState() {
     super.initState();
+    if (WindowsCaptionFrame.supported) _owner = this;
     WidgetsBinding.instance.addObserver(this);
   }
 
@@ -53,9 +197,7 @@ class _WindowsCaptionFrameState extends State<WindowsCaptionFrame>
       _queued = false;
       if (!mounted) return;
       final drag = _rect(_drag), max = _rect(_maximize);
-      if (!(ModalRoute.isCurrentOf(context) ?? true) ||
-          drag == null ||
-          max == null) {
+      if (drag == null || max == null) {
         _disable();
         return;
       }
@@ -93,7 +235,7 @@ class _WindowsCaptionFrameState extends State<WindowsCaptionFrame>
   }
 
   void _disable() {
-    if (!_configured) return;
+    if (!_configured || _owner != this) return;
     _configured = false;
     _last = null;
     unawaited(_channel.invokeMethod<void>('disable').catchError((Object _) {}));
@@ -115,17 +257,15 @@ class _WindowsCaptionFrameState extends State<WindowsCaptionFrame>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _disable();
+    if (_owner == this) _owner = null;
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    final visible =
-        WindowsCaptionFrame.supported &&
-        _available &&
-        (ModalRoute.isCurrentOf(context) ?? true);
+    final visible = WindowsCaptionFrame.supported && _available;
     _schedule();
-    if (!visible) return widget.builder(context, null, null);
+    if (!visible) return widget.child;
     final labels = MaterialLocalizations.of(context);
     Widget button(String action, IconData icon, String label, {Key? key}) =>
         SizedBox(
@@ -159,26 +299,76 @@ class _WindowsCaptionFrameState extends State<WindowsCaptionFrame>
       'uk' => ['Згорнути', 'Розгорнути', 'Відновити'],
       _ => ['Minimize', 'Maximize', 'Restore'],
     };
-    return widget.builder(
-      context,
-      _drag,
-      Row(
-        key: const ValueKey('windows-caption-controls'),
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          button('minimize', Icons.remove, titles[0]),
-          const SizedBox(width: 2),
-          button(
-            'maximize',
-            _maximized ? Icons.filter_none : Icons.crop_square,
-            titles[_maximized ? 2 : 1],
-            key: _maximize,
+    final controls = Row(
+      key: const ValueKey('windows-caption-controls'),
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        button('minimize', Icons.remove, titles[0]),
+        const SizedBox(width: 2),
+        button(
+          'maximize',
+          _maximized ? Icons.filter_none : Icons.crop_square,
+          titles[_maximized ? 2 : 1],
+          key: _maximize,
+        ),
+        const SizedBox(width: 2),
+        button('close', Icons.close, labels.closeButtonTooltip),
+      ],
+    );
+    const controlsWidth = 3 * 42.0 + 2 * 2;
+    final span = _span;
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        Padding(
+          padding: EdgeInsets.only(top: span == null ? 36 : 0),
+          child: _CaptionInset(
+            width: controlsWidth / widget.uiScale,
+            height: 36 / widget.uiScale,
+            child: widget.child,
           ),
-          const SizedBox(width: 2),
-          button('close', Icons.close, labels.closeButtonTooltip),
-          const SizedBox(width: 24),
-        ],
-      ),
+        ),
+        Positioned(
+          top: 0,
+          left: 0,
+          right: 0,
+          height: 36,
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              if (span == null)
+                ColoredBox(color: Theme.of(context).colorScheme.surface),
+              Row(
+                textDirection: TextDirection.ltr,
+                children: [
+                  Expanded(
+                    child: LayoutBuilder(
+                      builder: (_, bounds) {
+                        final left = (span?.$1 ?? 0.0).clamp(
+                          0.0,
+                          bounds.maxWidth,
+                        );
+                        final right = (span?.$2 ?? bounds.maxWidth).clamp(
+                          left,
+                          bounds.maxWidth,
+                        );
+                        return Padding(
+                          padding: EdgeInsets.only(
+                            left: left,
+                            right: bounds.maxWidth - right,
+                          ),
+                          child: SizedBox.expand(key: _drag),
+                        );
+                      },
+                    ),
+                  ),
+                  Material(type: MaterialType.transparency, child: controls),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ],
     );
   }
 }

@@ -92,5 +92,25 @@ void main() {
     expect(find.byKey(const ValueKey('v050-add-grade')), findsNothing);
     expect(find.byKey(const ValueKey('v050-add-subject')), findsNothing);
     expect(find.byKey(const ValueKey('v051-report-edit-1')), findsOneWidget);
+    final row = find.byKey(const ValueKey('report-row-1'));
+    expect(
+      find.descendant(of: row, matching: find.text('Wirtschaftsinformatik')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: row, matching: find.textContaining('Ø ')),
+      findsOneWidget,
+    );
+    expect(
+      find.textContaining('Im Zeugnisdurchschnitt berücksichtigt'),
+      findsNothing,
+    );
+    await tester.ensureVisible(row);
+    await tester.tapAt(tester.getTopLeft(row) + const Offset(24, 28));
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const ValueKey('rc4v3-report-grade-grid')),
+      findsOneWidget,
+    );
   });
 }

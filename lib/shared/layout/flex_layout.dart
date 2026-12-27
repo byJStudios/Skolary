@@ -430,37 +430,42 @@ class JStudiosV047FlexDashboard extends StatelessWidget {
   }
 
   Widget _controls(BuildContext context) {
+    final shortcuts = JStudiosDashboard.shortcutIds(settings);
     final textTheme = Theme.of(context).textTheme;
+    Widget button(String id) {
+      final (key, label, icon) = JStudiosDashboard.shortcutActions[id]!;
+      final create = id == 'grades'
+          ? FilledButton.icon
+          : FilledButton.tonalIcon;
+      return create(
+        key: ValueKey('v047-open-$key'),
+        onPressed: () =>
+            onNavigate(AppSettingsController.navigationModuleIds.indexOf(id)),
+        icon: Icon(id == 'calendar' ? Icons.event_busy_rounded : icon),
+        label: Text(texts(label)),
+        style: FilledButton.styleFrom(
+          minimumSize: const Size(0, 52),
+          shape: const StadiumBorder(),
+        ),
+      );
+    }
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Text(
-          texts('quickActions'),
-          style: textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700),
-        ),
-        const SizedBox(height: 14),
-        FilledButton.icon(
-          key: const ValueKey('v047-open-grades'),
-          onPressed: () => onNavigate(1),
-          icon: const Icon(Icons.school_rounded),
-          label: Text(texts('openGrades')),
-          style: FilledButton.styleFrom(
-            minimumSize: const Size(0, 52),
-            shape: const StadiumBorder(),
+        if (shortcuts.isNotEmpty) ...[
+          Text(
+            texts('quickActions'),
+            style: textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700),
           ),
-        ),
-        const SizedBox(height: 10),
-        FilledButton.tonalIcon(
-          key: const ValueKey('v047-open-attendance'),
-          onPressed: () => onNavigate(2),
-          icon: const Icon(Icons.event_busy_rounded),
-          label: Text(texts('openAbsences')),
-          style: FilledButton.styleFrom(
-            minimumSize: const Size(0, 52),
-            shape: const StadiumBorder(),
+          const SizedBox(height: 14),
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            spacing: 10,
+            children: shortcuts.map(button).toList(),
           ),
-        ),
-        const SizedBox(height: 14),
+          const SizedBox(height: 14),
+        ],
         Wrap(
           spacing: 8,
           runSpacing: 8,

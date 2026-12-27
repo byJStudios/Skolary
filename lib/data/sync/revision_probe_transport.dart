@@ -34,6 +34,7 @@ import '../backup/school_backup_service.dart';
 import 'revision_session_lease.dart';
 import 'revision_replica_service.dart';
 import '../../domain/sync/profile_document.dart';
+import '../../domain/sync/dashboard_preferences.dart';
 import '../../core/user_profile.dart';
 import 'profile_sync_service.dart';
 

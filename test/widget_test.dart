@@ -50,6 +50,10 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Appearance'), findsWidgets);
+    await tester.tap(find.byKey(const ValueKey('settings-appearance')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('settings-theme')));
+    await tester.pumpAndSettle();
     expect(find.text('Pure OLED'), findsOneWidget);
   });
 }

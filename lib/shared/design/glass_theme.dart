@@ -25,6 +25,13 @@ class JStudiosV073GlassTheme extends ThemeExtension<JStudiosV073GlassTheme> {
   final bool blurEnabled;
   final double reflectance, edge, surface;
 
+  /// Illustration ink stays independent of backdrop opacity and blur.
+  static Color illustration(BuildContext context) => Color.lerp(
+    of(context).base,
+    Theme.of(context).colorScheme.onSurface,
+    .55,
+  )!;
+
   Color get low => Color.lerp(Colors.black, base, 0.35)!;
   Color get glass => Color.lerp(Colors.black, base, surface)!;
   Color get high => Color.lerp(Colors.black, base, 0.82)!;

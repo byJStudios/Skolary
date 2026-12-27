@@ -95,6 +95,25 @@ void main() {
   );
 
   test(
+    'Pilot bridge shows Stable while decisions use the signed build',
+    () async {
+      final update = await verify(
+        payload(sequence: 9, version: '1.1.1', build: 97),
+      );
+      expect(update.displayVersion, 'v1.1.1 Stable');
+      expect(
+        decide(update, build: 96, version: '1.1.0').status,
+        OtaStatus.available,
+      );
+      expect(
+        decide(update, build: 97, version: '1.1.1').status,
+        OtaStatus.current,
+      );
+      expect((await verify(payload())).displayVersion, 'v0.9.0 Pilot');
+    },
+  );
+
+  test(
     'signed fixture selects Android universal, Windows x64, and web',
     () async {
       final m = await verify(payload());

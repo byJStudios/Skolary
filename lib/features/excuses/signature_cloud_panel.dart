@@ -1,3 +1,5 @@
+import 'signature_vault_codec.dart';
+
 import 'dart:convert';
 
 import 'package:material_ui/material_ui.dart';
@@ -54,7 +56,7 @@ class SignatureCloudPanel extends StatelessWidget {
                 (_t(ExcuseMessage.signatureCloudUseCloud), conflict.remote),
               ]) ...[
                 Text(
-                  '${item.$1} · ${item.$2.count}/15',
+                  '${item.$1} · ${item.$2.count}/${SignatureVaultCodec.capacity}',
                   style: Theme.of(ctx).textTheme.titleMedium,
                 ),
                 for (final entry in item.$2.entries.entries)

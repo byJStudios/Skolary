@@ -174,7 +174,7 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.byType(OobeGuide), findsNothing);
-    await tester.tap(find.byKey(const ValueKey('v042-category-7')));
+    await tester.tap(find.byKey(const ValueKey('settings-about')));
     await tester.pumpAndSettle();
     final entry = find.byKey(const ValueKey('oobe-open-guide'));
     await tester.ensureVisible(entry);

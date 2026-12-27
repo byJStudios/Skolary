@@ -126,6 +126,9 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('v047-open-grades')));
     await tester.pumpAndSettle();
     expect(destination, 1);
+    await tester.tap(find.byKey(const ValueKey('v047-open-excuses')));
+    await tester.pumpAndSettle();
+    expect(destination, 6);
     expect(tester.takeException(), isNull);
   });
 

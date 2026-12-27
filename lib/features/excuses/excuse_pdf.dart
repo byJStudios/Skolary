@@ -1,6 +1,7 @@
 import 'dart:typed_data';
 
 import '../../core/skolary_assets.dart';
+import 'pdf_wordmark.dart';
 
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
@@ -54,6 +55,14 @@ class JStudiosV074ExcuseDocument {
   final String reason;
   final int hours;
   final int minutes;
+  String get lessonCount => ((hours * 60 + minutes) / 45)
+      .toStringAsFixed(2)
+      .replaceFirst(RegExp(r'\.00$'), '')
+      .replaceAll('.', ',');
+  String get actualDuration => [
+    if (hours > 0) '$hours Std.',
+    if (minutes > 0) '$minutes Min.',
+  ].join(' ');
   final bool attest;
   final DateTime? attestSince;
   final Uint8List? signaturePng;
@@ -64,6 +73,11 @@ class JStudiosV074ExcuseDocument {
       '${date.day.toString().padLeft(2, '0')}.'
       '${date.month.toString().padLeft(2, '0')}.${date.year}';
 
+  String get periodLabel => inclusiveDays == 1
+      ? 'Abwesenheit am ${date(from)}'
+      : 'Abwesenheit vom ${date(from)} bis zum ${date(to)}';
+  String get durationLabel =>
+      inclusiveDays == 1 ? '1 Tag' : '$inclusiveDays Tage';
   int get inclusiveDays =>
       DateTime.utc(
         to.year,
@@ -199,13 +213,7 @@ class JStudiosV074ExcuseDocument {
 
     textAt('Entschuldigung', 20, 20, size: 22, color: cyan, width: 120);
     textAt('Datum: ${date(issued)}', 150, 20, color: schoolBlue, width: 55);
-    textAt(
-      'Abwesenheit vom ${date(from)} bis zum ${date(to)}',
-      20,
-      30,
-      size: 14,
-      color: grey,
-    );
+    textAt(periodLabel, 20, 30, size: 14, color: grey);
     lineAt(20, 33, 190);
     if (inclusiveDays >= 3) {
       textAt(
@@ -227,19 +235,31 @@ class JStudiosV074ExcuseDocument {
     textAt('Geburtsdatum: ${date(dateOfBirth)}', 20, y, width: 96);
     textAt('Volljährig: ${adult ? 'Ja' : 'Nein'}', 120, y, width: 70);
     y += 10;
-    textAt('Klassenlehrkraft: $teachers', 20, y);
+    textAt(
+      """${RegExp(r"[,;/\n]|\sund\s").hasMatch(teachers) ? "Klassenlehrkräfte" : "Klassenlehrkraft"}: $teachers""",
+      20,
+      y,
+    );
     y += 15;
     textAt('Abwesenheit', 20, y, size: 14, strong: true);
     y += 10;
-    textAt('Zeitraum des Fehlens: ${date(from)} - ${date(to)}', 20, y);
-    y += 10;
-    textAt('Dauer: $inclusiveDays Tag(e)', 20, y, width: 94);
-    final timeParts = <String>[
-      if (hours > 0) '$hours Std.',
-      if (minutes > 0) '$minutes Min.',
-    ];
-    if (timeParts.isNotEmpty) {
-      textAt('Versäumte Zeit: ${timeParts.join(' / ')}', 120, y, width: 75);
+    textAt('Dauer: $durationLabel', 20, y, width: 66);
+    if (hours > 0 || minutes > 0) {
+      textAt(
+        'Versäumte Unterrichtsstunden: $lessonCount',
+        92,
+        y,
+        width: 103,
+        size: 10,
+      );
+      y += 7;
+      textAt(
+        'Tatsächliche Fehlzeit: $actualDuration',
+        92,
+        y,
+        width: 103,
+        size: 10,
+      );
     }
     y += 10;
     if (attest && attestSince != null) {
@@ -265,12 +285,12 @@ class JStudiosV074ExcuseDocument {
       y += 7;
     }
     y += 15;
-    textAt('Unterschrift:', 20, y);
+    y += 2;
     if (signaturePng != null && signaturePng!.isNotEmpty) {
       elements.add(
         pw.Positioned(
           left: 20 * mm,
-          top: (y + 5) * mm,
+          top: y * mm,
           child: pw.Image(
             pw.MemoryImage(signaturePng!),
             width: 60 * mm,
@@ -280,9 +300,29 @@ class JStudiosV074ExcuseDocument {
         ),
       );
     }
-    y += 40;
+    y += 31;
     lineAt(20, y, 80);
-    textAt('Unterschrift der Eltern / des vollj. Schülers', 20, y + 5, size: 8);
+    textAt(
+      adult ? 'Eigene Unterschrift' : 'Unterschrift der Eltern',
+      20,
+      y + 5,
+      size: 8,
+    );
+    textAt('Erstellt mit', 149, 284, size: 8, color: grey, width: 18);
+    elements.add(
+      pw.Positioned(
+        right: 15 * mm,
+        bottom: 11.6 * mm,
+        child: pw.Opacity(
+          opacity: 0.72,
+          child: pw.SvgImage(
+            svg: pdfWordmark,
+            width: 29 * mm,
+            height: 29 * 118 / 668 * mm,
+          ),
+        ),
+      ),
+    );
     doc.addPage(
       pw.Page(
         pageFormat: PdfPageFormat.a4,

@@ -1,3 +1,26 @@
+import '../../shared/widgets/floating_modal_sheet.dart';
+import '../../core/excuse_strings.dart';
+
+import 'package:flutter/rendering.dart' show RenderProxyBox;
+
+import 'dart:convert';
+
+import 'package:flutter/semantics.dart' show CustomSemanticsAction;
+
+import 'package:flutter/foundation.dart' show listEquals;
+import 'package:flutter/services.dart' show LogicalKeyboardKey;
+
+import 'dart:math' as math;
+
+import 'package:flutter/gestures.dart' show DragStartBehavior;
+
+import 'package:xtal_dashboard/xtal_dashboard.dart' as xt;
+
+import '../../core/app_strings.dart';
+import '../../core/workspace_edit_gate.dart';
+import '../../shared/widgets/subject_label.dart';
+import '../../shared/design/workspace_header.dart';
+
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
@@ -6,9 +29,12 @@ import '../../core/app_settings.dart';
 import '../../core/microsoft_auth.dart';
 import '../../data/school_repository.dart';
 import '../../domain/grade_calculator.dart';
+import '../../domain/grade_notation.dart';
 import '../../shared/l10n/school_translations.dart';
 import '../../shared/layout/flex_layout.dart';
 import '../../shared/design/glass_panel.dart';
+
+part 'overview_grid.dart';
 
 /// Home metrics are read from SQLite on every mount and on manual refresh.
 /// Never cache a second copy of school records in shared preferences.
@@ -22,6 +48,8 @@ class JStudiosV060Overview extends StatefulWidget {
     this.syncStatus,
     this.onSyncRefresh,
     this.syncRevision = 0,
+    this.startEditing = false,
+    this.onEditStarted,
   });
   final MicrosoftUser user;
   final AppSettingsController settings;
@@ -30,6 +58,8 @@ class JStudiosV060Overview extends StatefulWidget {
   final Widget? syncStatus;
   final Future<void> Function()? onSyncRefresh;
   final int syncRevision;
+  final bool startEditing;
+  final VoidCallback? onEditStarted;
 
   @override
   State<JStudiosV060Overview> createState() => _JStudiosV060OverviewState();
@@ -37,9 +67,13 @@ class JStudiosV060Overview extends StatefulWidget {
 
 class _JStudiosV060OverviewState extends State<JStudiosV060Overview> {
   JStudiosSchoolRepository? _repository;
+  final _grid = GlobalKey<_OverviewGridState>();
+  final _editing = ValueNotifier(false);
+  final _scroll = ScrollController();
   bool _ownsConnection = false;
   bool _loading = true;
   String? _error;
+  Map<int, ({String subject, String teacher})> _subjectLabels = {};
   List<JStudiosSubject> _subjects = const [];
   List<JStudiosGrade> _grades = const [];
   List<JStudiosReportGrade> _reports = const [];
@@ -95,6 +129,7 @@ class _JStudiosV060OverviewState extends State<JStudiosV060Overview> {
     }
     try {
       final subjects = await repo.subjects();
+      final labels = await JStudiosV070Store(repo).subjectLabels();
       final grades = await repo.grades();
       final reports = await repo.reportGrades(semester: _semester);
       final attendance = await repo.attendance(semester: _semester);
@@ -105,6 +140,7 @@ class _JStudiosV060OverviewState extends State<JStudiosV060Overview> {
       }
       setState(() {
         _subjects = subjects;
+        _subjectLabels = labels;
         _grades = grades;
         _reports = reports;
         _attendance = attendance;
@@ -138,14 +174,19 @@ class _JStudiosV060OverviewState extends State<JStudiosV060Overview> {
 
   @override
   void dispose() {
+    _editing.dispose();
+    _scroll.dispose();
     if (_ownsConnection && _repository != null) {
       unawaited(_repository!.close());
     }
     super.dispose();
   }
 
-  String _fmt(double? value) =>
-      value == null ? '–' : value.toStringAsFixed(2).replaceAll('.', ',');
+  String _fmt(double? value) => widget.settings.hideGradePreviews
+      ? '•••'
+      : value == null
+      ? '–'
+      : value.toStringAsFixed(2).replaceAll('.', ',');
 
   // Maintain the familiar integer lesson counts for legacy-only records.
   // Timed attendance is rendered as a decimal only when required.
@@ -167,7 +208,9 @@ class _JStudiosV060OverviewState extends State<JStudiosV060Overview> {
         scoredSubjects.add((subject, value));
       }
     }
-    scoredSubjects.sort((a, b) => a.$2.compareTo(b.$2));
+    if (!widget.settings.hideGradePreviews) {
+      scoredSubjects.sort((a, b) => a.$2.compareTo(b.$2));
+    }
     final missed = _attendance
         .where((a) => a.kind == 'absence')
         .fold<int>(0, (sum, entry) => sum + entry.lessons);
@@ -182,174 +225,366 @@ class _JStudiosV060OverviewState extends State<JStudiosV060Overview> {
     final flat = SafeArea(
       child: RefreshIndicator(
         onRefresh: _refreshWithSync,
-        child: ListView(
-          key: const ValueKey('v060-overview'),
-          padding: EdgeInsets.fromLTRB(
-            20,
-            20,
-            20,
-            MediaQuery.sizeOf(context).width < 600 ? 150 : 30,
-          ),
-          children: [
-            Row(
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        _word('Übersicht', 'Overview'),
-                        style: Theme.of(context).textTheme.headlineMedium,
-                      ),
-                      Text(
-                        _semester,
-                        style: Theme.of(context).textTheme.bodyMedium,
-                      ),
-                    ],
-                  ),
-                ),
-                IconButton(
-                  tooltip: _word('Aktualisieren', 'Refresh'),
-                  onPressed: _repository == null ? null : _refreshWithSync,
-                  icon: const Icon(Icons.refresh_rounded),
-                ),
-              ],
+        child: HeaderViewport(
+          builder: (top) => ListView(
+            controller: _scroll,
+            key: const ValueKey('v060-overview'),
+            padding: EdgeInsets.fromLTRB(
+              20,
+              top + 20,
+              20,
+              MediaQuery.sizeOf(context).width < 600 ? 150 : 30,
             ),
-            const SizedBox(height: 18),
-            if (widget.syncStatus != null) widget.syncStatus!,
-            if (_loading) const Center(child: CircularProgressIndicator()),
-            if (_error != null)
-              Text(
-                _error!,
-                style: TextStyle(color: Theme.of(context).colorScheme.error),
-              ),
-            LayoutBuilder(
-              builder: (context, constraints) {
-                final width = constraints.maxWidth;
-                final columns = width >= 1100
-                    ? 4
-                    : width >= 650
-                    ? 3
-                    : width >= 315
-                    ? 2
-                    : 1;
-                final tileWidth = (width - (columns - 1) * 12) / columns;
-                return Wrap(
-                  spacing: 12,
-                  runSpacing: 12,
-                  children: [
-                    SizedBox(
-                      width: tileWidth,
-                      child: _tile(
-                        context,
-                        Icons.school_outlined,
-                        _fmt(estimate),
-                        _word(
-                          'Aktueller Notenschnitt',
-                          'Current grade average',
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          _word('Übersicht', 'Overview'),
+                          style: Theme.of(context).textTheme.headlineMedium,
                         ),
-                      ),
+                        Text(
+                          _semester,
+                          style: Theme.of(context).textTheme.bodyMedium,
+                        ),
+                      ],
                     ),
-                    SizedBox(
-                      width: tileWidth,
-                      child: _tile(
-                        context,
-                        Icons.verified_outlined,
-                        _fmt(official),
-                        _word('Zeugnisdurchschnitt', 'Report average'),
-                      ),
-                    ),
-                    SizedBox(
-                      width: tileWidth,
-                      child: _tile(
-                        context,
-                        Icons.book_outlined,
-                        '${_subjects.length}',
-                        _word('Fächer', 'Subjects'),
-                      ),
-                    ),
-                    SizedBox(
-                      width: tileWidth,
-                      child: _tile(
-                        context,
-                        Icons.format_list_numbered_rounded,
-                        '${semesterGrades.length}',
-                        _word('Leistungsnachweise', 'Grade entries'),
-                      ),
-                    ),
-                    SizedBox(
-                      width: tileWidth,
-                      child: _tile(
-                        context,
-                        Icons.event_busy_outlined,
-                        _fmtLessonCount(missedHours),
-                        _word('Fehlstunden', 'Missed lessons'),
-                      ),
-                    ),
-                    SizedBox(
-                      width: tileWidth,
-                      child: _tile(
-                        context,
-                        Icons.error_outline_rounded,
-                        _fmtLessonCount(unexcusedHours),
-                        _word('Unentschuldigt', 'Unexcused'),
-                      ),
-                    ),
-                  ],
-                );
-              },
-            ),
-            const SizedBox(height: 24),
-            Text(
-              _word('Noten nach Fach', 'Grades by subject'),
-              style: Theme.of(context).textTheme.titleLarge,
-            ),
-            const SizedBox(height: 10),
-            if (scoredSubjects.isEmpty)
-              Text(
-                _word(
-                  'Noch keine Noten für dieses Halbjahr.',
-                  'No grades in this semester yet.',
+                  ),
+                  ValueListenableBuilder<bool>(
+                    valueListenable: _editing,
+                    builder: (ctx, active, _) {
+                      final t = AppStrings(widget.settings.effectiveLanguage);
+                      return Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          if (active) ...[
+                            IconButton(
+                              tooltip: t('reset'),
+                              onPressed: () => _grid.currentState?.reset(),
+                              icon: const Icon(Icons.restore),
+                            ),
+                            IconButton(
+                              key: const ValueKey('overview-add'),
+                              tooltip:
+                                  "${MaterialLocalizations.of(ctx).showMenuTooltip} +",
+                              icon: const Icon(Icons.add),
+                              onPressed: () =>
+                                  _grid.currentState?.choose(add: true),
+                            ),
+                            IconButton(
+                              key: const ValueKey('overview-settings'),
+                              tooltip:
+                                  "${AppStrings(widget.settings.effectiveLanguage)('editOverview')} · ${AppStrings(widget.settings.effectiveLanguage)('settings')}",
+                              onPressed: () async {
+                                await _grid.currentState?.choose();
+                                if (mounted) setState(() {});
+                              },
+                              icon: const Icon(Icons.settings_outlined),
+                            ),
+                          ],
+                          IconButton(
+                            key: const ValueKey('overview-edit'),
+                            tooltip: active
+                                ? MaterialLocalizations.of(ctx).okButtonLabel
+                                : t('editOverview'),
+                            onPressed: () => _grid.currentState?.toggle(),
+                            icon: Icon(
+                              active ? Icons.check : Icons.edit_outlined,
+                            ),
+                          ),
+                          if (!active)
+                            IconButton(
+                              tooltip: _word('Aktualisieren', 'Refresh'),
+                              onPressed: _repository == null
+                                  ? null
+                                  : _refreshWithSync,
+                              icon: const Icon(Icons.refresh_rounded),
+                            ),
+                        ],
+                      );
+                    },
+                  ),
+                ],
+              ),
+              const SizedBox(height: 18),
+              if (widget.syncStatus != null) widget.syncStatus!,
+              if (_loading) const Center(child: CircularProgressIndicator()),
+              if (_error != null)
+                Text(
+                  _error!,
+                  style: TextStyle(color: Theme.of(context).colorScheme.error),
                 ),
-              ),
-            for (final (subject, value) in scoredSubjects)
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: 5),
-                child: Row(
-                  children: [
-                    Expanded(
-                      flex: 3,
-                      child: Text(
-                        subject.name,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
+              _OverviewGrid(
+                key: _grid,
+                editing: _editing,
+                settings: widget.settings,
+                controller: _scroll,
+                startEditing: widget.startEditing,
+                onEditStarted: widget.onEditStarted,
+                subjectCount: scoredSubjects.length,
+                cards: {
+                  'average': (
+                    _word('Aktueller Notenschnitt', 'Current grade average'),
+                    Icons.school_outlined,
+                    _tile(
+                      context,
+                      Icons.school_outlined,
+                      _fmt(estimate),
+                      _word('Aktueller Notenschnitt', 'Current grade average'),
                     ),
-                    Expanded(
-                      flex: 4,
-                      child: LinearProgressIndicator(
-                        minHeight: 8,
-                        borderRadius: BorderRadius.circular(20),
-                        value: (7 - value) / 6,
-                      ),
+                  ),
+                  'report': (
+                    _word('Zeugnisdurchschnitt', 'Report average'),
+                    Icons.verified_outlined,
+                    _tile(
+                      context,
+                      Icons.verified_outlined,
+                      _fmt(official),
+                      _word('Zeugnisdurchschnitt', 'Report average'),
                     ),
-                    const SizedBox(width: 12),
-                    SizedBox(
-                      width: 44,
-                      child: Text(_fmt(value), textAlign: TextAlign.end),
+                  ),
+                  'subjects': (
+                    _word('Fächer', 'Subjects'),
+                    Icons.book_outlined,
+                    _tile(
+                      context,
+                      Icons.book_outlined,
+                      '${_subjects.length}',
+                      _word('Fächer', 'Subjects'),
                     ),
-                  ],
-                ),
+                  ),
+                  'grades': (
+                    _word('Leistungsnachweise', 'Grade entries'),
+                    Icons.format_list_numbered_rounded,
+                    _tile(
+                      context,
+                      Icons.format_list_numbered_rounded,
+                      '${semesterGrades.length}',
+                      _word('Leistungsnachweise', 'Grade entries'),
+                    ),
+                  ),
+                  'absence': (
+                    _word('Fehlstunden', 'Missed lessons'),
+                    Icons.event_busy_outlined,
+                    _tile(
+                      context,
+                      Icons.event_busy_outlined,
+                      _fmtLessonCount(missedHours),
+                      _word('Fehlstunden', 'Missed lessons'),
+                    ),
+                  ),
+                  'unexcused': (
+                    _word('Unentschuldigt', 'Unexcused'),
+                    Icons.error_outline_rounded,
+                    _tile(
+                      context,
+                      Icons.error_outline_rounded,
+                      _fmtLessonCount(unexcusedHours),
+                      _word('Unentschuldigt', 'Unexcused'),
+                    ),
+                  ),
+                  'bySubject': (
+                    _word('Noten nach Fach', 'Grades by subject'),
+                    Icons.bar_chart,
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Text(
+                          _word('Noten nach Fach', 'Grades by subject'),
+                          style: Theme.of(context).textTheme.titleLarge,
+                        ),
+                        const SizedBox(height: 10),
+                        if (scoredSubjects.isEmpty)
+                          Text(
+                            _word(
+                              'Noch keine Noten für dieses Halbjahr.',
+                              'No grades in this semester yet.',
+                            ),
+                          ),
+                        for (final (subject, value) in scoredSubjects)
+                          Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 5),
+                            child: LayoutBuilder(
+                              builder: (context, box) {
+                                final grade =
+                                    widget.settings.hideGradePreviews ||
+                                        widget.settings.decimalSubjects
+                                    ? _fmt(value)
+                                    : JStudiosGradeNotation.written(value);
+                                double measure(String text) {
+                                  final painter = TextPainter(
+                                    text: TextSpan(
+                                      text: text,
+                                      style: DefaultTextStyle.of(context).style,
+                                    ),
+                                    maxLines: 1,
+                                    textDirection: Directionality.of(context),
+                                    textScaler: MediaQuery.textScalerOf(
+                                      context,
+                                    ),
+                                    locale: Localizations.maybeLocaleOf(
+                                      context,
+                                    ),
+                                  )..layout();
+                                  final width =
+                                      painter.width.ceilToDouble() + 2;
+                                  painter.dispose();
+                                  return width;
+                                }
+
+                                final code =
+                                    _subjectLabels[subject.id]?.subject
+                                        .trim() ??
+                                    '';
+                                final gradeWidth = measure('0,00') + 8;
+                                final stacked = box.maxWidth < gradeWidth + 220;
+                                final available = stacked
+                                    ? box.maxWidth - gradeWidth - 12
+                                    : box.maxWidth * .38;
+                                final label =
+                                    measure(subject.name) <= available ||
+                                        code.isEmpty
+                                    ? subject.name
+                                    : code;
+
+                                final bar = LinearProgressIndicator(
+                                  minHeight: 7,
+                                  borderRadius: BorderRadius.circular(20),
+                                  value: widget.settings.hideGradePreviews
+                                      ? 0
+                                      : (7 - value) / 6,
+                                );
+                                return Column(
+                                  children: [
+                                    Row(
+                                      children: [
+                                        SizedBox(
+                                          width: available.clamp(
+                                            0.0,
+                                            box.maxWidth,
+                                          ),
+                                          child: Text(
+                                            label,
+                                            semanticsLabel: subject.name,
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                          ),
+                                        ),
+                                        if (!stacked) ...[
+                                          const SizedBox(width: 8),
+                                          Expanded(child: bar),
+                                        ],
+                                        const SizedBox(width: 12),
+                                        SizedBox(
+                                          width: gradeWidth,
+                                          child: Text(
+                                            grade,
+                                            textAlign: TextAlign.end,
+                                            maxLines: 1,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                    if (stacked) ...[
+                                      const SizedBox(height: 6),
+                                      bar,
+                                    ],
+                                  ],
+                                );
+                              },
+                            ),
+                          ),
+                        const SizedBox(height: 12),
+                        Text(
+                          _word(
+                            'Vorläufige Durchschnitte ohne Zeugnisnoten.',
+                            'Provisional averages exclude report grades.',
+                          ),
+                          style: Theme.of(context).textTheme.bodySmall,
+                        ),
+                      ],
+                    ),
+                  ),
+                  'actions': (
+                    AppStrings(widget.settings.effectiveLanguage)(
+                      'quickActions',
+                    ),
+                    Icons.bolt,
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Text(
+                          AppStrings(widget.settings.effectiveLanguage)(
+                            'quickActions',
+                          ),
+                          style: Theme.of(context).textTheme.titleMedium,
+                        ),
+                        const SizedBox(height: 10),
+                        LayoutBuilder(
+                          builder: (context, bounds) => Wrap(
+                            spacing: 8,
+                            runSpacing: 6,
+                            children: [
+                              for (final id in [
+                                'excuses',
+                                ...widget.settings.dashboard.actions,
+                              ])
+                                if (widget.settings.isNavigationEnabled(id))
+                                  SizedBox(
+                                    width:
+                                        (bounds.maxWidth + 8) /
+                                            math.max(
+                                              1,
+                                              ((bounds.maxWidth + 8) / 264)
+                                                  .floor(),
+                                            ) -
+                                        8,
+                                    child: FilledButton.tonalIcon(
+                                      style: FilledButton.styleFrom(
+                                        alignment: Alignment.centerLeft,
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 12,
+                                          vertical: 10,
+                                        ),
+                                      ),
+                                      icon: Icon(switch (id) {
+                                        'excuses' => Icons.description_outlined,
+                                        'grades' => Icons.school_outlined,
+                                        'report' => Icons.verified_outlined,
+                                        _ => Icons.book_outlined,
+                                      }),
+                                      label: Text(
+                                        id == 'excuses'
+                                            ? ExcuseStrings(
+                                                widget
+                                                    .settings
+                                                    .effectiveLanguage,
+                                              )(ExcuseMessage.title)
+                                            : AppStrings(
+                                                widget
+                                                    .settings
+                                                    .effectiveLanguage,
+                                              )(id),
+                                      ),
+                                      onPressed: () =>
+                                          widget.onOpenModule?.call(
+                                            id == 'report' ? 'reports' : id,
+                                          ),
+                                    ),
+                                  ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                },
               ),
-            const SizedBox(height: 12),
-            Text(
-              _word(
-                'Aus den eingetragenen Noten berechnet. Die Zeugnisnoten stehen separat.',
-                'Calculated from entered grades. Official report grades are shown separately.',
-              ),
-              style: Theme.of(context).textTheme.bodySmall,
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
@@ -423,24 +658,30 @@ class _JStudiosV060OverviewState extends State<JStudiosV060Overview> {
                 children: [
                   Expanded(
                     flex: 3,
-                    child: Text(
+                    child: SubjectLabel(
                       subject.name,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
+                      _subjectLabels[subject.id]?.subject,
                     ),
                   ),
+                  const SizedBox(width: 8),
                   Expanded(
                     flex: 4,
                     child: LinearProgressIndicator(
-                      minHeight: 8,
+                      minHeight: 7,
                       borderRadius: BorderRadius.circular(20),
-                      value: (7 - value) / 6,
+                      value: widget.settings.hideGradePreviews
+                          ? 0
+                          : (7 - value) / 6,
                     ),
                   ),
                   const SizedBox(width: 10),
-                  SizedBox(
-                    width: 45,
-                    child: Text(_fmt(value), textAlign: TextAlign.end),
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(minWidth: 44),
+                    child: Text(
+                      _fmt(value),
+                      maxLines: 1,
+                      textAlign: TextAlign.end,
+                    ),
                   ),
                 ],
               ),
@@ -486,21 +727,79 @@ class _JStudiosV060OverviewState extends State<JStudiosV060Overview> {
       child: Semantics(
         button: destination != null && widget.onOpenModule != null,
         child: InkWell(
-          borderRadius: BorderRadius.circular(26),
+          borderRadius: BorderRadius.circular(24),
           onTap: destination == null || widget.onOpenModule == null
               ? null
               : () => widget.onOpenModule!(destination),
           child: JStudiosV072GlassPanel(
-            radius: 26,
-            padding: const EdgeInsets.all(16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Icon(icon, size: 24, color: colors.primary),
-                const SizedBox(height: 8),
-                Text(value, style: Theme.of(context).textTheme.headlineMedium),
-                Text(label, style: Theme.of(context).textTheme.labelMedium),
-              ],
+            radius: 24,
+            padding: const EdgeInsets.all(12),
+            child: LayoutBuilder(
+              builder: (context, bounds) {
+                final large = bounds.minHeight >= 190;
+                final mark = Icon(
+                  icon,
+                  size: large ? 32 : 22,
+                  color: colors.primary,
+                );
+                final number = Text(
+                  value,
+                  style: large
+                      ? Theme.of(context).textTheme.displaySmall
+                      : Theme.of(context).textTheme.headlineSmall,
+                );
+                final caption = Text(
+                  label,
+                  softWrap: false,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: Theme.of(context).textTheme.labelLarge,
+                );
+                return Column(
+                  mainAxisSize: MainAxisSize.min,
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  crossAxisAlignment: [
+                    CrossAxisAlignment.start,
+                    CrossAxisAlignment.center,
+                    CrossAxisAlignment.end,
+                  ][widget.settings.metricAlignment],
+                  children: [
+                    Tooltip(
+                      message: label,
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        alignment: [
+                          Alignment.centerLeft,
+                          Alignment.center,
+                          Alignment.centerRight,
+                        ][widget.settings.metricAlignment],
+                        child: DefaultTextStyle.merge(
+                          overflow: TextOverflow.visible,
+                          child: caption,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Row(
+                      mainAxisAlignment: [
+                        MainAxisAlignment.start,
+                        MainAxisAlignment.center,
+                        MainAxisAlignment.end,
+                      ][widget.settings.metricAlignment],
+                      children: [
+                        mark,
+                        const SizedBox(width: 8),
+                        Flexible(
+                          child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: number,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                );
+              },
             ),
           ),
         ),

@@ -77,13 +77,6 @@ class JStudiosV073ColorSettings extends StatelessWidget {
           style: const TextStyle(fontWeight: FontWeight.w700),
         ),
         const SizedBox(height: 8),
-        Text(t(DesignMessage.colorsHint)),
-        const SizedBox(height: 12),
-        Text(
-          t(DesignMessage.designs),
-          style: const TextStyle(fontWeight: FontWeight.w700),
-        ),
-        const SizedBox(height: 8),
         GlassDesignGallery(
           selected: settings.oledPresetIndex,
           reduceMotion: settings.reduceMotion,

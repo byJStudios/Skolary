@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:cryptography/cryptography.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:schul_manager_2/shared/design/wavy_progress_indicator.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:schul_manager_2/core/updates/ota_manifest.dart';
 import 'package:schul_manager_2/core/updates/ota_panel_model.dart';
@@ -120,7 +121,7 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('ota-check')));
       await tester.pumpAndSettle();
       expect(find.text('Update verfügbar'), findsOneWidget);
-      expect(find.text('v0.9.0 · b60'), findsOneWidget);
+      expect(find.text('v0.9.0 Pilot'), findsOneWidget);
       expect(controller.checks, 1);
       expect(controller.downloads, 0);
       expect(find.byKey(const ValueKey('ota-update-card')), findsOneWidget);
@@ -128,12 +129,10 @@ void main() {
       await tester.ensureVisible(find.byKey(const ValueKey('ota-download')));
       await tester.tap(find.byKey(const ValueKey('ota-download')));
       await tester.pump();
-      expect(find.byType(LinearProgressIndicator), findsOneWidget);
+      expect(find.byType(WavyProgressIndicator), findsOneWidget);
       expect(
         tester
-            .widget<LinearProgressIndicator>(
-              find.byType(LinearProgressIndicator),
-            )
+            .widget<WavyProgressIndicator>(find.byType(WavyProgressIndicator))
             .value,
         0.5,
       );

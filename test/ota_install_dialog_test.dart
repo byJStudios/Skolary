@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:schul_manager_2/features/settings/ota_surface.dart';
+
 import 'package:cryptography/cryptography.dart';
 import 'package:flutter/foundation.dart'
     show debugDefaultTargetPlatformOverride;
@@ -72,6 +74,57 @@ void main() {
     );
   });
 
+  testWidgets(
+    'global startup waits for safety then downloads in one existing dialog',
+    (tester) async {
+      var safe = false;
+      final controller = InstallController(manifest);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: OtaWorkspaceHost(
+            enabled: true,
+            language: 'en',
+            safeToNotify: () => safe,
+            openSession: () async => FakeSession(controller),
+            prepareWorkspace: (safe, verify) => prepareOtaWorkspace(
+              syncParticipants: [],
+              storageParticipants: [],
+              stillSafe: safe,
+              verifyArtifact: verify,
+            ),
+            child: const Scaffold(body: Text('Overview')),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(controller.checks, 1);
+      expect(find.byType(AlertDialog), findsNothing);
+      safe = true;
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('ota-notice-open')));
+      await tester.pumpAndSettle();
+      final route = ModalRoute.of(
+        tester.element(find.byKey(const ValueKey('ota-download'))),
+      );
+      await tester.tap(find.byKey(const ValueKey('ota-download')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(controller.downloads, 1);
+      expect(find.byType(AlertDialog), findsOneWidget);
+      expect(find.byType(OtaProgress), findsOneWidget);
+      expect(
+        ModalRoute.of(tester.element(find.byType(OtaProgress))),
+        same(route),
+      );
+      expect(find.text('50 %'), findsOneWidget);
+      expect(find.text('50 B / 100 B'), findsOneWidget);
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
   for (final scenario in [
     'completed',
     'cancel download',
@@ -111,6 +164,8 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));
       expect(controller.downloads, 1);
+      expect(find.byType(AlertDialog), findsOneWidget);
+      expect(find.byType(OtaProgress), findsOneWidget);
       expect(controller.installs, 0);
       if (scenario == 'cancel download') {
         await tester.tap(
@@ -215,6 +270,8 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));
       expect(controller.downloads, 1);
+      expect(find.byType(AlertDialog), findsOneWidget);
+      expect(find.byType(OtaProgress), findsOneWidget);
       controller.finish();
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));

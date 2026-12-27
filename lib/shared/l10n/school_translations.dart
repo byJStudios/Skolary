@@ -22,7 +22,8 @@ class JStudiosV060Translations {
       'Noten nach Fach': 'Notten no Fach',
       'Noch keine Noten für dieses Halbjahr.':
           'Nach keng Notten fir dëst Hallefjoer.',
-      'Aus den eingetragenen Noten berechnet. Die Zeugnisnoten stehen separat.': 'Aus dengen agedroenen Notten berechent. D\'Zeegnesnotten ginn separat ugewisen.',
+      'Vorläufige Durchschnitte ohne Zeugnisnoten.':
+          'Provisoresch Duerchschnëtter ouni Zeegnesnotten.',
       'Entschuldigt': 'Entschëllegt',
       'Offen': 'Nach op',
       'Fehlzeit hinzufügen': 'Absenz derbäisetzen',
@@ -58,7 +59,8 @@ class JStudiosV060Translations {
       'Noten nach Fach': 'Оценки по предметам',
       'Noch keine Noten für dieses Halbjahr.':
           'За это полугодие оценок пока нет.',
-      'Aus den eingetragenen Noten berechnet. Die Zeugnisnoten stehen separat.': 'Рассчитано по введённым оценкам. Итоговые оценки отображаются отдельно.',
+      'Vorläufige Durchschnitte ohne Zeugnisnoten.':
+          'Предварительные средние без итоговых оценок.',
       'Entschuldigt': 'По уважительной причине',
       'Offen': 'Открыт',
       'Fehlzeit hinzufügen': 'Добавить пропуск',
@@ -93,7 +95,8 @@ class JStudiosV060Translations {
       'Unentschuldigt': 'Nieusprawiedliwione',
       'Noten nach Fach': 'Oceny według przedmiotu',
       'Noch keine Noten für dieses Halbjahr.': 'Brak ocen w tym półroczu.',
-      'Aus den eingetragenen Noten berechnet. Die Zeugnisnoten stehen separat.': 'Obliczono z wprowadzonych ocen. Oceny na świadectwie są wyświetlane osobno.',
+      'Vorläufige Durchschnitte ohne Zeugnisnoten.':
+          'Wstępne średnie bez ocen ze świadectwa.',
       'Entschuldigt': 'Usprawiedliwione',
       'Offen': 'Oczekujące',
       'Fehlzeit hinzufügen': 'Dodaj nieobecność',
@@ -129,8 +132,8 @@ class JStudiosV060Translations {
       'Unentschuldigt': 'Mazeretsiz',
       'Noten nach Fach': 'Derslere göre notlar',
       'Noch keine Noten für dieses Halbjahr.': 'Bu dönem için henüz not yok.',
-      'Aus den eingetragenen Noten berechnet. Die Zeugnisnoten stehen separat.':
-          'Girilen notlardan hesaplandı. Karne notları ayrı gösterilir.',
+      'Vorläufige Durchschnitte ohne Zeugnisnoten.':
+          'Geçici ortalamalara karne notları dahil değildir.',
       'Entschuldigt': 'Mazeretli',
       'Offen': 'Beklemede',
       'Fehlzeit hinzufügen': 'Devamsızlık ekle',
@@ -166,8 +169,8 @@ class JStudiosV060Translations {
       'Noten nach Fach': 'Оцінки за предметами',
       'Noch keine Noten für dieses Halbjahr.':
           'За це півріччя оцінок ще немає.',
-      'Aus den eingetragenen Noten berechnet. Die Zeugnisnoten stehen separat.':
-          'Обчислено за введеними оцінками. Підсумкові оцінки показано окремо.',
+      'Vorläufige Durchschnitte ohne Zeugnisnoten.':
+          'Попередні середні без підсумкових оцінок.',
       'Entschuldigt': 'З поважної причини',
       'Offen': 'Очікує підтвердження',
       'Fehlzeit hinzufügen': 'Додати пропуск',

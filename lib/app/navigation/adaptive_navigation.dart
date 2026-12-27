@@ -1,5 +1,6 @@
-import '../../shared/widgets/skolary_wordmark.dart';
 import 'windows_caption.dart';
+import '../../shared/design/workspace_header.dart';
+import '../../shared/widgets/skolary_wordmark.dart';
 
 import 'dart:ui' show DisplayFeatureType, DisplayFeatureState;
 import 'dart:typed_data';
@@ -804,236 +805,237 @@ class JStudiosV040Navigation extends StatelessWidget {
             builder: (context) {
               final compact = mode == JStudiosLayoutMode.compact;
 
-              final captionInset = WindowsCaptionFrame.supported ? 12.0 : 0.0;
-              // One real Scaffold header, including the Windows caption.
-              final toolbarHeight = compact ? 68.0 : 64.0;
-              final headerHeight = toolbarHeight + captionInset;
-              Widget buildAppBar(bool collapsed) => WindowsCaptionFrame(
-                builder: (context, dragKey, captionControls) => ColoredBox(
-                  color: _surface(theme.colorScheme),
-                  child: Padding(
-                    padding: EdgeInsets.only(top: captionInset),
-                    child: AppBar(
-                      toolbarHeight: toolbarHeight,
-                      centerTitle: false,
-                      elevation: 0,
-                      scrolledUnderElevation: 0,
-                      automaticallyImplyLeading: false,
-                      leadingWidth: !compact && collapsed ? 62 : 0,
-                      leading:
-                          !compact &&
-                              collapsed &&
-                              railCollapseController != null
-                          ? Padding(
-                              padding: const EdgeInsets.fromLTRB(10, 6, 2, 6),
-                              child: JStudiosV065GlassSurface(
-                                oled: oled,
-                                enabled: glassEnabled,
-                                opacity: glassOpacity,
-                                blur: glassBlur,
-                                radius: 23,
-                                child: IconButton(
-                                  key: const ValueKey(
-                                    'v075-b22-appbar-rail-expand',
-                                  ),
-                                  tooltip: openNavigationLabel,
-                                  onPressed: () =>
-                                      railCollapseController!.value = false,
-                                  icon: const Icon(Icons.chevron_right_rounded),
-                                ),
-                              ),
-                            )
-                          : null,
-                      backgroundColor: _surface(theme.colorScheme),
-                      surfaceTintColor: Colors.transparent,
-                      shape: Border(
-                        bottom: BorderSide(
-                          color: theme.colorScheme.outlineVariant.withValues(
-                            alpha: oled ? 0.28 : 0.45,
-                          ),
-                        ),
-                      ),
-                      titleSpacing: compact ? 16 : 24,
-                      title: Row(
-                        key: dragKey,
-                        mainAxisSize: dragKey == null
-                            ? MainAxisSize.min
-                            : MainAxisSize.max,
-                        crossAxisAlignment: CrossAxisAlignment.center,
-                        children: [
-                          Flexible(
-                            flex: 3,
-                            child: FittedBox(
-                              fit: BoxFit.scaleDown,
-                              alignment: Alignment.centerLeft,
-                              child: SkolaryWordmark(
-                                key: const ValueKey(
-                                  'skolary-workspace-wordmark',
-                                ),
-                                width: compact ? 158 : 184,
-                                session: brandSession,
-                                reduceMotion: reduceMotion,
-                              ),
-                            ),
-                          ),
-                          if (showDeveloperBadge) const SizedBox(width: 8),
-                          if (showDeveloperBadge)
-                            Flexible(
-                              flex: 2,
-                              child: Container(
-                                key: const ValueKey('v071-version-badge'),
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 8,
-                                  vertical: 4,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: theme.colorScheme.primaryContainer,
-                                  borderRadius: BorderRadius.circular(14),
-                                  border: Border.all(
-                                    color: theme.colorScheme.outline,
-                                  ),
-                                ),
-                                child: Text(
-                                  compact && JStudiosAppVersion.pilotWeb
-                                      ? JStudiosAppVersion.compactCandidate
-                                      : JStudiosAppVersion.badge,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    fontSize: compact ? 10 : 11,
-                                    color: theme.colorScheme.onPrimaryContainer,
-                                    fontWeight: FontWeight.w700,
-                                  ),
-                                ),
-                              ),
-                            ),
-                        ],
-                      ),
-                      actions: [
-                        ?syncBadge,
-                        if (!compact &&
-                            selectedIndex == 2 &&
-                            calendarDaySelection != null)
-                          ValueListenableBuilder<DateTime>(
-                            valueListenable: calendarDaySelection!,
-                            builder: (context, day, _) => Padding(
-                              padding: const EdgeInsets.only(right: 12),
-                              child: JStudiosV072WeekNavigation(
-                                day: day,
-                                language: language,
-                                previousLabel: previousWeekLabel,
-                                nextLabel: nextWeekLabel,
-                                dateLabel: pickDateLabel,
-                                onPrevious: () => calendarDaySelection!.value =
-                                    day.subtract(const Duration(days: 7)),
-                                onNext: () => calendarDaySelection!.value = day
-                                    .add(const Duration(days: 7)),
-                                onPickDate: onCalendarPickDate ?? () {},
-                              ),
-                            ),
-                          )
-                        else if (!compact) ...[
-                          Padding(
-                            padding: const EdgeInsets.only(right: 18),
-                            child: ConstrainedBox(
-                              constraints: BoxConstraints(
-                                maxWidth: mode == JStudiosLayoutMode.medium
-                                    ? 150
-                                    : 240,
-                              ),
-                              child: Chip(
-                                avatar: Icon(
-                                  icons[selectedIndex],
-                                  size: 17,
-                                  color: theme.colorScheme.primary,
-                                ),
-                                label: Text(
-                                  titles[selectedIndex],
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                              ),
-                            ),
-                          ),
-                        ],
-                        ?captionControls,
-                      ],
-                    ),
-                  ),
-                ),
+              final toolbarHeight = (compact ? 68.0 : 64.0).clamp(
+                WindowsCaptionTitle.minimumHeight(context),
+                double.infinity,
               );
-              return Scaffold(
-                appBar: compact || railCollapseController == null
-                    ? PreferredSize(
-                        preferredSize: Size.fromHeight(headerHeight),
-                        child: buildAppBar(false),
-                      )
-                    : PreferredSize(
-                        preferredSize: Size.fromHeight(headerHeight),
-                        child: ValueListenableBuilder<bool>(
-                          valueListenable: railCollapseController!,
-                          builder: (context, collapsed, _) =>
-                              buildAppBar(collapsed),
-                        ),
-                      ),
-                // The compact content paints all the way behind the FAB.
-                // A bottom Padding on the entire body produced a 92dp solid
-                // OLED rectangle and defeated the floating glass effect.
-                // Individual scroll views provide their own final-item inset.
-                body: mode == JStudiosLayoutMode.compact
-                    ? ColoredBox(
-                        color: _surface(theme.colorScheme),
-                        child: JStudiosNavigationInsets(
-                          bottom: JStudiosNavigationInsets.compactClearance(
-                            context,
+              final headerHeight = toolbarHeight;
+              final captionWidth = WindowsCaptionTitle.inset(context);
+              Widget title(Widget row) =>
+                  captionWidth == 0 ? row : WindowsCaptionTitle(child: row);
+              Widget buildAppBar(bool collapsed) => AppBar(
+                toolbarHeight: toolbarHeight,
+                centerTitle: false,
+                elevation: 0,
+                scrolledUnderElevation: 0,
+                automaticallyImplyLeading: false,
+                leadingWidth: !compact && collapsed ? 62 : 0,
+                leading: !compact && collapsed && railCollapseController != null
+                    ? Padding(
+                        padding: const EdgeInsets.fromLTRB(10, 6, 2, 6),
+                        child: JStudiosV065GlassSurface(
+                          oled: oled,
+                          enabled: glassEnabled,
+                          opacity: glassOpacity,
+                          blur: glassBlur,
+                          radius: 23,
+                          child: IconButton(
+                            key: const ValueKey('v075-b22-appbar-rail-expand'),
+                            tooltip: openNavigationLabel,
+                            onPressed: () =>
+                                railCollapseController!.value = false,
+                            icon: const Icon(Icons.chevron_right_rounded),
                           ),
-                          child: content,
                         ),
-                      )
-                    : JStudiosV071NavigationCanvas(
-                        collapseForCalendar:
-                            selectedIndex == 2 || _inHalfOpenedPosture(context),
-                        dockWidth: mode == JStudiosLayoutMode.expanded
-                            ? 268
-                            : 102,
-                        reduceMotion: reduceMotion,
-                        collapseController: railCollapseController,
-                        activeDestination: selectedIndex,
-                        content: ColoredBox(
-                          color: _surface(theme.colorScheme),
-                          child: content,
-                        ),
-                        railBuilder: (collapsed, onCollapse) =>
-                            JStudiosV065FloatingRail(
-                              collapsed: collapsed,
-                              language: language,
-                              glassEnabled: glassEnabled,
-                              glassOpacity: glassOpacity,
-                              glassBlur: glassBlur,
-                              oled: oled,
-                              reduceMotion: reduceMotion,
-                              collapseForCalendar:
-                                  selectedIndex == 2 ||
-                                  _inHalfOpenedPosture(context),
-                              onCollapsedChanged: onCollapse,
-                              child: mode == JStudiosLayoutMode.expanded
-                                  ? _desktopSidebar(context)
-                                  : _rail(context),
-                            ),
-                      ),
-                floatingActionButtonLocation:
-                    FloatingActionButtonLocation.centerFloat,
-                floatingActionButton: compact
-                    ? Transform.translate(
-                        offset: const Offset(
-                          0,
-                          JStudiosNavigationInsets.pillTranslation,
-                        ),
-                        // The Pill keeps its proven geometry; color and active
-                        // icon now use the exact same OLED tokens as the app.
-                        child: _bottomPill(context),
                       )
                     : null,
+                backgroundColor: Colors.transparent,
+                surfaceTintColor: Colors.transparent,
+                shape: const Border(),
+                flexibleSpace: SizedBox.expand(
+                  child: HeaderGlass(
+                    surface: _surface(theme.colorScheme),
+                    enabled: glassEnabled,
+                    blur: glassBlur,
+                    opacity: glassOpacity,
+                  ),
+                ),
+                titleSpacing: compact ? 16 : 24,
+                title: title(
+                  Row(
+                    mainAxisSize: captionWidth == 0
+                        ? MainAxisSize.min
+                        : MainAxisSize.max,
+                    crossAxisAlignment: CrossAxisAlignment.center,
+                    children: [
+                      Flexible(
+                        flex: 3,
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          alignment: Alignment.centerLeft,
+                          child: SkolaryWordmark(
+                            key: const ValueKey('skolary-workspace-wordmark'),
+                            width: compact ? 158 : 184,
+                            session: brandSession,
+                            reduceMotion: reduceMotion,
+                          ),
+                        ),
+                      ),
+                      if (showDeveloperBadge) const SizedBox(width: 8),
+                      if (showDeveloperBadge)
+                        Flexible(
+                          flex: 2,
+                          child: Container(
+                            key: const ValueKey('v071-version-badge'),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 4,
+                            ),
+                            decoration: BoxDecoration(
+                              color: theme.colorScheme.primaryContainer,
+                              borderRadius: BorderRadius.circular(14),
+                              border: Border.all(
+                                color: theme.colorScheme.outline,
+                              ),
+                            ),
+                            child: Text(
+                              compact &&
+                                      JStudiosAppVersion.pilotWeb &&
+                                      !JStudiosAppVersion.stableWebRelease
+                                  ? JStudiosAppVersion.compactCandidate
+                                  : JStudiosAppVersion.badge,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: compact ? 10 : 11,
+                                color: theme.colorScheme.onPrimaryContainer,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+                actions: [
+                  ?syncBadge,
+                  if (!compact &&
+                      selectedIndex == 2 &&
+                      calendarDaySelection != null)
+                    ValueListenableBuilder<DateTime>(
+                      valueListenable: calendarDaySelection!,
+                      builder: (context, day, _) => Padding(
+                        padding: const EdgeInsets.only(right: 12),
+                        child: JStudiosV072WeekNavigation(
+                          day: day,
+                          language: language,
+                          previousLabel: previousWeekLabel,
+                          nextLabel: nextWeekLabel,
+                          dateLabel: pickDateLabel,
+                          onPrevious: () => calendarDaySelection!.value = day
+                              .subtract(const Duration(days: 7)),
+                          onNext: () => calendarDaySelection!.value = day.add(
+                            const Duration(days: 7),
+                          ),
+                          onPickDate: onCalendarPickDate ?? () {},
+                        ),
+                      ),
+                    )
+                  else if (!compact) ...[
+                    Padding(
+                      padding: const EdgeInsets.only(right: 18),
+                      child: ConstrainedBox(
+                        constraints: BoxConstraints(
+                          maxWidth: mode == JStudiosLayoutMode.medium
+                              ? 150
+                              : 240,
+                        ),
+                        child: Chip(
+                          avatar: Icon(
+                            icons[selectedIndex],
+                            size: 17,
+                            color: theme.colorScheme.primary,
+                          ),
+                          label: Text(
+                            titles[selectedIndex],
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                  if (captionWidth > 0) SizedBox(width: captionWidth),
+                ],
+              );
+              return WorkspaceHeader(
+                height: headerHeight,
+                child: Scaffold(
+                  appBar: compact || railCollapseController == null
+                      ? PreferredSize(
+                          preferredSize: Size.fromHeight(headerHeight),
+                          child: buildAppBar(false),
+                        )
+                      : PreferredSize(
+                          preferredSize: Size.fromHeight(headerHeight),
+                          child: ValueListenableBuilder<bool>(
+                            valueListenable: railCollapseController!,
+                            builder: (context, collapsed, _) =>
+                                buildAppBar(collapsed),
+                          ),
+                        ),
+                  // The compact content paints all the way behind the FAB.
+                  // A bottom Padding on the entire body produced a 92dp solid
+                  // OLED rectangle and defeated the floating glass effect.
+                  // Individual scroll views provide their own final-item inset.
+                  body: mode == JStudiosLayoutMode.compact
+                      ? ColoredBox(
+                          color: _surface(theme.colorScheme),
+                          child: JStudiosNavigationInsets(
+                            bottom: JStudiosNavigationInsets.compactClearance(
+                              context,
+                            ),
+                            child: content,
+                          ),
+                        )
+                      : JStudiosV071NavigationCanvas(
+                          collapseForCalendar:
+                              selectedIndex == 2 ||
+                              _inHalfOpenedPosture(context),
+                          dockWidth: mode == JStudiosLayoutMode.expanded
+                              ? 268
+                              : 102,
+                          reduceMotion: reduceMotion,
+                          collapseController: railCollapseController,
+                          activeDestination: selectedIndex,
+                          content: ColoredBox(
+                            color: _surface(theme.colorScheme),
+                            child: content,
+                          ),
+                          railBuilder: (collapsed, onCollapse) =>
+                              JStudiosV065FloatingRail(
+                                collapsed: collapsed,
+                                language: language,
+                                glassEnabled: glassEnabled,
+                                glassOpacity: glassOpacity,
+                                glassBlur: glassBlur,
+                                oled: oled,
+                                reduceMotion: reduceMotion,
+                                collapseForCalendar:
+                                    selectedIndex == 2 ||
+                                    _inHalfOpenedPosture(context),
+                                onCollapsedChanged: onCollapse,
+                                child: mode == JStudiosLayoutMode.expanded
+                                    ? _desktopSidebar(context)
+                                    : _rail(context),
+                              ),
+                        ),
+                  floatingActionButtonAnimator:
+                      FloatingActionButtonAnimator.noAnimation,
+                  floatingActionButtonLocation:
+                      FloatingActionButtonLocation.centerFloat,
+                  floatingActionButton: compact
+                      ? Transform.translate(
+                          offset: const Offset(
+                            0,
+                            JStudiosNavigationInsets.pillTranslation,
+                          ),
+                          // The Pill keeps its proven geometry; color and active
+                          // icon now use the exact same OLED tokens as the app.
+                          child: _bottomPill(context),
+                        )
+                      : null,
+                ),
               );
             },
           ),

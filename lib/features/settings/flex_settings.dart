@@ -34,9 +34,7 @@ class JStudiosV048FlexSettings extends StatelessWidget {
   Widget _normalSettings(BuildContext context) {
     return LayoutBuilder(
       builder: (context, constraints) {
-        final usableWidth = constraints.maxWidth < 1120
-            ? constraints.maxWidth
-            : 1120.0;
+        final usableWidth = constraints.maxWidth;
         return Align(
           alignment: Alignment.topCenter,
           child: SizedBox(
@@ -45,30 +43,31 @@ class JStudiosV048FlexSettings extends StatelessWidget {
             child: Padding(
               padding: EdgeInsets.fromLTRB(
                 settings.compactMode ? 16 : 24,
-                18,
+                0,
                 settings.compactMode ? 16 : 24,
                 20,
               ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Text(
-                    texts('settings'),
-                    style: Theme.of(context).textTheme.headlineMedium,
-                  ),
-                  const SizedBox(height: 6),
-                  Text(
-                    '${SkolaryBrand.fullName} · ${settings.defaultSemester}',
-                    style: Theme.of(context).textTheme.bodyMedium,
-                  ),
-                  const SizedBox(height: 24),
-                  Expanded(
-                    child: KeyedSubtree(
-                      key: const ValueKey('v048-settings-normal'),
-                      child: content,
+              child: SettingsIntro(
+                heading: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    const SizedBox(height: 18),
+                    Text(
+                      texts('settings'),
+                      style: Theme.of(context).textTheme.headlineMedium,
                     ),
-                  ),
-                ],
+                    const SizedBox(height: 6),
+                    Text(
+                      '${SkolaryBrand.fullName} · ${settings.defaultSemester}',
+                      style: Theme.of(context).textTheme.bodyMedium,
+                    ),
+                    const SizedBox(height: 24),
+                  ],
+                ),
+                child: KeyedSubtree(
+                  key: const ValueKey('v048-settings-normal'),
+                  child: content,
+                ),
               ),
             ),
           ),
@@ -157,4 +156,14 @@ class JStudiosV048FlexSettings extends StatelessWidget {
       ],
     );
   }
+}
+
+/// In flat layouts the heading moves with the settings sections.
+class SettingsIntro extends InheritedWidget {
+  const SettingsIntro({required this.heading, required super.child, super.key});
+  final Widget heading;
+
+  @override
+  bool updateShouldNotify(SettingsIntro oldWidget) =>
+      oldWidget.heading != heading;
 }

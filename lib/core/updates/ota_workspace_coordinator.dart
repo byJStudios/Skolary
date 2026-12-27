@@ -5,24 +5,18 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 
-import 'ota_gate.dart';
 import 'ota_panel_model.dart';
 
-/// One foreground update session per workspace. Successful checks are
-/// calendar-day based. The controller restores a verified same-day offer
-/// across restarts without a network request. Dismissal is session-only.
+/// One fresh check per workspace and on a new local day. Only failures need automatic retries.
 class OtaWorkspaceCoordinator extends ChangeNotifier {
   OtaWorkspaceCoordinator({
     required this.openSession,
     required this.safeToNotify,
     this.onAnalyticsResult,
     this.retryInterval = const Duration(minutes: 1),
-    this.successRefreshInterval,
     DateTime Function()? clock,
   }) : _clock = clock ?? DateTime.now {
-    if (retryInterval <= Duration.zero ||
-        (successRefreshInterval != null &&
-            successRefreshInterval! < retryInterval)) {
+    if (retryInterval <= Duration.zero) {
       throw ArgumentError('Invalid retry interval');
     }
   }
@@ -32,20 +26,19 @@ class OtaWorkspaceCoordinator extends ChangeNotifier {
   final ValueChanged<bool>? onAnalyticsResult;
   final Duration retryInterval;
 
-  /// Null retains the normal once-per-calendar-day policy. The private
-  /// owner channel can publish multiple builds per day and revalidates
-  /// on each fresh workspace and at a bounded foreground interval.
-  final Duration? successRefreshInterval;
   final DateTime Function() _clock;
   OtaUpdatePanelSession? _session;
   Future<void>? _checking;
   Future<void>? _closing;
   DateTime? _lastAttempt;
-  String? _lastSuccessfulDay;
-  DateTime? _lastSuccessfulCheck;
+  DateTime? get lastAttempt => _lastAttempt;
+  DateTime? _verifiedAt;
   Timer? _timer;
   bool _closed = false, _foreground = false, _failed = false;
   int? _announcedBuild;
+  bool get pendingNotice =>
+      controller?.phase == OtaPhase.available &&
+      controller?.manifest?.build != _announcedBuild;
   OtaUpdatePanelModel? get controller => _session?.controller;
   bool get checking => _checking != null;
   bool get failed => _failed;
@@ -92,19 +85,16 @@ class OtaWorkspaceCoordinator extends ChangeNotifier {
     if (_closed || !_foreground) return Future.value();
     if (_checking != null) return _checking!;
     final now = _clock();
-    final day = otaLocalDay(now);
-    final interval = successRefreshInterval;
-    final success = _lastSuccessfulCheck;
-    if (interval == null) {
-      if (_lastSuccessfulDay == day) return Future.value();
-    } else if (success != null &&
-        !now.isBefore(success) &&
-        now.difference(success) < interval) {
+    final verified = _verifiedAt;
+    if (verified != null &&
+        verified.year == now.year &&
+        verified.month == now.month &&
+        verified.day == now.day) {
       return Future.value();
     }
     final last = _lastAttempt;
-    if (last != null &&
-        otaLocalDay(last) == day &&
+    if (_failed &&
+        last != null &&
         !now.isBefore(last) &&
         now.difference(last) < retryInterval) {
       return Future.value();
@@ -142,41 +132,26 @@ class OtaWorkspaceCoordinator extends ChangeNotifier {
         }
         if (_closed || (automatic && !_foreground)) return;
         final c = controller!;
-        final attempt = _clock();
-        _lastAttempt = attempt;
-        if (automatic &&
-            successRefreshInterval == null &&
-            c is OtaDailyCheckModel &&
-            c.phase == OtaPhase.idle) {
-          final restored = await c.restoreDailyCheck();
-          if (_closed || !_foreground) return;
-          if (restored && _verifiedPhase(c.phase)) {
-            debugPrint(
-              'SKOLARY_OTA daily_cache_restored: ${c.phase.name} build=${c.manifest?.build}',
-            );
-            _lastSuccessfulDay = otaLocalDay(attempt);
-            return;
-          }
-        }
-        if (_closed || (automatic && !_foreground)) return;
-        final checkedAt = _clock();
-        _lastAttempt = checkedAt;
+        _lastAttempt = _clock();
         await c.check();
         debugPrint(
           'SKOLARY_OTA network_check_result: ${c.phase.name} build=${c.manifest?.build}',
         );
         if (_verifiedPhase(c.phase)) {
-          _lastSuccessfulDay = otaLocalDay(checkedAt);
-          _lastSuccessfulCheck = checkedAt;
+          _verifiedAt = _lastAttempt;
           _reportAnalytics(true);
         } else {
           _failed = c.phase == OtaPhase.failed || c.phase == OtaPhase.rejected;
-          if (_failed) _reportAnalytics(false);
+          if (_failed) {
+            _verifiedAt = null;
+            _reportAnalytics(false);
+          }
         }
       } catch (_) {
         debugPrint('SKOLARY_OTA check_failed');
         _lastAttempt = _clock();
         _failed = true;
+        _verifiedAt = null;
         _reportAnalytics(false);
       } finally {
         _checking = null;

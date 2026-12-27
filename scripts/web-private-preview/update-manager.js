@@ -21,7 +21,17 @@ export function startUpdateManager(registration, root = document.documentElement
   panel.id = "skolary-update-notice";
   panel.setAttribute("role","region");
   panel.setAttribute("aria-label","Skolary-Updates");
-  panel.style.cssText = "position:fixed;top:max(12px,env(safe-area-inset-top));right:12px;z-index:2147483647;max-width:min(360px,calc(100vw - 24px));max-height:calc(100dvh - 48px);overflow:auto;box-sizing:border-box;padding:12px 16px;border:1px solid #35353e;border-radius:14px;background:#131317;color:#f1f1f7;font:14px/1.45 system-ui,sans-serif;box-shadow:0 6px 24px #0005;";
+  panel.style.cssText = "position:fixed;top:max(12px,env(safe-area-inset-top));right:12px;z-index:2147483647;max-width:468px;max-height:calc(100dvh - 48px);overflow:auto;box-sizing:border-box;padding:20px 24px;border:1px solid #35353e;border-radius:24px;color-scheme:light dark;background:Canvas;color:CanvasText;font:14px/1.45 system-ui,sans-serif;box-shadow:0 6px 24px #0005;";
+  const layout = globalThis.matchMedia?.("(min-width: 600px)");
+  function alignPanel() {
+    const modal = root.dataset.updateState === "waiting" && !opening;
+    panel.style.inset = modal ? (layout?.matches ? "0" : "auto 0 env(safe-area-inset-bottom)") : "max(12px,env(safe-area-inset-top)) 12px auto auto";
+    panel.style.margin = modal ? "auto" : "0";
+    panel.style.width = modal ? "100%" : "min(360px,calc(100vw - 24px))";
+    panel.style.height = "fit-content";
+    panel.style.borderRadius = layout?.matches ? "24px" : "24px 24px 0 0";
+  }
+  layout?.addEventListener?.("change", alignPanel);
   const message = document.createElement("div");
   message.setAttribute("role","status");
   const button = document.createElement("button");
@@ -31,7 +41,7 @@ export function startUpdateManager(registration, root = document.documentElement
   const later = document.createElement("button");
   later.type="button";
   later.id="skolary-update-later";
-  later.style.cssText="margin:8px 0 0 8px;padding:8px 12px;border:0;border-radius:20px;background:transparent;color:#aab8ff;font:inherit;font-weight:600;cursor:pointer;";
+  later.style.cssText="margin:8px 0 0 8px;padding:8px 12px;border:0;border-radius:20px;background:transparent;color:CanvasText;font:inherit;font-weight:600;cursor:pointer;";
   panel.append(message,button,later);
   panel.hidden = true;
   button.hidden = true;
@@ -58,14 +68,38 @@ export function startUpdateManager(registration, root = document.documentElement
       render();
     });
   }
+  // Serialize offers across visible tabs. Activation still needs the
+  // separate exclusive workspace and portal locks in update-handoff.
+  let requesting = false, releaseNotice = null;
+  function ownsNotice(needed) {
+    if (!navigator.locks) return true;
+    if (!needed || (document.hidden && !opening)) {
+      releaseNotice?.();
+      releaseNotice = null;
+      return false;
+    }
+    if (releaseNotice) return true;
+    if (!requesting) {
+      requesting = true;
+      navigator.locks.request("skolary-update-notice", () => new Promise(resolve => {
+        requesting = false;
+        releaseNotice = resolve;
+        render();
+      })).catch(() => { requesting = false; });
+    }
+    return false;
+  }
   function render() {
     const t = updateStrings(root.lang);
     panel.setAttribute("aria-label",t.label);
     const ready = waiting();
     root.dataset.updateState = ready ? "waiting" : registration.installing && registration.active ? "installing" : failed ? "failed" : "idle";
+    alignPanel();
     if (ready) identify();
     later.textContent=t.later;
-    if (setupVisible() || deferred) {
+    const visible = !setupVisible() && !deferred;
+    const owner = ownsNotice(ready && visible);
+    if (!visible || (ready && !owner)) {
       panel.hidden = true;
       button.hidden = true;
       later.hidden = true;
@@ -100,6 +134,8 @@ export function startUpdateManager(registration, root = document.documentElement
       render();
     });
   }
+  // Initial service worker installation is itself the first network check.
+  let retry = Boolean(registration.active && !waiting());
   async function check() {
     if (checking || waiting() || navigator.onLine === false) return;
     const report = !setupVisible() && workspaceReady() ? globalThis.skolaryUpdateCheckResult : null;
@@ -108,7 +144,7 @@ export function startUpdateManager(registration, root = document.documentElement
     try { await registration.update(); observe(registration.installing); ok=true; }
     catch { failed = true; }
     finally {
-      checking = false; render();
+      retry = !ok; checking = false; render();
       if(typeof report==="function" && report===globalThis.skolaryUpdateCheckResult && !setupVisible() && workspaceReady()) {
         try { report(ok); } catch {}
       }
@@ -116,7 +152,7 @@ export function startUpdateManager(registration, root = document.documentElement
   }
   later.addEventListener("click",()=>{if(!opening){deferred=true;render();}});
   button.addEventListener("click", () => {
-    if (deferred || !canStart() || setupVisible()) return;
+    if (panel.hidden || deferred || !canStart() || setupVisible()) return;
     if (!waiting()) { if(safe())void check(); return; }
     if (!target || identifiedWorker !== registration.waiting || navigator.onLine === false || opening) return;
     const worker=identifiedWorker,version=target,handler=globalThis.skolaryWorkspaceUpdateHandler;
@@ -157,11 +193,10 @@ export function startUpdateManager(registration, root = document.documentElement
   observe(registration.installing);
   navigator.serviceWorker.addEventListener("controllerchange", render);
   new MutationObserver(render).observe(root,{attributes:true,attributeFilter:["data-update-safe","data-setup-visible","data-update-workspace","lang"]});
-  addEventListener("online",()=>{render();void check();});
+  addEventListener("online",()=>{render();if(retry)void check();});
   addEventListener("offline",render);
-  addEventListener("focus",check);
-  document.addEventListener("visibilitychange",()=>{if(!document.hidden)check();});
-  setInterval(()=>{if(!document.hidden)check();},300000);
+  document.addEventListener("visibilitychange",render);
+  setInterval(()=>{if(retry && !document.hidden)void check();},60000);
   render();
   if (registration.active && !waiting()) void check();
 }

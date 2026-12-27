@@ -64,10 +64,15 @@ void main() {
   testWidgets('failed durable save retains the form and allows retry', (
     tester,
   ) async {
+    tester.view.physicalSize = const Size(1024, 768);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
     var attempts = 0;
     ProfileEditResult? saved;
     await tester.pumpWidget(
       MaterialApp(
+        theme: ThemeData(platform: TargetPlatform.windows),
         home: Scaffold(
           body: Builder(
             builder: (ctx) => TextButton(
@@ -96,6 +101,9 @@ void main() {
     await tester.tap(find.text('Open'));
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField).first, 'Edited');
+    await tester.enterText(find.byType(TextField).last, 'Biography');
+    tester.view.physicalSize = const Size(1920, 1080);
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Save'));
     await tester.pumpAndSettle();
     expect(find.text('Edited'), findsOneWidget);
@@ -105,6 +113,7 @@ void main() {
     await tester.tap(find.text('Save'));
     await tester.pumpAndSettle();
     expect(saved!.profile.displayName, 'Edited');
+    expect(saved!.profile.biography, 'Biography');
     expect(find.byType(JStudiosProfileEditor), findsNothing);
   });
 }

@@ -9,6 +9,7 @@ import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'platform/browser_transaction_lock.dart';
+import 'product_diagnostics.dart';
 
 abstract final class ProductAnalyticsPolicy {
   // Explicit build capability only; an authenticated, current account
@@ -17,6 +18,14 @@ abstract final class ProductAnalyticsPolicy {
     'SKOLARY_ANALYTICS_CONSENT_UI',
   );
   static bool canCollect() => productionCollectionEnabled;
+  // Read capabilities are independent of opt-in reporting and archive grants.
+  static const activityV4 = bool.fromEnvironment('SKOLARY_OWNER_ACTIVITY_V4');
+  static const extendedAuthority = bool.fromEnvironment(
+    'SKOLARY_OWNER_ACTIVITY_V3',
+  );
+  static const archiveAuthority = bool.fromEnvironment(
+    'SKOLARY_OWNER_ARCHIVE_API',
+  );
   static const ownerPanelEnabled = bool.fromEnvironment(
     'SKOLARY_OWNER_ANALYTICS_PANEL',
   );
@@ -39,6 +48,17 @@ enum ProductMetric {
 enum ProductPlatform { android, windows, web }
 
 enum ProductChannel { owner, public, windows, pwa, local }
+
+String windowsProductLabel(String value) {
+  final label = value.trim();
+  if (RegExp(
+    r'(?:^|\s)(?:system product name|system manufacturer|system version|default string|to be filled by o\.?e\.?m\.?|not specified|not applicable|unknown|none|oem|n/a)$',
+    caseSensitive: false,
+  ).hasMatch(label)) {
+    return 'Windows-PC';
+  }
+  return label;
+}
 
 bool validProductDevice(String value) =>
     value == value.trim() &&
@@ -405,6 +425,8 @@ final class ProductAnalyticsTransport {
     required this.active,
     required this.enabled,
     this.client,
+    this.diagnostics,
+    this.diagnosticsBuild,
     this.consentRevision,
   });
   final Uri endpoint;
@@ -412,6 +434,8 @@ final class ProductAnalyticsTransport {
   final bool Function() active;
   final bool Function() enabled;
   final http.Client? client;
+  final Future<Map<String, Object>> Function()? diagnostics;
+  final int? diagnosticsBuild;
   final String? consentRevision;
 
   Future<bool> send(ProductDailyReport report) async {
@@ -433,12 +457,29 @@ final class ProductAnalyticsTransport {
       if (!active() || !enabled() || bearer.isEmpty || bearer.length > 16384) {
         return false;
       }
+      Map<String, Object>? details;
+      if (diagnostics != null &&
+          report.build == diagnosticsBuild &&
+          report.device != null &&
+          consentRevision != null &&
+          report.day == analyticsUtcDay(DateTime.now())) {
+        try {
+          details = decodeDiagnostics(await diagnostics!());
+        } catch (_) {
+          /* v2 remains valid */
+        }
+        if (!active() || !enabled()) return false;
+      }
       final request = http.Request('POST', endpoint)
         ..followRedirects = false
         ..maxRedirects = 0
         ..headers['Authorization'] = 'Bearer $bearer'
         ..headers['Content-Type'] = 'application/json'
-        ..body = jsonEncode({...report.toJson(), 'consent': ?consentRevision});
+        ..body = jsonEncode({
+          ...report.toJson(),
+          if (details != null) ...{'v': 3, 'diagnostics': details},
+          'consent': ?consentRevision,
+        });
       final response = await transport
           .send(request)
           .timeout(const Duration(seconds: 15));
@@ -474,6 +515,7 @@ final class ProductAnalyticsSession {
     required this.active,
     required this.enabled,
     required this.foreground,
+    Future<Map<String, Object>> Function()? diagnostics,
     Future<String> Function()? deviceProvider,
     ProductChannel? channel,
     String? consentRevision,
@@ -490,6 +532,8 @@ final class ProductAnalyticsSession {
       consentRevision: consentRevision,
     );
     _transport = ProductAnalyticsTransport(
+      diagnostics: diagnostics,
+      diagnosticsBuild: build,
       endpoint: endpoint,
       token: token,
       active: lease,
@@ -584,66 +628,132 @@ int analyticsRange(Object? days) {
 }
 
 final class ProductAnalyticsSummary {
+  static int _summaryDays(Map<String, dynamic> raw) =>
+      raw['v'] == 4 && raw['days'] == 365 ? 365 : analyticsRange(raw['days']);
+  List<({String label, int installations})>? currentBuilds;
   ProductAnalyticsSummary.fromJson(Map<String, dynamic> raw)
-    : days = analyticsRange(raw['days']),
-      installations = _integer(
-        raw['installations'],
-        2400 * analyticsRange(raw['days']),
-      ),
+    : days = _summaryDays(raw),
+      installations = _integer(raw['installations'], 2400 * _summaryDays(raw)),
       counts = _decodeCounts(
         raw['counts'],
-        maximum: 2400 * analyticsRange(raw['days']) * 1000,
+        maximum: 2400 * _summaryDays(raw) * 1000,
       ),
-      otherBuilds = _integer(
-        raw['otherBuilds'],
-        2400 * analyticsRange(raw['days']),
-      ),
-      platforms = _groups(
-        raw['byPlatform'],
-        'platform',
-        3,
-        analyticsRange(raw['days']),
-      ),
-      builds = _groups(
-        raw['byBuild'],
+      otherBuilds = _integer(raw['otherBuilds'], 2400 * _summaryDays(raw)),
+      platforms = _groups(raw['byPlatform'], 'platform', 3, _summaryDays(raw)),
+      builds = _groups(raw['byBuild'], 'build', 20, _summaryDays(raw)) {
+    final snapshot = raw['v'] == 4;
+    if (snapshot) {
+      currentBuilds = _groups(
+        raw['currentBuilds'],
         'build',
-        20,
-        analyticsRange(raw['days']),
-      ) {
-    if (!((raw['v'] == 1 && raw.length == 7) ||
-            (raw['v'] == 2 && raw.length == 9)) ||
+        installations,
+        days,
+      );
+      if (currentBuilds!.fold<int>(0, (n, b) => n + b.installations) !=
+              installations ||
+          currentBuilds!.any((b) => b.installations == 0)) {
+        throw const FormatException('Current builds');
+      }
+    }
+    if (!((snapshot && raw.length == 10) ||
+            (raw['v'] == 1 && raw.length == 7) ||
+            ((raw['v'] == 2 || raw['v'] == 3) && raw.length == 9)) ||
         platforms.any((row) => row.installations > installations) ||
         builds.any((row) => row.installations > installations)) {
       throw const FormatException('Invalid analytics summary');
     }
-    if (raw['v'] == 2) {
+    if (snapshot || raw['v'] == 2 || raw['v'] == 3) {
+      final extended = snapshot || raw['v'] == 3;
+      final stride = days == 365
+          ? 31
+          : extended && days == 90
+          ? 7
+          : 1;
+      int covered = 0;
       activeAccounts = _integer(raw['activeAccounts'], 100);
       final series = raw['daily'];
       if (series is! List ||
-          series.length != days ||
+          (days == 365
+              ? series.isEmpty || series.length > 13
+              : series.length != (days / stride).ceil()) ||
           activeAccounts! > installations) {
         throw const FormatException('Analytics timeline');
       }
       final points = <ProductAnalyticsPoint>[];
       for (final item in series) {
-        if (item is! Map || item.length != 3) {
+        if (item is! Map ||
+            item.length !=
+                (snapshot
+                    ? 6
+                    : extended
+                    ? 4
+                    : 3)) {
           throw const FormatException('Analytics point');
         }
+        final bucket = extended && item['counts'] != null
+            ? _decodeCounts(item['counts'], maximum: 2400000 * stride)
+            : null;
+        final installs = extended
+            ? _integer(item['installations'], installations)
+            : null;
+        if (extended &&
+            (!item.containsKey('counts') ||
+                (bucket == null) != (installs == 0) ||
+                (installs == 0) != (item['users'] == 0))) {
+          throw const FormatException('Analytics coverage');
+        }
         final point = ProductAnalyticsPoint(
+          span: snapshot
+              ? _integer(item['span'], stride)
+              : stride.clamp(1, days - points.length * stride),
+          firstSeen: snapshot ? _integer(item['firstSeen'], installs!) : null,
+          installations: installs,
+          metrics: bucket,
           day: _integer(item['day'], 1000000),
           users: _integer(item['users'], 100),
-          opens: _integer(item['opens'], 2400000),
+          opens: extended
+              ? (bucket?[ProductMetric.opens] ?? 0)
+              : _integer(item['opens'], 2400000),
         );
-        if ((points.isNotEmpty && point.day != points.last.day + 1) ||
+        final date = DateTime.fromMillisecondsSinceEpoch(
+          point.day * 86400000,
+          isUtc: true,
+        );
+        final length = days == 365
+            ? DateTime.utc(date.year, date.month + 1).difference(date).inDays
+            : stride;
+        if (covered >= days || point.span != length.clamp(1, days - covered)) {
+          throw const FormatException('Bucket coverage');
+        }
+        covered += point.span;
+        if ((points.isNotEmpty &&
+                point.day != points.last.day + points.last.span) ||
             point.users > activeAccounts! ||
             point.opens > counts[ProductMetric.opens]!) {
           throw const FormatException('Analytics timeline');
         }
         points.add(point);
       }
+      if (covered != days ||
+          (snapshot &&
+              points.fold<int>(0, (n, p) => n + p.firstSeen!) >
+                  installations)) {
+        throw const FormatException('Invalid coverage');
+      }
       if (points.fold<int>(0, (sum, p) => sum + p.opens) !=
           counts[ProductMetric.opens]!) {
         throw const FormatException('Analytics totals');
+      }
+      if (extended) {
+        for (final metric in ProductMetric.values) {
+          if (points.fold<int>(
+                0,
+                (sum, p) => sum + (p.metrics?[metric] ?? 0),
+              ) !=
+              counts[metric]) {
+            throw const FormatException('Analytics metric totals');
+          }
+        }
       }
       daily = List.unmodifiable(points);
     } else {
@@ -706,7 +816,14 @@ final class ProductAnalyticsSummary {
 }
 
 final class ProductAnalyticsPoint {
+  final int span;
+  final int? installations, firstSeen;
+  final Map<ProductMetric, int>? metrics;
   const ProductAnalyticsPoint({
+    this.span = 1,
+    this.firstSeen,
+    this.installations,
+    this.metrics,
     required this.day,
     required this.users,
     required this.opens,
@@ -782,7 +899,7 @@ final class ProductAnalyticsDevice {
   ProductAnalyticsDevice.fromJson(Object? raw, {int days = 7}) {
     analyticsRange(days);
     if (raw is! Map ||
-        raw.length != 6 ||
+        raw.length != (raw.containsKey('diagnostics') ? 7 : 6) ||
         raw['platform'] is! String ||
         !ProductPlatform.values.any((p) => p.name == raw['platform'])) {
       throw const FormatException('Analytics device');
@@ -805,13 +922,19 @@ final class ProductAnalyticsDevice {
                 )))) {
       throw const FormatException('Analytics device metadata');
     }
-    device = model as String?;
+    diagnostics = raw.containsKey('diagnostics')
+        ? decodeDiagnostics(raw['diagnostics'])
+        : const {};
+    device = platform == ProductPlatform.windows && model is String
+        ? windowsProductLabel(model)
+        : model as String?;
     channel = distribution == null
         ? null
         : ProductChannel.values.byName(distribution as String);
   }
   late final ProductPlatform platform;
   late final int build, lastDay;
+  late final Map<String, Object> diagnostics;
   late final String? device;
   late final ProductChannel? channel;
   late final Map<ProductMetric, int> counts;

@@ -131,7 +131,9 @@ class JStudiosSignatureVault {
   Future<void> register(binary.Uint8List bytes) => _serial(() async {
     final current = await _record();
     final entries = Map<String, String>.of(current.snapshot.entries);
-    if (entries.length >= 15) throw StateError('Maximum 15 signatures');
+    if (entries.length >= SignatureVaultCodec.capacity) {
+      throw StateError('Maximum ${SignatureVaultCodec.capacity} signatures');
+    }
     var index = 1;
     while (entries.containsKey('Unterschrift $index')) {
       index++;

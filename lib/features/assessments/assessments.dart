@@ -1,3 +1,5 @@
+import '../../shared/widgets/subject_label.dart';
+
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
@@ -32,6 +34,7 @@ class _JStudiosV074AssessmentsState extends State<JStudiosV074Assessments> {
   JStudiosV070Store? _store;
   List<JStudiosSubject> _subjects = [];
   List<JStudiosV074Assessment> _items = [];
+  Map<int, ({String subject, String teacher})> _subjectLabels = {};
   Map<int, int> _subjectColors = {};
   String? _error;
   bool _loading = true;
@@ -73,6 +76,7 @@ class _JStudiosV074AssessmentsState extends State<JStudiosV074Assessments> {
     try {
       final subjects = await repo.subjects();
       final colors = await store.subjectColors();
+      final labels = await store.subjectLabels();
       final items = await store.assessments(
         semester: widget.settings.defaultSemester,
       );
@@ -83,6 +87,7 @@ class _JStudiosV074AssessmentsState extends State<JStudiosV074Assessments> {
         _subjects = subjects;
         _items = items;
         _subjectColors = colors;
+        _subjectLabels = labels;
         _loading = false;
         _error = null;
       });
@@ -156,14 +161,15 @@ class _JStudiosV074AssessmentsState extends State<JStudiosV074Assessments> {
                     OutlinedButton.icon(
                       key: const ValueKey('v075-rc3-assessment-subject'),
                       icon: const Icon(Icons.menu_book_outlined),
-                      label: Text(
+                      label: SubjectLabel(
                         _subject(subjectId),
-                        overflow: TextOverflow.ellipsis,
+                        _subjectLabels[subjectId]?.subject,
                       ),
                       onPressed: () async {
                         final chosen = await JStudiosV075SubjectPicker.show(
                           dialogContext,
                           subjects: _subjects,
+                          labels: _subjectLabels,
                           language: widget.settings.effectiveLanguage,
                           colors: _subjectColors,
                           selected: subjectId,
@@ -402,11 +408,11 @@ class _JStudiosV074AssessmentsState extends State<JStudiosV074Assessments> {
               ),
             ),
           ),
-          title: Text(
-            '${_subject(item.subjectId)} · '
-            '${_u(item.kind == 'exam' ? AssessmentUiMessage.shortExam : AssessmentUiMessage.test)}',
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
+          title: SubjectLabel(
+            _subject(item.subjectId),
+            _subjectLabels[item.subjectId]?.subject,
+            suffix:
+                ' · ${_u(item.kind == 'exam' ? AssessmentUiMessage.shortExam : AssessmentUiMessage.test)}',
           ),
           subtitle: Text(
             '${_date(item.day)} · '

@@ -61,7 +61,8 @@ void main() {
       ),
     );
     expect(find.text('Unschärfe'), findsOneWidget);
-    expect(find.textContaining('Hintergrundunschärfe'), findsOneWidget);
+    expect(find.byKey(const ValueKey('v044-glass-blur')), findsOneWidget);
+    expect(find.textContaining('Hintergrundunschärfe'), findsNothing);
     expect(find.text('Glaseinstellungen zurücksetzen'), findsOneWidget);
   });
 
