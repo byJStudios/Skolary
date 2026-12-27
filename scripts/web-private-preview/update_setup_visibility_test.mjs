@@ -27,10 +27,19 @@ test('setup signal hides waiting update without relaxing restart safety', async 
     installGlobal('MutationObserver',class {constructor(fn){mutation=fn}observe(){}});
     installGlobal('addEventListener',()=>{});
     installGlobal('setInterval',()=>{});
+    let resize;
+    const viewport={matches:false,addEventListener(_,callback){resize=callback}};
+    installGlobal('matchMedia',()=>viewport);
     const worker={state:'installed',postMessage(_,ports){ports[0].postMessage({version:'a'.repeat(64)});ports[0].close()}};
     const registration={waiting:worker,active:{},addEventListener(){},async update(){}};
     startUpdateManager(registration,root);
     const panel=nodes[0],button=panel.children[1],later=panel.children[2];
+    assert.match(panel.style.inset,/auto 0 env/);
+    viewport.matches=true;
+    resize();
+    assert.equal(panel.style.inset,"0");
+    assert.equal(panel.style.margin,"auto");
+    assert.equal(nodes.length,1);
     assert.match(panel.style.cssText,/top:max/);
     assert.ok(!panel.style.cssText.includes("bottom:"));
     assert.equal(root.dataset.updateState,'waiting');
@@ -105,6 +114,23 @@ test('setup signal hides waiting update without relaxing restart safety', async 
     assert.equal(requests,3);assert.equal(opened,2);
     root.dataset.setupVisible='true';mutation();action.click();
     assert.equal(requests,3);
+
+    // Two visible tabs compete for one offer.
+    let queue=Promise.resolve();
+    navigator.locks={request(name,fn){
+      assert.equal(name,'skolary-update-notice');
+      return queue=queue.then(fn);
+    }};
+    root.dataset.setupVisible='false';
+    startUpdateManager(registration,root);
+    startUpdateManager(registration,root);
+    await new Promise(r=>setImmediate(r));
+    assert.deepEqual(nodes.slice(-2).map(p=>p.hidden),[false,true]);
+    nodes.at(-2).children[2].click();
+    await new Promise(r=>setImmediate(r));
+    assert.deepEqual(nodes.slice(-2).map(p=>p.hidden),[true,false]);
+    nodes.at(-1).children[2].click();
+    await queue;
   } finally {
     for(const [key,descriptor] of saved) {
       if(descriptor)Object.defineProperty(globalThis,key,descriptor);
@@ -115,6 +141,7 @@ test('setup signal hides waiting update without relaxing restart safety', async 
 
 test('analytics reports registration checks only to the same admitted workspace',async()=>{
  const saved=new Map(),events=[],reports=[];
+ let tick;
  const set=(k,v)=>{saved.set(k,Object.getOwnPropertyDescriptor(globalThis,k));Object.defineProperty(globalThis,k,{value:v,configurable:true,writable:true});};
  const element=()=>({style:{},setAttribute(){},addEventListener(){},append(){}});
  const root={dataset:{setupVisible:'false',updateSafe:'false',updateWorkspace:'true'},lang:'de'};
@@ -127,20 +154,28 @@ test('analytics reports registration checks only to the same admitted workspace'
   set('document',{documentElement:root,createElement:element,body:{append(){}},addEventListener(){},hidden:false});
   set('navigator',{onLine:true,serviceWorker:{addEventListener(){}}});
   set('MutationObserver',class {observe(){}});
-  set('addEventListener',(name,fn)=>{if(name==='focus')events.push(fn)});
-  set('setInterval',()=>{});
+  set('addEventListener',(name,fn)=>{events[name]=fn});
+  set('setInterval',fn=>tick=fn);
   set('skolaryWorkspaceUpdateHandler',async()=>false);
   set('skolaryUpdateCheckResult',ok=>reports.push(ok));
   startUpdateManager(registration,root);
   await new Promise(r=>setImmediate(r));
   assert.deepEqual(reports,[true]);
-  mode='fail';await events[0]();
+  assert.equal(events.focus,undefined);
+  tick();events.online();
+  await new Promise(r=>setImmediate(r));
+  assert.deepEqual(reports,[true]);
+  navigator.onLine=false;
+  startUpdateManager(registration,root);
+  navigator.onLine=true;
+  mode='fail';events.online();
+  await new Promise(r=>setImmediate(r));
   assert.deepEqual(reports,[true,false]);
-  mode='pending';const run=events[0]();
+  mode='pending';tick();tick();
   globalThis.skolaryUpdateCheckResult=()=>reports.push('new-account');
-  pending();await run;
+  pending();await new Promise(r=>setImmediate(r));
   assert.deepEqual(reports,[true,false]);
-  root.dataset.setupVisible='true';mode='ok';await events[0]();
+  root.dataset.setupVisible='true';mode='ok';startUpdateManager(registration,root);await new Promise(r=>setImmediate(r));
   assert.deepEqual(reports,[true,false]);
  }finally{
   for(const [k,d] of saved){if(d)Object.defineProperty(globalThis,k,d);else delete globalThis[k];}
