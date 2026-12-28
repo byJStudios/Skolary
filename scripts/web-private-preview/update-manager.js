@@ -24,7 +24,7 @@ export function startUpdateManager(registration, root = document.documentElement
   panel.style.cssText = "position:fixed;top:max(12px,env(safe-area-inset-top));right:12px;z-index:2147483647;max-width:468px;max-height:calc(100dvh - 48px);overflow:auto;box-sizing:border-box;padding:20px 24px;border:1px solid #35353e;border-radius:24px;color-scheme:light dark;background:Canvas;color:CanvasText;font:14px/1.45 system-ui,sans-serif;box-shadow:0 6px 24px #0005;";
   const layout = globalThis.matchMedia?.("(min-width: 600px)");
   function alignPanel() {
-    const modal = root.dataset.updateState === "waiting" && !opening;
+    const modal = root.dataset.updateState === "waiting" && !opening && safe();
     panel.style.inset = modal ? (layout?.matches ? "0" : "auto 0 env(safe-area-inset-bottom)") : "max(12px,env(safe-area-inset-top)) 12px auto auto";
     panel.style.margin = modal ? "auto" : "0";
     panel.style.width = modal ? "100%" : "min(360px,calc(100vw - 24px))";
