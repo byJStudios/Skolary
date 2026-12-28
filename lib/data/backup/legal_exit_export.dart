@@ -56,7 +56,10 @@ final class LegalExitExport {
           _requireActive();
           final schema = await txn.rawQuery('PRAGMA table_info($table)');
           final names = schema.map((row) => row['name']).toSet();
-          final columns = SchoolPortableExport.columns[table]!;
+          final columns = [...SchoolPortableExport.columns[table]!];
+          if (table == 'subjects' && !names.contains('semesters')) {
+            columns.remove('semesters');
+          }
           if (names.length != columns.length || !names.containsAll(columns)) {
             throw StateError('Unsupported export table schema.');
           }
@@ -67,7 +70,16 @@ final class LegalExitExport {
           if (objects.length != 1 || objects.single['type'] != 'table') {
             throw StateError('Invalid export table.');
           }
-          tables[table] = await txn.query(table, columns: columns);
+          final records = await txn.query(table, columns: columns);
+          tables[table] = table != 'subjects'
+              ? records
+              : [
+                  for (final row in records)
+                    if (row['semesters'] == null)
+                      (Map<String, Object?>.of(row)..remove('semesters'))
+                    else
+                      row,
+                ];
         }
         _requireActive();
         return tables;

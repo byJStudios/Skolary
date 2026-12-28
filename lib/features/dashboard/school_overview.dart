@@ -441,7 +441,19 @@ class _JStudiosV060OverviewState extends State<JStudiosV060Overview> {
                                         .trim() ??
                                     '';
                                 final gradeWidth = measure('0,00') + 8;
-                                final stacked = box.maxWidth < gradeWidth + 220;
+                                // Switch the whole chart together so every bar keeps the same scale.
+                                final stacked =
+                                    box.maxWidth < gradeWidth + 220 ||
+                                    scoredSubjects.any((entry) {
+                                      final short =
+                                          _subjectLabels[entry.$1.id]?.subject
+                                              .trim() ??
+                                          '';
+                                      return short.isNotEmpty &&
+                                          measure(short) > box.maxWidth * .38 &&
+                                          measure(entry.$1.name) >
+                                              box.maxWidth * .38;
+                                    });
                                 final available = stacked
                                     ? box.maxWidth - gradeWidth - 12
                                     : box.maxWidth * .38;

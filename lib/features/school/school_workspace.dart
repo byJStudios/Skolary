@@ -1200,7 +1200,12 @@ class _JStudiosV050SchoolWorkspaceState
               current: _selectedSubjectId ?? -1,
               options: [
                 (-1, _t('allSubjects')),
-                for (final s in _subjects) (s.id, s.name),
+                for (final s in _subjects)
+                  if (s.availableIn(_semester) ||
+                      _grades.any(
+                        (g) => g.semester == _semester && g.subjectId == s.id,
+                      ))
+                    (s.id, s.name),
               ],
             );
             if (chosen != null && mounted) {
