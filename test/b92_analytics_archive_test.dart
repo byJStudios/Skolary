@@ -155,7 +155,15 @@ void main() {
     expect(sync.lastVerification, (accounts: 1, reports: 1));
     await sync.sync(force: true);
     expect(cloud.creates, 1);
+    final raw = utf8.decode((await sync.download())!);
+    expect(
+      jsonDecode(raw)['days'].single['accounts'].single['reports'],
+      hasLength(1),
+    );
+    expect(raw, isNot(contains('secret')));
+    expect(raw, isNot(contains('ciphertext')));
     granted = false;
+    expect(await sync.download(), isNull);
     await sync.sync(force: true);
     expect(cloud.removals, 0);
     expect(sync.lastVerification, isNull);

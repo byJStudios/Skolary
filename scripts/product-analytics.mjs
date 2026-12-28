@@ -92,6 +92,14 @@ export async function createAnalytics(storage,env,clock,requireCurrent,requireAd
        }
        if(request.revision!==current.revision)throw new Error('analytics_choice_changed');
        if(request.enabled&&!detailEnabled)throw new Error('analytics_disabled');
+       if(request.action==='toggle'&&current.revision!==null){
+         if(current.enabled!==Number(request.enabled)){
+           const next=hex(crypto.getRandomValues(new Uint8Array(16)));
+           archive.rotate(seat,current.revision,next);
+           sql.exec("UPDATE product_analytics_choice_v1 SET enabled=?,revision=?,source='account' WHERE seat=?",Number(request.enabled),next,seat);
+         }
+         return preferenceResult(choiceFor(seat),request.v);
+       }
        // Idempotent repeated choice. Fresh random revision for a new grant
        // or withdrawal; stale uploads can never recreate erased counters.
        if(current.revision!==null&&current.enabled===Number(request.enabled)){
@@ -132,7 +140,8 @@ export async function createAnalytics(storage,env,clock,requireCurrent,requireAd
          return {v:1,recorded:extended||archived,enabled:true};
        }
        const revision=hex(crypto.getRandomValues(new Uint8Array(16)));
-       deleteReports(seat);
+       archive.rotate(seat,current.revision,revision);
+       retention=Math.max(current.retention_days,retention);
        sql.exec("INSERT INTO product_analytics_choice_v1(seat,enabled,revision,notice,changed,source,retention_days) VALUES (?,1,?,1,?,'owner_attested',?) ON CONFLICT(seat) DO UPDATE SET enabled=1,revision=excluded.revision,notice=1,changed=excluded.changed,source='owner_attested',retention_days=excluded.retention_days",seat,revision,clock(),retention);
        if(archiveRequested)archive.grant(seat,revision);
        return {v:1,recorded:true,enabled:true};
@@ -227,7 +236,7 @@ export async function createAnalytics(storage,env,clock,requireCurrent,requireAd
 export function validatePreference(request){
  if(!request||typeof request!=='object'||Array.isArray(request)||![1,2].includes(request.v))throw new Error('invalid_analytics_preference');
  if((request.action==='get'||(request.v===2&&request.action==='initialize'))&&Object.keys(request).length===2)return request;
- if(request.action==='set'&&Object.keys(request).length===4&&typeof request.enabled==='boolean'&&
+ if((request.action==='set'||request.action==='toggle')&&Object.keys(request).length===4&&typeof request.enabled==='boolean'&&
     Object.hasOwn(request,'revision')&&(request.revision===null||(typeof request.revision==='string'&&/^[a-f0-9]{32}$/.test(request.revision))))return request;
  throw new Error('invalid_analytics_preference');
 }

@@ -362,6 +362,61 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
+  test('manual semester survives restart and repeated selection', () async {
+    for (final term in AppSettingsController.semesters) {
+      final settings = AppSettingsController(storageScope: 'term-test');
+      await settings.load();
+      await settings.setSemester(term);
+      settings.dispose();
+      final restored = AppSettingsController(storageScope: 'term-test');
+      await restored.load();
+      expect(restored.defaultSemester, term);
+      restored.dispose();
+    }
+  });
+
+  testWidgets('restore layout from 300 percent inside settings', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1024, 840);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final s = AppSettingsController()..language = 'de';
+    addTearDown(s.dispose);
+    await tester.pumpWidget(SchulManagerApp(settings: s));
+    await tester.pumpAndSettle();
+    JStudiosV040Navigation nav() => tester.widget<JStudiosV040Navigation>(
+      find.byType(JStudiosV040Navigation),
+    );
+    nav().onSelect(5);
+    await tester.pumpAndSettle();
+    await tap(tester, 'appearance');
+    await tap(tester, 'layout');
+    for (final scale in [3.0, 1.0, 2.0, 1.0]) {
+      await s.setUiScale(scale);
+      await tester.pumpAndSettle();
+      await s.setTextScale(scale == 3 ? 1.5 : 1);
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(nav().selectedIndex, 5);
+      expect(find.byType(AppBar), findsWidgets);
+      expect(
+        find.byType(JStudiosV071NavigationCanvas),
+        scale == 1 ? findsOneWidget : findsNothing,
+      );
+      expect(
+        find.byKey(const ValueKey('jstudios-bottom-pill')),
+        scale == 1 ? findsNothing : findsOneWidget,
+      );
+      expect(find.byType(ChoiceChip), findsWidgets);
+    }
+    nav().onSelect(0);
+    await tester.pumpAndSettle();
+    expect(nav().selectedIndex, 0);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
   testWidgets('all UI scales and text scaling preserve settings navigation', (
     tester,
   ) async {

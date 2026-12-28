@@ -192,21 +192,49 @@ class AnalyticsSettingsTile extends StatelessWidget {
                 ? null
                 : (value) async {
                     if (!value) {
-                      await controller.change(false);
+                      await controller.change(false, toggle: true);
                       return;
                     }
                     if (controller.unavailable || choice?.available != true) {
                       await controller.refresh();
                       return;
                     }
-                    final agreed = await AnalyticsDisclosure.select(
-                      context,
-                      language,
-                    );
-                    if (context.mounted && agreed == true) {
-                      await controller.change(true);
-                    }
+                    await controller.change(true, toggle: true);
                   },
+          ),
+          ExpansionTile(
+            title: Text(AnalyticsStrings(language)(AnalyticsMessage.details)),
+            children: [
+              for (final message in [
+                AnalyticsMessage.summary,
+                AnalyticsMessage.retention,
+                AnalyticsMessage.metrics,
+                AnalyticsMessage.identity,
+                AnalyticsMessage.withdrawalDetails,
+              ])
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: Text(AnalyticsStrings(language)(message)),
+                ),
+              if (choice?.revision != null)
+                TextButton(
+                  onPressed:
+                      controller.busy ||
+                          controller.pendingWithdrawal ||
+                          controller.unavailable
+                      ? null
+                      : () => controller.change(false),
+                  child: Text(switch (language) {
+                    'de' => 'Freigabe widerrufen und Statistik löschen',
+                    'lb' => 'Zoustëmmung zeréckzéien a Statistik läschen',
+                    'ru' => 'Отозвать согласие и удалить статистику',
+                    'pl' => 'Wycofaj zgodę i usuń statystyki',
+                    'tr' => 'Onayı geri çek ve istatistikleri sil',
+                    'uk' => 'Відкликати згоду й видалити статистику',
+                    _ => 'Withdraw consent and delete analytics',
+                  }),
+                ),
+            ],
           ),
           if (enabled &&
               !controller.detailsAllowed &&

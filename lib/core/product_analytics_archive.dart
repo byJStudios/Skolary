@@ -147,7 +147,10 @@ final class AnalyticsArchiveDay {
 
   /// Decrypt only currently authorized blocks, in memory. Do not retain
   /// keys, identities, or decrypted rows in preferences, logs or OneDrive.
-  Future<({int accounts, int reports})> verify(Object? keyResponse) async {
+  Future<({int accounts, int reports})> verify(
+    Object? keyResponse, {
+    List<Map<String, Object?>>? output,
+  }) async {
     final m = _map(keyResponse, {'v', 'day', 'keys'});
     final list = m['keys'];
     if (m['v'] != 1 || m['day'] != day || list is! List || list.length > 100) {
@@ -233,6 +236,7 @@ final class AnalyticsArchiveDay {
               throw const FormatException('Analytics archive report');
             }
           }
+          output?.add({'email': email, 'oid': oid, 'reports': rows});
           reports += rows.length;
         } finally {
           if (clear is Uint8List) clear.fillRange(0, clear.length, 0);
@@ -295,6 +299,60 @@ final class OwnerAnalyticsArchiveSync extends ChangeNotifier {
 
   void _notify() {
     if (!_closed) notifyListeners();
+  }
+
+  Future<Uint8List?> download() async {
+    _requireActive();
+    if (busy) throw StateError('Archive busy');
+    busy = true;
+    _notify();
+    AnalyticsArchiveCloud? cloud;
+    try {
+      final current = await fetchStatus();
+      _requireActive();
+      if (!current.enabled || current.keyDays.isEmpty) return null;
+      cloud = await openCloud();
+      _cloud = cloud;
+      _requireActive();
+      final days = <Map<String, Object?>>[];
+      for (final day in current.keyDays.toList()..sort()) {
+        final file = await cloud.read(day);
+        _requireActive();
+        if (file == null || file.day != day) {
+          throw StateError('Missing archive day');
+        }
+        final keys = await fetchKeys(day);
+        _requireActive();
+        final accounts = <Map<String, Object?>>[];
+        await file.verify(keys, output: accounts);
+        _requireActive();
+        if (accounts.isEmpty) throw StateError('Archive authorization changed');
+        days.add({
+          'dateUtc': DateTime.fromMillisecondsSinceEpoch(
+            day * 86400000,
+            isUtc: true,
+          ).toIso8601String().substring(0, 10),
+          'accounts': accounts,
+        });
+      }
+      final latest = await fetchStatus();
+      _requireActive();
+      if (!latest.enabled ||
+          !setEquals(current.keyDays, latest.keyDays) ||
+          !mapEquals(current.grants, latest.grants)) {
+        throw StateError('Archive changed');
+      }
+      return Uint8List.fromList(
+        utf8.encode(
+          const JsonEncoder.withIndent('  ').convert({'v': 1, 'days': days}),
+        ),
+      );
+    } finally {
+      cloud?.close();
+      if (identical(_cloud, cloud)) _cloud = null;
+      busy = false;
+      _notify();
+    }
   }
 
   Future<void> sync({bool force = false}) async {

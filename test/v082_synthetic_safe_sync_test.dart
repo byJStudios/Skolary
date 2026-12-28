@@ -129,6 +129,7 @@ class FaultStorage implements SyncStorage, SyncPendingWriteStorage {
   FaultStorage(this.real);
   final SqliteSyncStorage real;
   bool missingBase = false;
+  bool transientFailure = false;
   bool rejectBackup = false;
   bool rejectPending = false;
   @override
@@ -155,6 +156,10 @@ class FaultStorage implements SyncStorage, SyncPendingWriteStorage {
     String prefix,
     List<int> bytes,
   ) async {
+    if (transientFailure) {
+      transientFailure = false;
+      throw Exception('synthetic local failure');
+    }
     if (rejectBackup) throw const SyncStorageUnavailable();
     return real.writeBackup(scope, prefix, bytes);
   }
@@ -238,6 +243,31 @@ void main() {
     cloud.change(await snapshot(remote));
   }
 
+  test('L03 then cloud download converges without a repeated write', () async {
+    final before = await snapshot(local);
+    await changeRemote(first, 'Cloud changed A');
+    final cloudVersion = cloud.etag;
+    guarded.transientFailure = true;
+    final failed = await service.run(perform: true);
+    expect(failed.message, contains('L03'));
+    expect((await snapshot(local)).fingerprint, before.fingerprint);
+    final preview = await service.run(perform: false);
+    expect(preview.message, contains('Herunterladen'));
+    for (var i = 0; i < 3; i++) {
+      final result = await service.run(perform: true);
+      expect(result.status, JStudiosV080SyncStatus.current);
+      expect(
+        await service.lastConfirmedFingerprint(),
+        cloud.document.snapshot.fingerprint,
+      );
+      expect(
+        (await snapshot(local)).fingerprint,
+        cloud.document.snapshot.fingerprint,
+      );
+      expect(cloud.etag, cloudVersion);
+      expect(cloud.writes, 1);
+    }
+  });
   test('remote-only update imports after verified recovery copy', () async {
     final before = await snapshot(local);
     await changeRemote(first, 'Cloud changed A');

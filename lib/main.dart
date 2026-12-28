@@ -679,7 +679,7 @@ class _JStudiosAccessGateState extends State<JStudiosAccessGate>
                     (analyticsInitial != null &&
                         controller.choice?.revision ==
                             analyticsInitial!.revision))) {
-              await controller.change(choice);
+              await controller.change(choice, toggle: !choice);
             }
           } catch (_) {
             // Optional analytics does not gate admission.

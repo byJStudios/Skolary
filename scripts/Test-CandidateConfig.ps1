@@ -17,8 +17,8 @@ try{
  Copy-Item "$repo/pubspec.yaml" "$root/pubspec.yaml"
  $actualVersion=[IO.File]::ReadAllText("$root/lib/core/app_version.dart")
  $actualYaml=[IO.File]::ReadAllText("$root/pubspec.yaml")
- $historicVersion=$actualVersion.Replace("static const name = '1.1.1';","static const name = '1.0.4';").Replace("static const build = '105';","static const build = '84';").Replace("static const candidate = 'Beta';","static const candidate = 'Stable';").Replace("static const compactCandidate = 'Beta';","static const compactCandidate = 'Stable';")
- $historicYaml=$actualYaml.Replace('version: 1.1.1+105','version: 1.0.4+84')
+ $historicVersion=$actualVersion.Replace("static const name = '1.1.1';","static const name = '1.0.4';").Replace("static const build = '106';","static const build = '84';").Replace("static const candidate = 'Beta';","static const candidate = 'Stable';").Replace("static const compactCandidate = 'Beta';","static const compactCandidate = 'Stable';")
+ $historicYaml=$actualYaml.Replace('version: 1.1.1+106','version: 1.0.4+84')
  [IO.File]::WriteAllText("$root/lib/core/app_version.dart",$historicVersion,$utf8)
  [IO.File]::WriteAllText("$root/pubspec.yaml",$historicYaml,$utf8)
  $c=Get-SkolaryCandidateConfig -Root $root
@@ -185,7 +185,7 @@ try{
  $ownerTrust.publicKey=$authority.publicKey;Save-OwnerTrust
  Reject {Get-SkolaryCandidateConfig @parameters -EnableAndroidInstallHandoff} 'owner must not reuse authority key'
  # Current local v1.1 lane: preserve all previous fixture assertions.
- Assert ($ownerActual.packageVersion -ceq '1.1.1+105' -and $ownerActual.compactCandidate -ceq 'Stable') 'actual development version metadata'
+ Assert ($ownerActual.packageVersion -ceq '1.1.1+106' -and $ownerActual.compactCandidate -ceq 'Stable') 'actual development version metadata'
  Assert (!$ownerActual.ownerAnalyticsPanel -and !$webActual.ownerAnalyticsPanel -and $ownerActual.dartDefines -contains '--dart-define=SKOLARY_OWNER_ANALYTICS_PANEL=false') 'owner analytics panel defaults disabled'
  Reject {Get-SkolaryCandidateConfig -Root $root -EnableOwnerAnalyticsPanel} 'historic analytics owner rejected'
  Assert (!$ownerActual.profilePreview -and !$webActual.profilePreview -and $ownerActual.dartDefines -notcontains '--dart-define=SKOLARY_PROFILE_SYNC_ENABLED=true') 'profile default disabled'

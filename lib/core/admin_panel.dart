@@ -1899,6 +1899,49 @@ class _AdminPanelScreenState extends State<_AdminPanelScreen> {
                               icon: const Icon(Icons.cloud_sync_outlined),
                               label: const Text('Archiv synchronisieren'),
                             ),
+                            OutlinedButton.icon(
+                              onPressed:
+                                  widget.archive!.busy ||
+                                      !_ready ||
+                                      _busy ||
+                                      widget
+                                              .archive!
+                                              .status
+                                              ?.keyDays
+                                              .isNotEmpty !=
+                                          true
+                                  ? null
+                                  : () => _perform(() async {
+                                      final archive = widget.archive!;
+                                      bool allowed() =>
+                                          mounted &&
+                                          identical(widget.archive, archive) &&
+                                          AccessControl.isAdmin(widget.admin) &&
+                                          archive.active();
+                                      if (!allowed()) return;
+                                      final bytes = await archive.download();
+                                      if (bytes == null || !allowed()) return;
+                                      await saveDocument(
+                                        bytes: bytes,
+                                        name:
+                                            'Skolary-archive-${DateTime.now().toUtc().toIso8601String().substring(0, 10)}.json',
+                                        mimeType: 'application/json',
+                                        extension: 'json',
+                                        label: 'Skolary JSON',
+                                        stillAllowed: allowed,
+                                      );
+                                    }),
+                              icon: const Icon(Icons.download),
+                              label: Text(switch (widget.language) {
+                                'de' => 'Archiv herunterladen (JSON)',
+                                'lb' => 'Archiv eroflueden (JSON)',
+                                'ru' => 'Скачать архив (JSON)',
+                                'pl' => 'Pobierz archiwum (JSON)',
+                                'tr' => 'Arşivi indir (JSON)',
+                                'uk' => 'Завантажити архів (JSON)',
+                                _ => 'Download archive (JSON)',
+                              }),
+                            ),
                           ]),
                         ],
                         if (_diagnosis && _analyticsAccounts != null)

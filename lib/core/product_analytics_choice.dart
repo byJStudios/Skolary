@@ -134,6 +134,8 @@ final class ProductAnalyticsChoiceController extends ChangeNotifier {
   final SharedPreferencesAsync _prefs;
   final DateTime Function() _clock;
   String get _pendingKey => 'jstudios.product.analytics.withdraw.$accountScope';
+  String get _pauseKey => 'jstudios.product.analytics.pause.$accountScope';
+  bool _pause = false;
   String get _detailsKey => 'jstudios.product.details.v105.$accountScope';
   String? _detailsRevision;
   bool get detailsAllowed =>
@@ -212,8 +214,9 @@ final class ProductAnalyticsChoiceController extends ChangeNotifier {
     busy = true;
     _notify();
     try {
-      pendingWithdrawal =
-          pendingWithdrawal || (await _prefs.getBool(_pendingKey) ?? false);
+      final erase = await _prefs.getBool(_pendingKey) ?? false;
+      _pause = !erase && (_pause || (await _prefs.getBool(_pauseKey) ?? false));
+      pendingWithdrawal = pendingWithdrawal || erase || _pause;
       if (!_valid) return;
       var current = await request({'v': noticeVersion, 'action': 'get'});
       if (_valid && initialize && !pendingWithdrawal && current.uninitialized) {
@@ -223,17 +226,19 @@ final class ProductAnalyticsChoiceController extends ChangeNotifier {
       _detailsRevision = await _prefs.getString(_detailsKey);
       if (!_valid) return;
       if (pendingWithdrawal) {
-        if (current.enabled || current.uninitialized) {
+        if (!_pause || current.enabled || current.uninitialized) {
           current = await request({
             'v': noticeVersion,
-            'action': 'set',
+            'action': _pause ? 'toggle' : 'set',
             'enabled': false,
             'revision': current.revision,
           });
         }
         if (!_valid) return;
         if (current.enabled) throw StateError('Withdrawal unconfirmed');
+        await _prefs.remove(_pauseKey);
         await _prefs.remove(_pendingKey);
+        _pause = false;
         if (!_valid) return;
         pendingWithdrawal = false;
       }
@@ -249,7 +254,11 @@ final class ProductAnalyticsChoiceController extends ChangeNotifier {
     }
   }
 
-  Future<void> change(bool enabled, {bool allowDetails = false}) async {
+  Future<void> change(
+    bool enabled, {
+    bool allowDetails = false,
+    bool toggle = false,
+  }) async {
     if (!_valid || busy) return;
     if (enabled &&
         (choice?.available != true || pendingWithdrawal || unavailable)) {
@@ -257,13 +266,14 @@ final class ProductAnalyticsChoiceController extends ChangeNotifier {
     }
     busy = true;
     if (!enabled) {
+      _pause = toggle;
       pendingWithdrawal = true;
       _confirmedAt = null;
     }
     _notify();
     try {
       if (!enabled) {
-        await _prefs.setBool(_pendingKey, true);
+        await _prefs.setBool(_pause ? _pauseKey : _pendingKey, true);
         if (!_valid) return;
         // Stop locally first. Retry the withdrawal on reconnect if the
         // network or another device changes the current server revision.
@@ -274,7 +284,7 @@ final class ProductAnalyticsChoiceController extends ChangeNotifier {
       if (!_valid) return;
       final result = await request({
         'v': noticeVersion,
-        'action': 'set',
+        'action': toggle ? 'toggle' : 'set',
         'enabled': enabled,
         'revision': current.revision,
       });
@@ -283,13 +293,19 @@ final class ProductAnalyticsChoiceController extends ChangeNotifier {
         throw StateError('Analytics choice unconfirmed');
       }
       if (!enabled) {
+        await _prefs.remove(_pauseKey);
         await _prefs.remove(_pendingKey);
+        _pause = false;
         if (!_valid) return;
         pendingWithdrawal = false;
       }
       _accept(result);
-      if (enabled &&
-          allowDetails &&
+      // Carry a device grant only through a locally verified transition.
+      // A support action or another installation cannot mint one.
+      if (((enabled && allowDetails) ||
+              (toggle &&
+                  current.revision != null &&
+                  current.revision == _detailsRevision)) &&
           noticeVersion == 2 &&
           result.revision != null) {
         await _prefs.setString(_detailsKey, result.revision!);

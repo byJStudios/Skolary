@@ -783,7 +783,16 @@ test('owner OneDrive archive is separately granted, sealed, selectively revocabl
   assert.deepEqual((await admin('analytics_archive_day',null,day)).blocks.map(v=>v.id),encrypted.blocks.map(v=>v.id));
   const file=process.env.SKOLARY_SYNTHETIC_ARCHIVE_FIXTURE;
   if(file){const {writeFileSync}=await import('node:fs');writeFileSync(file,JSON.stringify({status:await admin('analytics_archive_status'),encrypted,keyset}));}
-  await registry.analyticsPreference(principal(oid),{v:2,action:'set',enabled:false,revision:old.revision});
+  const toggle=(enabled,revision)=>registry.analyticsPreference(principal(oid),{v:2,action:'toggle',enabled,revision});
+  const paused=await toggle(false,old.revision);
+  assert.equal(paused.enabled,false);
+  assert.deepEqual(await admin('analytics_archive_keys',null,day),keyset);
+  await assert.rejects(admin('analytics_confirm_prior_v3',owner,[oid,old.revision]),/analytics_choice_changed/);
+  const resumed=await toggle(true,paused.revision);
+  assert.equal(resumed.enabled,true);
+  assert.equal(resumed.retentionDays,90);
+  assert.deepEqual(await admin('analytics_archive_keys',null,day),keyset);
+  await registry.analyticsPreference(principal(oid),{v:2,action:'set',enabled:false,revision:resumed.revision});
   const remaining=await admin('analytics_archive_keys',null,day);
   assert.equal(remaining.keys.length,1);
   assert.equal(remaining.keys[0].id,keyset.keys.find(k=>k.id===remaining.keys[0].id).id);

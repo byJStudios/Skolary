@@ -20,6 +20,48 @@ void main() {
     () => SharedPreferencesAsyncPlatform.instance =
         InMemorySharedPreferencesAsync.empty(),
   );
+  test('pause retries after restart and resumes without an erase', () async {
+    var state = const ProductAnalyticsChoice(
+      available: true,
+      enabled: true,
+      revision: old,
+    );
+    var offline = false;
+    final actions = <String>[];
+    ProductAnalyticsChoiceController open() => ProductAnalyticsChoiceController(
+      accountScope: 'a' * 64,
+      active: () => true,
+      foreground: () => true,
+      noticeVersion: 2,
+      request: (request) async {
+        if (offline) throw StateError('offline');
+        if (request['action'] != 'get') {
+          actions.add(request['action'] as String);
+          expect(request['revision'], state.revision);
+          state = ProductAnalyticsChoice(
+            available: true,
+            enabled: request['enabled'] == true,
+            revision: state.enabled ? next : old,
+          );
+        }
+        return state;
+      },
+    );
+    var c = open();
+    await c.refresh();
+    offline = true;
+    await c.change(false, toggle: true);
+    expect(c.permits(old), isFalse);
+    c.dispose();
+    offline = false;
+    c = open();
+    await c.refresh(initialize: true);
+    expect(c.choice!.enabled, isFalse);
+    await c.change(true, toggle: true);
+    expect(c.permits(old), isTrue);
+    expect(actions, ['toggle', 'toggle']);
+    c.dispose();
+  });
   test('setup default, restart, separate details and withdrawal', () async {
     var server = const ProductAnalyticsChoice(
       available: true,
