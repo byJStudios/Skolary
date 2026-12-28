@@ -61,10 +61,12 @@ class FixtureAccess extends AccessControl {
   Future<({bool recorded, bool enabled})> confirmPriorAnalyticsConsent(
     MicrosoftUser admin,
     IssuedAccess record,
-    String? expectedRevision,
-  ) async {
+    String? expectedRevision, {
+    bool basicOnly = false,
+  }) async {
     expect(record.email, target);
     expect(expectedRevision, '11111111111111111111111111111111');
+    expect(basicOnly, isTrue);
     consentWrites++;
     return (recorded: true, enabled: true);
   }

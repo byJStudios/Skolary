@@ -398,8 +398,9 @@ class AccessControl {
   Future<({bool recorded, bool enabled})> confirmPriorAnalyticsConsent(
     MicrosoftUser admin,
     IssuedAccess record,
-    String? expectedRevision,
-  ) {
+    String? expectedRevision, {
+    bool basicOnly = false,
+  }) {
     if (!record.approved || record.objectId == null) {
       throw StateError('Account not approved');
     }
@@ -410,6 +411,7 @@ class AccessControl {
         record.email,
         record.objectId!,
         expectedRevision,
+        basicOnly: basicOnly,
       ),
     );
   }

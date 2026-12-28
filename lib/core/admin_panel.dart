@@ -1456,7 +1456,9 @@ class _AdminPanelScreenState extends State<_AdminPanelScreen> {
                 : 'Analytics-Freigabe erfassen',
           ),
           content: Text(
-            archiveAvailable
+            !extension
+                ? 'Bestätige die ausdrückliche Zustimmung von ${record.email} zur Basisstatistik, z. B. im Gespräch. Neue Tageswerte werden bis zu 30 Tage gespeichert. Gerätedetails und Jahresarchiv sind nicht eingeschlossen.'
+                : archiveAvailable
                 ? 'Bestätige die informierte Zustimmung von ${record.email} zur Nutzungsstatistik (90 Tage live, neue Tageswerte bis zu 365 Tage verschlüsselt im Owner-OneDrive).'
                 : 'Bestätige die informierte Zustimmung von ${record.email} zur kontobezogenen Nutzungsstatistik mit 90 Tagen Aufbewahrung neuer Tageswerte.',
           ),
@@ -1481,7 +1483,7 @@ class _AdminPanelScreenState extends State<_AdminPanelScreen> {
       if (!mounted || confirmed != true || !_ready || !_registryConfirmed) {
         return;
       }
-      final result = archiveAvailable
+      final result = extension && archiveAvailable
           ? await widget.access.confirmPriorArchiveConsent(
               widget.admin,
               record,
@@ -1491,8 +1493,9 @@ class _AdminPanelScreenState extends State<_AdminPanelScreen> {
               widget.admin,
               record,
               status.revision,
+              basicOnly: !extension,
             );
-      if (archiveAvailable) await archive!.sync(force: true);
+      if (extension && archiveAvailable) await archive!.sync(force: true);
       if (!mounted) return;
       try {
         final current = await widget.access.ownerAnalyticsChoice(

@@ -574,12 +574,15 @@ class CentralPilotAdminClient {
     SimpleKeyPair key,
     String email,
     String oid,
-    String? expectedRevision,
-  ) async {
-    final raw = await _execute(key, 'analytics_confirm_prior_v2', email, [
-      oid,
-      expectedRevision,
-    ]);
+    String? expectedRevision, {
+    bool basicOnly = false,
+  }) async {
+    final raw = await _execute(
+      key,
+      basicOnly ? 'analytics_confirm_prior' : 'analytics_confirm_prior_v2',
+      email,
+      [oid, expectedRevision],
+    );
     if (raw.length != 3 ||
         raw['v'] != 1 ||
         raw['recorded'] is! bool ||
