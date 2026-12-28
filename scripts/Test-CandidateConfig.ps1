@@ -17,8 +17,8 @@ try{
  Copy-Item "$repo/pubspec.yaml" "$root/pubspec.yaml"
  $actualVersion=[IO.File]::ReadAllText("$root/lib/core/app_version.dart")
  $actualYaml=[IO.File]::ReadAllText("$root/pubspec.yaml")
- $historicVersion=$actualVersion.Replace("static const name = '1.1.1';","static const name = '1.0.4';").Replace("static const build = '103';","static const build = '84';").Replace("static const candidate = 'Beta';","static const candidate = 'Stable';").Replace("static const compactCandidate = 'Beta';","static const compactCandidate = 'Stable';")
- $historicYaml=$actualYaml.Replace('version: 1.1.1+103','version: 1.0.4+84')
+ $historicVersion=$actualVersion.Replace("static const name = '1.1.1';","static const name = '1.0.4';").Replace("static const build = '104';","static const build = '84';").Replace("static const candidate = 'Beta';","static const candidate = 'Stable';").Replace("static const compactCandidate = 'Beta';","static const compactCandidate = 'Stable';")
+ $historicYaml=$actualYaml.Replace('version: 1.1.1+104','version: 1.0.4+84')
  [IO.File]::WriteAllText("$root/lib/core/app_version.dart",$historicVersion,$utf8)
  [IO.File]::WriteAllText("$root/pubspec.yaml",$historicYaml,$utf8)
  $c=Get-SkolaryCandidateConfig -Root $root
@@ -185,7 +185,7 @@ try{
  $ownerTrust.publicKey=$authority.publicKey;Save-OwnerTrust
  Reject {Get-SkolaryCandidateConfig @parameters -EnableAndroidInstallHandoff} 'owner must not reuse authority key'
  # Current local v1.1 lane: preserve all previous fixture assertions.
- Assert ($ownerActual.packageVersion -ceq '1.1.1+103' -and $ownerActual.compactCandidate -ceq 'Stable') 'actual development version metadata'
+ Assert ($ownerActual.packageVersion -ceq '1.1.1+104' -and $ownerActual.compactCandidate -ceq 'Stable') 'actual development version metadata'
  Assert (!$ownerActual.ownerAnalyticsPanel -and !$webActual.ownerAnalyticsPanel -and $ownerActual.dartDefines -contains '--dart-define=SKOLARY_OWNER_ANALYTICS_PANEL=false') 'owner analytics panel defaults disabled'
  Reject {Get-SkolaryCandidateConfig -Root $root -EnableOwnerAnalyticsPanel} 'historic analytics owner rejected'
  Assert (!$ownerActual.profilePreview -and !$webActual.profilePreview -and $ownerActual.dartDefines -notcontains '--dart-define=SKOLARY_PROFILE_SYNC_ENABLED=true') 'profile default disabled'
@@ -224,8 +224,8 @@ try{
  Reject {Get-SkolaryCandidateConfig @oa} 'b90 owner OTA needs explicit profile opt-in'
  $oc=Get-SkolaryCandidateConfig @oa -OwnerProfileOta
  Assert ($oc.ownerProfileOta -and $oc.adminEnabled -and $oc.profilePreview -and $oc.otaTrust.channel -ceq 'owner' -and !$oc.otaTrust.repository -and $oc.dartDefines -contains '--dart-define=SKOLARY_PROFILE_OWNER_ONLY=true') 'explicit isolated owner profile OTA'
- $ownerAnalytics=Get-SkolaryCandidateConfig @oa -OwnerProfileOta -EnableOwnerAnalyticsPanel
- Assert ($ownerAnalytics.dartDefines -contains '--dart-define=SKOLARY_OWNER_ACTIVITY_V4=true' -and $ownerAnalytics.dartDefines -contains '--dart-define=SKOLARY_OWNER_ARCHIVE_API=true' -and $ownerAnalytics.dartDefines -notcontains '--dart-define=SKOLARY_DEVICE_DIAGNOSTICS=true') 'owner read capabilities only'
+ $ownerAnalytics=Get-SkolaryCandidateConfig @oa -OwnerProfileOta -EnableOwnerAnalyticsPanel -EnableAnalyticsConsentUi
+ Assert ($ownerAnalytics.dartDefines -contains '--dart-define=SKOLARY_OWNER_ACTIVITY_V4=true' -and $ownerAnalytics.dartDefines -contains '--dart-define=SKOLARY_OWNER_ARCHIVE_API=true' -and $ownerAnalytics.dartDefines -contains '--dart-define=SKOLARY_DEVICE_DIAGNOSTICS=true') 'owner read capabilities and consent-gated diagnostics'
  Assert ($ownerAnalytics.ownerAnalyticsPanel -and $ownerAnalytics.ownerProfileOta -and $ownerAnalytics.dartDefines -contains '--dart-define=SKOLARY_OWNER_ANALYTICS_PANEL=true') 'private owner OTA analytics panel only'
  Assert (!$oc.ownerAnalyticsPanel) 'owner profile OTA does not implicitly enable analytics panel'
  Assert (!$oc.analyticsConsentUi -and $oc.dartDefines -contains '--dart-define=SKOLARY_ANALYTICS_CONSENT_UI=false') 'collection capability defaults disabled'

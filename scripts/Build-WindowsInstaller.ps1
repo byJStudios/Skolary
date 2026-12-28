@@ -85,7 +85,7 @@ $pins=Join-Path $out 'SetupPins.cs'
 $versionParts=$cfg.packageVersion.Split([char[]]'.+' )
 if($versionParts.Count -ne 4 -or @($versionParts|Where-Object { [long]$_ -gt 65535 }).Count){throw 'Installer file version out of range'}
 $fileVersion=$versionParts -join '.'
-$displayVersion=if($cfg.packageVersion -cin @('1.1.1+97','1.1.1+98','1.1.1+99','1.1.1+100','1.1.1+101','1.1.1+102','1.1.1+103')){'v1.1.1 Stable'}else{$cfg.packageVersion}
+$displayVersion=if($cfg.packageVersion -cin @('1.1.1+97','1.1.1+98','1.1.1+99','1.1.1+100','1.1.1+101','1.1.1+102','1.1.1+103','1.1.1+104')){'v1.1.1 Stable'}else{$cfg.packageVersion}
 $pinSource=@"
 [assembly: System.Reflection.AssemblyProduct("Skolary")]
 [assembly: System.Reflection.AssemblyCompany("JStudios")]

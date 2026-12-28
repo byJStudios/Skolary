@@ -132,11 +132,18 @@ class _JStudiosV074AssessmentsState extends State<JStudiosV074Assessments> {
       WorkspaceEditScope.run(context, () => _editImpl(original));
 
   Future<void> _editImpl([JStudiosV074Assessment? original]) async {
-    if (_store == null || _subjects.isEmpty) {
+    final choices = _subjects
+        .where(
+          (s) =>
+              s.availableIn(widget.settings.defaultSemester) ||
+              s.id == original?.subjectId,
+        )
+        .toList();
+    if (_store == null || choices.isEmpty) {
       return;
     }
     var date = original?.day ?? DateTime.now();
-    var subjectId = original?.subjectId ?? _subjects.first.id;
+    var subjectId = original?.subjectId ?? choices.first.id;
     var start = original?.fromMinute ?? 7 * 60 + 50;
     var end = original?.toMinute ?? 9 * 60 + 20;
     var kind = original?.kind ?? 'exam';
@@ -168,7 +175,7 @@ class _JStudiosV074AssessmentsState extends State<JStudiosV074Assessments> {
                       onPressed: () async {
                         final chosen = await JStudiosV075SubjectPicker.show(
                           dialogContext,
-                          subjects: _subjects,
+                          subjects: choices,
                           labels: _subjectLabels,
                           language: widget.settings.effectiveLanguage,
                           colors: _subjectColors,
@@ -452,7 +459,13 @@ class _JStudiosV074AssessmentsState extends State<JStudiosV074Assessments> {
         Align(
           alignment: Alignment.centerLeft,
           child: FilledButton.icon(
-            onPressed: _loading || _subjects.isEmpty ? null : () => _edit(),
+            onPressed:
+                _loading ||
+                    !_subjects.any(
+                      (s) => s.availableIn(widget.settings.defaultSemester),
+                    )
+                ? null
+                : () => _edit(),
             icon: const Icon(Icons.add_rounded),
             label: Text(_u(AssessmentUiMessage.add)),
           ),

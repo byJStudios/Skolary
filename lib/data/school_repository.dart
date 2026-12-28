@@ -107,11 +107,27 @@ class JStudiosSchoolRepository {
     () => _database.transaction((txn) async {
       final result = <String, List<Map<String, Object?>>>{};
       for (final table in syncTables) {
-        result[table] = await txn.query(table);
+        result[table] = await _syncRows(txn, table);
       }
       return result;
     }),
   );
+
+  // Keep the original fingerprint for unrestricted subjects.
+  static Future<List<Map<String, Object?>>> _syncRows(
+    sqlite.DatabaseExecutor db,
+    String table,
+  ) async {
+    final rows = await db.query(table);
+    if (table != 'subjects') return rows;
+    return [
+      for (final row in rows)
+        if (row['semesters'] == null)
+          (Map<String, Object?>.of(row)..remove('semesters'))
+        else
+          row,
+    ];
+  }
 
   /// Transactional replacement only after higher-level conflict checks,
   /// encrypted-account validation and local backup. No user_version changes.
@@ -132,7 +148,7 @@ class JStudiosSchoolRepository {
       // network comparison. This check and replacement share one SQL lock.
       final current = <String, List<Map<String, Object?>>>{};
       for (final table in syncTables) {
-        current[table] = await txn.query(table);
+        current[table] = await _syncRows(txn, table);
       }
       if (JStudiosV080Snapshot(tables: current).fingerprint !=
           expectedLocalFingerprint) {
@@ -148,6 +164,9 @@ class JStudiosSchoolRepository {
       }
       for (final table in syncTables) {
         for (final row in tables[table]!) {
+          if (table == 'subjects') {
+            JStudiosSubject.decodeTerms(row['semesters']);
+          }
           await txn.insert(
             table,
             row,
@@ -180,7 +199,7 @@ class JStudiosSchoolRepository {
       await _database.transaction((txn) async {
         final current = <String, List<Map<String, Object?>>>{};
         for (final table in syncTables) {
-          current[table] = await txn.query(table);
+          current[table] = await _syncRows(txn, table);
         }
         if (JStudiosV080Snapshot(tables: current).fingerprint !=
             expectedLocalFingerprint) {
@@ -193,6 +212,9 @@ class JStudiosSchoolRepository {
         }
         for (final table in syncTables) {
           for (final row in tables[table]!) {
+            if (table == 'subjects') {
+              JStudiosSubject.decodeTerms(row['semesters']);
+            }
             await txn.insert(
               table,
               row,
@@ -231,8 +253,12 @@ class JStudiosSchoolRepository {
             col['name'] as String: col['type'] as String,
         };
         for (final row in tables[table]!) {
-          if (row.length != types.length ||
-              !row.keys.toSet().containsAll(types.keys)) {
+          if (table == 'subjects') {
+            JStudiosSubject.decodeTerms(row['semesters']);
+          }
+          final keys = row.keys.toSet();
+          if (table == 'subjects') keys.add('semesters');
+          if (keys.length != types.length || !keys.containsAll(types.keys)) {
             throw const FormatException('Invalid backup column set.');
           }
           for (final entry in row.entries) {
@@ -320,9 +346,15 @@ class JStudiosSchoolRepository {
               onPhase?.call('SQLite-Verbindung konfigurieren …');
               await db.execute('PRAGMA foreign_keys = ON');
             },
-            // Adds only new tables; user_version stays at 3 so the previous
+            // Additive schema changes only; user_version stays at 3 so the previous
             // application still reads existing school data after a rollback.
             onOpen: (db) async {
+              final columns = await db.rawQuery('PRAGMA table_info(subjects)');
+              if (!columns.any((c) => c['name'] == 'semesters')) {
+                await db.execute(
+                  'ALTER TABLE subjects ADD COLUMN semesters TEXT',
+                );
+              }
               onPhase?.call('Vorhandene SQLite-Tabellen prüfen …');
               final objects = await db.rawQuery(
                 "SELECT name FROM sqlite_master WHERE type IN ('table','index')",
@@ -504,8 +536,13 @@ class JStudiosSchoolRepository {
     return category;
   }
 
-  Future<int> addSubject(String name, {String category = 'regular'}) => _write(
+  Future<int> addSubject(
+    String name, {
+    String category = 'regular',
+    Set<String> semesters = const {},
+  }) => _write(
     () => _database.insert('subjects', {
+      'semesters': JStudiosSubject.encodeTerms(semesters),
       'name': _checkSubjectName(name),
       'category': _checkCategory(category),
       'created_at': DateTime.now().toUtc().toIso8601String(),
@@ -566,10 +603,16 @@ class JStudiosSchoolRepository {
     int id, {
     required String name,
     required String category,
+    Set<String>? semesters,
   }) => _write(() async {
     await _database.update(
       'subjects',
-      {'name': _checkSubjectName(name), 'category': _checkCategory(category)},
+      {
+        if (semesters != null)
+          'semesters': JStudiosSubject.encodeTerms(semesters),
+        'name': _checkSubjectName(name),
+        'category': _checkCategory(category),
+      },
       where: 'id = ?',
       whereArgs: [id],
     );

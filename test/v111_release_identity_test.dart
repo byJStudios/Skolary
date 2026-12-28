@@ -3,7 +3,7 @@ import 'package:schul_manager_2/core/app_version.dart';
 
 void main() {
   test('Stable identity keeps the package counter internal', () {
-    expect(JStudiosAppVersion.packageVersion, '1.1.1+103');
+    expect(JStudiosAppVersion.packageVersion, '1.1.1+104');
     if (!JStudiosAppVersion.nativePilotInspection &&
         (!JStudiosAppVersion.privateWebPreview ||
             JStudiosAppVersion.stableWebRelease)) {

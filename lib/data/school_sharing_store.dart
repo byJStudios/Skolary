@@ -77,6 +77,8 @@ extension SchoolSharing on JStudiosSchoolRepository {
           'id': ref,
           'name': row['name'],
           'category': row['category'],
+          if (subjects && row['semesters'] != null)
+            'semesters': row['semesters'],
           'teacher': subjects ? (defaults[id]?['teacher'] ?? '') : '',
           'room': subjects ? (defaults[id]?['room'] ?? '') : '',
           'subjectShort': subjects ? (labels[id]?['subject_short'] ?? '') : '',
@@ -178,6 +180,7 @@ extension SchoolSharing on JStudiosSchoolRepository {
           ? await txn.insert('subjects', {
               'name': name,
               'category': s['category'],
+              'semesters': s['semesters'],
               'created_at': now,
             })
           : -added;

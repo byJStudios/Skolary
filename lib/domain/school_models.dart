@@ -3,16 +3,41 @@ class JStudiosSubject {
     required this.id,
     required this.name,
     this.category = 'regular',
+    this.semesters = const {},
   });
 
   final int id;
   final String name;
   final String category;
+  static const terms = ['11.1', '11.2', '12.1', '12.2', '13.1', '13.2'];
+  final Set<String> semesters;
+  bool availableIn(String semester) =>
+      semesters.isEmpty || semesters.contains(semester);
+  static String? encodeTerms(Set<String> values) {
+    if (!terms.toSet().containsAll(values)) {
+      throw const FormatException('Unknown semester');
+    }
+    return values.isEmpty ? null : terms.where(values.contains).join(',');
+  }
+
+  static Set<String> decodeTerms(Object? raw) {
+    if (raw == null) return const {};
+    if (raw is! String || raw.length > 23) {
+      throw const FormatException('Invalid semesters');
+    }
+    final values = raw.split(',').toSet();
+    if (encodeTerms(values) != raw) {
+      throw const FormatException('Invalid semesters');
+    }
+    return Set.unmodifiable(values);
+  }
+
   bool get countsForReportAverage => category == 'regular';
 
   factory JStudiosSubject.fromRow(Map<String, Object?> row) => JStudiosSubject(
     id: row['id'] as int,
     name: row['name'] as String,
+    semesters: decodeTerms(row['semesters']),
     category: (row['category'] as String?) ?? 'regular',
   );
 }

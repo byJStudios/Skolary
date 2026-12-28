@@ -731,7 +731,13 @@ class _OverviewGridState extends State<_OverviewGrid>
                 ? math.max(0.0, original.row * step + shift.dy)
                 : card.row * step,
             width: card.columnSpan * pitch - 12,
-            height: card.rowSpan * step - 12,
+            // Keep whole grid rows reserved while sizing the panel to its content.
+            height:
+                automatic.contains(card.id) &&
+                    heights.containsKey(card.id) &&
+                    active == null
+                ? heights[card.id]! + 32
+                : card.rowSpan * step - 12,
             child: !editing
                 ? content
                 : CallbackShortcuts(

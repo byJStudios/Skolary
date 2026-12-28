@@ -914,8 +914,7 @@ class DeviceDiagnosticsPanel extends StatelessWidget {
       t(DiagnosticMessage.hardware): [
         if (d['architecture'] != null) '${d["architecture"]}',
         if (!web) 'CPU / SoC: ${d["cpu"] ?? t(DiagnosticMessage.unknown)}',
-        if (windows)
-          '${t(DiagnosticMessage.gpu)}: ${d["gpu"] ?? t(DiagnosticMessage.unknown)}',
+        '${t(DiagnosticMessage.gpu)}: ${d["gpu"] ?? t(DiagnosticMessage.unknown)}',
         if (web && d['cores'] != null)
           '${t(DiagnosticMessage.cores)}: ${d["cores"]}',
         if (d['ramMiB'] != null)

@@ -3,7 +3,7 @@ $ErrorActionPreference='Stop'
 function Read-SkolaryWebReleaseApproval {
  [CmdletBinding()]
  param([Parameter(Mandatory)][string]$Path,[Parameter(Mandatory)][string]$Commit,[Parameter(Mandatory)][string]$Release,[Parameter(Mandatory)][string]$LegalPin,[switch]$BuildReviewOnly)
- $v110=$Release -cin @('1.1.0+96','1.1.1+97','1.1.1+98','1.1.1+99','1.1.1+100','1.1.1+101','1.1.1+102','1.1.1+103')
+ $v110=$Release -cin @('1.1.0+96','1.1.1+97','1.1.1+98','1.1.1+99','1.1.1+100','1.1.1+101','1.1.1+102','1.1.1+103','1.1.1+104')
  $v100=$Release -cin @('1.0.1+81','1.0.2+82','1.0.3+83','1.0.4+84')
  if($Commit -cnotmatch '^[a-f0-9]{40}$' -or (!$v100 -and !$v110 -and $Release -cnotmatch '^0\.9\.0\+[1-9][0-9]*$') -or $LegalPin -cnotmatch '^[a-f0-9]{64}$'){throw 'Invalid release identity'}
  if(!(Test-Path -LiteralPath $Path -PathType Leaf) -or (Get-Item -LiteralPath $Path).Length -gt 8192){throw 'Explicit local release approval record required'}

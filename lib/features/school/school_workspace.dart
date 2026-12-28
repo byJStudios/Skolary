@@ -222,6 +222,7 @@ class _JStudiosV050SchoolWorkspaceState
       WorkspaceEditScope.run(context, () => _editSubjectImpl(original));
 
   Future<void> _editSubjectImpl([JStudiosSubject? original]) async {
+    final terms = {...?original?.semesters};
     var name = original?.name ?? '';
     var category = original?.category ?? 'regular';
     var teacher = original == null
@@ -260,6 +261,31 @@ class _JStudiosV050SchoolWorkspaceState
                       textCapitalization: TextCapitalization.sentences,
                       decoration: InputDecoration(labelText: _t('subjectName')),
                       onChanged: (value) => name = value,
+                    ),
+                    Text(_t('semester')),
+                    Wrap(
+                      spacing: 6,
+                      children: [
+                        for (final term in JStudiosSubject.terms)
+                          FilterChip(
+                            label: Text(term),
+                            selected: terms.isEmpty || terms.contains(term),
+                            onSelected: (selected) => update(() {
+                              if (terms.isEmpty) {
+                                terms.addAll(JStudiosSubject.terms);
+                              }
+                              if (selected) {
+                                terms.add(term);
+                              } else {
+                                terms.remove(term);
+                              }
+                              if (terms.length ==
+                                  JStudiosSubject.terms.length) {
+                                terms.clear();
+                              }
+                            }),
+                          ),
+                      ],
                     ),
                     const SizedBox(height: 6),
                     TextFormField(
@@ -377,6 +403,7 @@ class _JStudiosV050SchoolWorkspaceState
         subjectId = await _repository!.addSubject(
           result.$1,
           category: result.$2,
+          semesters: terms,
         );
       } else {
         subjectId = original.id;
@@ -384,6 +411,7 @@ class _JStudiosV050SchoolWorkspaceState
           original.id,
           name: result.$1,
           category: result.$2,
+          semesters: terms,
         );
       }
       final store = JStudiosV070Store(_repository!);
@@ -409,13 +437,21 @@ class _JStudiosV050SchoolWorkspaceState
       WorkspaceEditScope.run(context, () => _editGradeEntryImpl(original));
 
   Future<void> _editGradeEntryImpl([JStudiosGrade? original]) async {
-    if (_subjects.isEmpty) {
+    final choices = _subjects.where(
+      (s) =>
+          s.availableIn(original?.semester ?? _semester) ||
+          s.id == original?.subjectId,
+    );
+    if (choices.isEmpty) {
       ScaffoldMessenger.maybeOf(context)
           ?.showSnackBar(SnackBar(content: Text(_t('addSubjectFirst'))));
       return;
     }
     var subjectId =
-        original?.subjectId ?? _selectedSubjectId ?? _subjects.first.id;
+        original?.subjectId ??
+        (choices.any((s) => s.id == _selectedSubjectId)
+            ? _selectedSubjectId!
+            : choices.first.id);
     var kind = original?.kind ?? 'written';
     var gradeInput = original == null
         ? ''
@@ -446,7 +482,7 @@ class _JStudiosV050SchoolWorkspaceState
                       title: _t('subject'),
                       current: subjectId,
                       options: [
-                        for (final subject in _subjects)
+                        for (final subject in choices)
                           (subject.id, subject.name),
                       ],
                     );
@@ -1263,7 +1299,10 @@ class _JStudiosV050SchoolWorkspaceState
         if (_subjects.isEmpty)
           Text(_t('addSubjectFirst'))
         else
-          for (final subject in _subjects) _reportSubjectTile(subject),
+          for (final subject in _subjects)
+            if (subject.availableIn(_semester) ||
+                current.any((r) => r.subjectId == subject.id))
+              _reportSubjectTile(subject),
         if (current.isEmpty) ...[
           const SizedBox(height: 12),
           Text(_t('noOfficialGrades')),

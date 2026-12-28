@@ -1,4 +1,7 @@
 import 'dart:convert';
+
+import 'school_models.dart';
+
 import 'dart:typed_data';
 
 /// Deliberately separate from account backups and cloud snapshots. Only the
@@ -65,6 +68,7 @@ class SchoolSharePackage {
     final names = <String>{};
     for (final item in _list(root['subjects'], 250)) {
       final s = _object(item, {
+        if (item is Map && item.containsKey('semesters')) 'semesters',
         'id',
         'name',
         'category',
@@ -74,6 +78,7 @@ class SchoolSharePackage {
         'teacherShort',
         'color',
       });
+      JStudiosSubject.decodeTerms(s['semesters']);
       if (!ids.add(_int(s['id'], 1, 250)) ||
           !names.add(
             _text(s['name'], 80, required: true).trim().toLowerCase(),

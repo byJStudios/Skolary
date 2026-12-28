@@ -201,6 +201,7 @@ class _JStudiosV060OverviewState extends State<JStudiosV060Overview> {
         .toList();
     final scoredSubjects = <(JStudiosSubject, double)>[];
     for (final subject in _subjects) {
+      if (!subject.availableIn(_semester)) continue;
       final value = GradeCalculator.provisionalAverage(
         semesterGrades.where((grade) => grade.subjectId == subject.id),
       );
@@ -352,7 +353,7 @@ class _JStudiosV060OverviewState extends State<JStudiosV060Overview> {
                     _tile(
                       context,
                       Icons.book_outlined,
-                      '${_subjects.length}',
+                      '${_subjects.where((s) => s.availableIn(_semester)).length}',
                       _word('Fächer', 'Subjects'),
                     ),
                   ),
@@ -466,11 +467,16 @@ class _JStudiosV060OverviewState extends State<JStudiosV060Overview> {
                                             0.0,
                                             box.maxWidth,
                                           ),
-                                          child: Text(
-                                            label,
-                                            semanticsLabel: subject.name,
-                                            maxLines: 1,
-                                            overflow: TextOverflow.ellipsis,
+                                          child: FittedBox(
+                                            alignment: AlignmentDirectional
+                                                .centerStart,
+                                            fit: BoxFit.scaleDown,
+                                            child: Text(
+                                              label,
+                                              semanticsLabel: subject.name,
+                                              maxLines: 1,
+                                              softWrap: false,
+                                            ),
                                           ),
                                         ),
                                         if (!stacked) ...[
@@ -629,7 +635,7 @@ class _JStudiosV060OverviewState extends State<JStudiosV060Overview> {
           _tile(
             context,
             Icons.book_outlined,
-            '${_subjects.length}',
+            '${_subjects.where((s) => s.availableIn(_semester)).length}',
             _word('Fächer', 'Subjects'),
           ),
         ],

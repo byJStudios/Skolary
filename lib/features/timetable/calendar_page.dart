@@ -525,7 +525,15 @@ class _JStudiosV070CalendarState extends State<JStudiosV070Calendar> {
                       onPressed: () async {
                         final chosen = await JStudiosV075SubjectPicker.show(
                           ctx,
-                          subjects: _subjects,
+                          subjects: _subjects
+                              .where(
+                                (s) =>
+                                    s.availableIn(
+                                      widget.settings.defaultSemester,
+                                    ) ||
+                                    s.id == subjectId,
+                              )
+                              .toList(),
                           labels: _subjectLabels,
                           language: widget.settings.effectiveLanguage,
                           colors: _colors,
@@ -863,7 +871,15 @@ class _JStudiosV070CalendarState extends State<JStudiosV070Calendar> {
                       onPressed: () async {
                         final chosen = await JStudiosV075SubjectPicker.show(
                           ctx,
-                          subjects: _subjects,
+                          subjects: _subjects
+                              .where(
+                                (s) =>
+                                    s.availableIn(
+                                      widget.settings.defaultSemester,
+                                    ) ||
+                                    s.id == subjectId,
+                              )
+                              .toList(),
                           labels: _subjectLabels,
                           language: widget.settings.effectiveLanguage,
                           colors: _colors,

@@ -28,6 +28,39 @@ void main() {
         factory: ffi.databaseFactoryFfi,
       );
 
+  test('semester assignment preserves historical references and old snapshot shape', () async {
+    final repo = await open('terms');
+    final id = await repo.addSubject('Music');
+    await repo.addGrade(
+      subjectId: id,
+      gradeTenths: 17,
+      weight: 1,
+      kind: 'oral',
+      semester: '12.2',
+    );
+    final before = await repo.exportSyncTables();
+    expect(before['subjects']!.single.containsKey('semesters'), isFalse);
+    expect((await repo.subjects()).single.availableIn('12.2'), isTrue);
+    await repo.updateSubject(
+      id,
+      name: 'Music',
+      category: 'regular',
+      semesters: {'11.2', '11.1'},
+    );
+    await repo.close();
+    final reopened = await open('terms');
+    final subject = (await reopened.subjects()).single;
+    expect(subject.id, id);
+    expect(subject.availableIn('11.1'), isTrue);
+    expect(subject.availableIn('12.2'), isFalse);
+    expect((await reopened.grades()).single.subjectId, id);
+    expect(
+      (await reopened.exportSyncTables())['subjects']!.single['semesters'],
+      '11.1,11.2',
+    );
+    await reopened.close();
+  });
+
   test('Benutzer erhalten unterschiedliche SQLite-Dateien', () async {
     expect(
       JStudiosSchoolRepository.scopedFileName('tenant', 'alice'),

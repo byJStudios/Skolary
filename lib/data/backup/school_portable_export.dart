@@ -13,7 +13,7 @@ class SchoolPortableExport {
   static const format = 'skolary-portable-school-records-v1';
   static const maxJsonBytes = 16 * 1024 * 1024;
   static const columns = <String, List<String>>{
-    'subjects': ['id', 'name', 'created_at', 'category'],
+    'subjects': ['id', 'name', 'created_at', 'category', 'semesters'],
     'grades': [
       'id',
       'subject_id',
@@ -128,8 +128,10 @@ class SchoolPortableExport {
     for (final entry in tables.entries) {
       final fields = columns[entry.key]!;
       for (final row in entry.value) {
-        if (row.length != fields.length ||
-            !row.keys.toSet().containsAll(fields) ||
+        final keys = row.keys.toSet();
+        if (entry.key == 'subjects') keys.add('semesters');
+        if (keys.length != fields.length ||
+            !keys.containsAll(fields) ||
             row.values.any((v) => v != null && v is! String && v is! num)) {
           throw const FormatException('Unknown export column or type.');
         }

@@ -400,6 +400,7 @@ final class ProductAnalyticsJournal {
       final decoded = jsonDecode(raw);
       if (decoded is Map && decoded['consent'] == consentRevision) {
         await _prefs.remove(_key);
+        await _prefs.remove('jstudios.product.diagnostics.$accountScope');
       }
     } catch (_) {}
   });
@@ -412,7 +413,10 @@ final class ProductAnalyticsJournal {
       active: () => false,
       enabled: () => false,
     );
-    await journal._serial(() => journal._prefs.remove(journal._key));
+    await journal._serial(() async {
+      await journal._prefs.remove(journal._key);
+      await journal._prefs.remove('jstudios.product.diagnostics.$accountScope');
+    });
   }
 }
 
@@ -427,6 +431,7 @@ final class ProductAnalyticsTransport {
     this.client,
     this.diagnostics,
     this.diagnosticsBuild,
+    this.diagnosticScope,
     this.consentRevision,
   });
   final Uri endpoint;
@@ -436,6 +441,7 @@ final class ProductAnalyticsTransport {
   final http.Client? client;
   final Future<Map<String, Object>> Function()? diagnostics;
   final int? diagnosticsBuild;
+  final String? diagnosticScope;
   final String? consentRevision;
 
   Future<bool> send(ProductDailyReport report) async {
@@ -457,6 +463,8 @@ final class ProductAnalyticsTransport {
       if (!active() || !enabled() || bearer.isEmpty || bearer.length > 16384) {
         return false;
       }
+      final stamp =
+          '${report.day}.${report.build}.${report.installation}.$consentRevision';
       Map<String, Object>? details;
       if (diagnostics != null &&
           report.build == diagnosticsBuild &&
@@ -464,7 +472,14 @@ final class ProductAnalyticsTransport {
           consentRevision != null &&
           report.day == analyticsUtcDay(DateTime.now())) {
         try {
-          details = decodeDiagnostics(await diagnostics!());
+          final scope = diagnosticScope;
+          if (scope == null ||
+              await SharedPreferencesAsync().getString(
+                    'jstudios.product.diagnostics.$scope',
+                  ) !=
+                  stamp) {
+            details = decodeDiagnostics(await diagnostics!());
+          }
         } catch (_) {
           /* v2 remains valid */
         }
@@ -492,9 +507,25 @@ final class ProductAnalyticsTransport {
       }
       if (!active() || !enabled() || response.statusCode != 200) return false;
       final raw = jsonDecode(utf8.decode(bytes));
-      return raw is Map &&
+      final accepted =
+          raw is Map &&
           raw['result'] is Map &&
           raw['result']['accepted'] == true;
+      if (accepted &&
+          details != null &&
+          diagnosticScope != null &&
+          active() &&
+          enabled()) {
+        try {
+          await SharedPreferencesAsync().setString(
+            'jstudios.product.diagnostics.$diagnosticScope',
+            stamp,
+          );
+        } catch (_) {
+          /* A missing stamp only causes a retry. */
+        }
+      }
+      return accepted;
     } catch (_) {
       return false;
     } finally {
@@ -534,6 +565,7 @@ final class ProductAnalyticsSession {
     _transport = ProductAnalyticsTransport(
       diagnostics: diagnostics,
       diagnosticsBuild: build,
+      diagnosticScope: accountScope,
       endpoint: endpoint,
       token: token,
       active: lease,
