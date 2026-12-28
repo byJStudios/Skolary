@@ -963,7 +963,7 @@ class JStudiosV040Navigation extends StatelessWidget {
                 child: Scaffold(
                   // Retire the entire old dock/FAB animation state together.
                   // The globally keyed workspace keeps its navigation state.
-                  key: ValueKey(mode),
+                  key: ValueKey(compact),
                   appBar: compact || railCollapseController == null
                       ? PreferredSize(
                           preferredSize: Size.fromHeight(headerHeight),
