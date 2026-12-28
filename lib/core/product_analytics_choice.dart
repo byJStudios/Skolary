@@ -205,7 +205,7 @@ final class ProductAnalyticsChoiceController extends ChangeNotifier {
     unavailable = false;
   }
 
-  Future<void> refresh() async {
+  Future<void> refresh({bool initialize = false}) async {
     if (!_valid || busy) return;
     _retry?.cancel();
     _retry = null;
@@ -216,6 +216,9 @@ final class ProductAnalyticsChoiceController extends ChangeNotifier {
           pendingWithdrawal || (await _prefs.getBool(_pendingKey) ?? false);
       if (!_valid) return;
       var current = await request({'v': noticeVersion, 'action': 'get'});
+      if (_valid && initialize && !pendingWithdrawal && current.uninitialized) {
+        current = await request({'v': 2, 'action': 'initialize'});
+      }
       if (!_valid) return;
       _detailsRevision = await _prefs.getString(_detailsKey);
       if (!_valid) return;

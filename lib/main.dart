@@ -631,8 +631,7 @@ class _JStudiosAccessGateState extends State<JStudiosAccessGate>
                 );
                 // Legal acknowledgement alone is not analytics consent.
                 analyticsIntent =
-                    analyticsInitial?.revision != null &&
-                        intent?.analyticsChoice == analyticsInitial?.enabled
+                    intent?.analyticsChoice == analyticsInitial?.setupValue
                     ? null
                     : intent?.analyticsChoice;
                 return intent;
@@ -656,9 +655,11 @@ class _JStudiosAccessGateState extends State<JStudiosAccessGate>
             noticeVersion: 1,
           );
           try {
-            await controller.refresh().timeout(const Duration(seconds: 5));
-            // Earlier legal acceptance can predate the preference. Show the
-            // choice before initializing it, never infer a grant on timeout.
+            await controller
+                .refresh(initialize: choice == null)
+                .timeout(const Duration(seconds: 5));
+            // A later admission without a prior grant needs its own decision.
+            // A timeout or a recorded withdrawal never becomes a grant.
             if (choice == null &&
                 active() &&
                 controller.choice?.uninitialized == true) {

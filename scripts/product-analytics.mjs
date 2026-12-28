@@ -77,6 +77,19 @@ export async function createAnalytics(storage,env,clock,requireCurrent,requireAd
        const seat=requireAdmitted(principal);
        const current=choiceFor(seat);
        if(request.action==='get')return preferenceResult(current,request.v);
+       if(request.action==='initialize'){
+         // Owner confirmed prior basic consent for the existing users only.
+         // No approval by inference for later admissions or reused seats.
+         if(detailEnabled&&current.revision===null){
+           const cutoff=Date.parse('2026-12-28T18:14:00Z');
+           const member=rows('SELECT issued FROM recipients WHERE seat=?',seat)[0];
+           if(member?.issued>0&&member.issued<=cutoff){
+             const revision=hex(crypto.getRandomValues(new Uint8Array(16)));
+             sql.exec("INSERT INTO product_analytics_choice_v1(seat,enabled,revision,notice,changed,source,retention_days) VALUES (?,1,?,1,?,'owner_attested',30)",seat,revision,clock());
+           }
+         }
+         return preferenceResult(choiceFor(seat),request.v);
+       }
        if(request.revision!==current.revision)throw new Error('analytics_choice_changed');
        if(request.enabled&&!detailEnabled)throw new Error('analytics_disabled');
        // Idempotent repeated choice. Fresh random revision for a new grant
@@ -213,7 +226,7 @@ export async function createAnalytics(storage,env,clock,requireCurrent,requireAd
 // HTTP boundary is deliberately separate from the admin and admission paths.
 export function validatePreference(request){
  if(!request||typeof request!=='object'||Array.isArray(request)||![1,2].includes(request.v))throw new Error('invalid_analytics_preference');
- if(request.action==='get'&&Object.keys(request).length===2)return request;
+ if((request.action==='get'||(request.v===2&&request.action==='initialize'))&&Object.keys(request).length===2)return request;
  if(request.action==='set'&&Object.keys(request).length===4&&typeof request.enabled==='boolean'&&
     Object.hasOwn(request,'revision')&&(request.revision===null||(typeof request.revision==='string'&&/^[a-f0-9]{32}$/.test(request.revision))))return request;
  throw new Error('invalid_analytics_preference');

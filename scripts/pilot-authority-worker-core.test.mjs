@@ -799,3 +799,24 @@ test('owner OneDrive archive is separately granted, sealed, selectively revocabl
   await assert.rejects(admin('analytics_archive_keys',null,day),/analytics_archive_day/);
  }finally{f.db.close();}
 });
+
+test('b105 prior basic consent only for existing admissions, never for a withdrawal or a later admission',async()=>{
+ const tid='44444444-4444-4444-8444-444444444444',f=await fixture(tid);
+ try{
+  let time=Date.parse('2026-12-28T17:00:00Z');
+  const registry=await createRegistry(f.storage,{...f.env,SKOLARY_ADMISSION_ENABLED:'true',SKOLARY_ADMISSION_DIRECTORY_ENABLED:'true',SKOLARY_ANALYTICS_ENABLED:'true',SKOLARY_ANALYTICS_DETAIL_ENABLED:'true'},()=>time);
+  const oid='11111111-1111-4111-8111-111111111111', other='22222222-2222-4222-8222-222222222222';
+  const user={tenant:tid,oid,member:true,expires:now+60000};
+  await registry.execute(await f.command('approve_directory','old@example.invalid',[0,oid],{time}));
+  time=now;
+  const init={v:2,action:'initialize'};
+  const a=await registry.analyticsPreference(user,init);
+  assert.equal(a.enabled,true);
+  assert.equal(a.retentionDays,30);
+  assert.deepEqual(await registry.analyticsPreference(user,init),a);
+  const off=await registry.analyticsPreference(user,{v:2,action:'set',enabled:false,revision:a.revision});
+  assert.deepEqual(await registry.analyticsPreference(user,init),off);
+  await registry.execute(await f.command('approve_directory','new@example.invalid',[1,other]));
+  assert.equal((await registry.analyticsPreference({...user,oid:other},init)).revision,null);
+ }finally{f.db.close();}
+});

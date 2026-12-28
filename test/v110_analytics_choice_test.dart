@@ -42,6 +42,14 @@ void main() {
           foreground: () => true,
           noticeVersion: v,
           request: (r) async {
+            if (r['action'] == 'initialize') {
+              expect(server.revision, isNull);
+              server = const ProductAnalyticsChoice(
+                available: true,
+                enabled: true,
+                revision: old,
+              );
+            }
             if (r['action'] == 'set') {
               expect(r['revision'], server.revision);
               server = ProductAnalyticsChoice(
@@ -54,8 +62,8 @@ void main() {
           },
         );
     var c = open(1);
-    await c.refresh();
-    await c.change(server.setupValue!);
+    await c.refresh(initialize: true);
+    expect(c.permits(old), true);
     c.dispose();
     c = open(2);
     await c.refresh();
@@ -66,7 +74,7 @@ void main() {
     await c.change(false);
     c.dispose();
     c = open(2);
-    await c.refresh();
+    await c.refresh(initialize: true);
     expect(c.choice!.setupValue, false);
     expect(c.detailsAllowed, false);
     expect(c.permits(old), false);
