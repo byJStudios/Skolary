@@ -108,7 +108,7 @@ try{
  $record.legalSha256='93326ac31049e2767ea12dc986b11650bc8359c7c4bb889959a2a3bd2b4ec080';Save
  Reject {Read-SkolaryWebReleaseApproval -Path $path -Commit $c -Release $v -LegalPin $record.legalSha256}
  # A v1.1.0 build review is not publication permission.
- $v='1.1.1+104';$h='b'*64
+ $v='1.1.1+105';$h='b'*64
  $record=[ordered]@{schema=6;purpose='skolary-v110-web-build-review';sourceCommit=$c;release=$v;legalSha256=$h;sourceReviewed=$true;legalReviewed=$true;profileCasReviewed=$true;analyticsNoticeReviewed=$true}
  Save
  $result=Read-SkolaryWebReleaseApproval -Path $path -Commit $c -Release $v -LegalPin $h -BuildReviewOnly

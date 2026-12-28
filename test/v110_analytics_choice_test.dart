@@ -20,6 +20,58 @@ void main() {
     () => SharedPreferencesAsyncPlatform.instance =
         InMemorySharedPreferencesAsync.empty(),
   );
+  test('setup default, restart, separate details and withdrawal', () async {
+    var server = const ProductAnalyticsChoice(
+      available: true,
+      enabled: false,
+      revision: null,
+    );
+    expect(server.setupValue, true);
+    expect(
+      const ProductAnalyticsChoice(
+        available: false,
+        enabled: false,
+        revision: null,
+      ).setupValue,
+      isNull,
+    );
+    ProductAnalyticsChoiceController open(int v) =>
+        ProductAnalyticsChoiceController(
+          accountScope: 'b' * 64,
+          active: () => true,
+          foreground: () => true,
+          noticeVersion: v,
+          request: (r) async {
+            if (r['action'] == 'set') {
+              expect(r['revision'], server.revision);
+              server = ProductAnalyticsChoice(
+                available: true,
+                enabled: r['enabled'] == true,
+                revision: r['enabled'] == true ? old : next,
+              );
+            }
+            return server;
+          },
+        );
+    var c = open(1);
+    await c.refresh();
+    await c.change(server.setupValue!);
+    c.dispose();
+    c = open(2);
+    await c.refresh();
+    expect(c.permits(old), true);
+    expect(c.detailsAllowed, false);
+    await c.change(true);
+    expect(c.detailsAllowed, true);
+    await c.change(false);
+    c.dispose();
+    c = open(2);
+    await c.refresh();
+    expect(c.choice!.setupValue, false);
+    expect(c.detailsAllowed, false);
+    expect(c.permits(old), false);
+    c.dispose();
+  });
   test(
     'choice starts off; only explicit request grants; short lease fails closed',
     () async {

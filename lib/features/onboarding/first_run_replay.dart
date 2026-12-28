@@ -71,7 +71,7 @@ class _FirstRunReplayState extends State<FirstRunReplay> {
         fullscreen: true,
         previewOnly: true,
         analyticsChoiceAvailable: ProductAnalyticsPolicy.canCollect(),
-        analyticsInitial: false,
+        analyticsInitial: true,
         palette: firstRunPalette(_choice?.preset),
         step: 4,
       );

@@ -60,6 +60,7 @@ import 'data/sync/revision_probe_transport.dart';
 import 'data/sync/revision_startup_policy.dart';
 import 'data/storage/sqlite_sync_storage.dart';
 import 'domain/sync/snapshot_protocol.dart';
+import 'features/profile/analytics_choice_dialog.dart';
 import 'features/profile/profile_editor.dart';
 import 'features/profile/profile_conflict_dialog.dart';
 import 'features/settings/revision_sync_panel.dart';
@@ -154,6 +155,7 @@ class _JStudiosAccessGateState extends State<JStudiosAccessGate>
   ProductAnalyticsSession? _productAnalytics;
   ProductAnalyticsChoiceController? _analyticsChoice;
   OwnerAnalyticsArchiveSync? _ownerArchive;
+  bool _sessionDetails = false;
   String? _analyticsSessionRevision;
   String? _analyticsCleanupKey;
   bool _profileSyncLoadFailed = false;
@@ -617,7 +619,7 @@ class _JStudiosAccessGateState extends State<JStudiosAccessGate>
                 final intent = await LegalAcceptanceDialog.open(
                   navigator.context,
                   analyticsChoiceAvailable: _analyticsEligible,
-                  analyticsInitial: analyticsInitial?.enabled,
+                  analyticsInitial: analyticsInitial?.setupValue,
                   bundle: bundle,
                   language: language,
                   fullscreen: _firstLanguageEnabled && savedTheme == null,
@@ -627,13 +629,18 @@ class _JStudiosAccessGateState extends State<JStudiosAccessGate>
                       : firstRunPalette(_earlyChoice?.preset),
                   step: _earlyChoice == null ? 3 : 4,
                 );
-                analyticsIntent = intent?.analyticsChoice;
+                analyticsIntent =
+                    intent?.analyticsChoice ??
+                    (intent != null && analyticsInitial?.uninitialized == true
+                        ? true
+                        : null);
                 return intent;
               },
             );
       if (result == LegalEntryOutcome.accepted && active()) {
-        final choice = analyticsIntent;
-        if (choice != null && _analyticsEligible) {
+        var choice = analyticsIntent;
+        if (_analyticsEligible &&
+            (choice != null || analyticsInitial == null)) {
           final transport = ProductAnalyticsChoiceTransport(
             endpoint: Uri.parse(AccessControl.centralAuthorityEndpoint)
                 .replace(path: '/v1/analytics/preference'),
@@ -645,11 +652,27 @@ class _JStudiosAccessGateState extends State<JStudiosAccessGate>
             request: transport.request,
             active: active,
             foreground: () => true,
-            noticeVersion: 2,
+            noticeVersion: 1,
           );
           try {
-            await controller.refresh();
-            if (active() &&
+            await controller.refresh().timeout(const Duration(seconds: 5));
+            // Earlier legal acceptance can predate the preference. Show the
+            // choice before initializing it, never infer a grant on timeout.
+            if (choice == null &&
+                active() &&
+                controller.choice?.uninitialized == true) {
+              final nav = _loginNavigator.currentState;
+              if (nav != null && nav.mounted) {
+                analyticsInitial = controller.choice;
+                choice = await AnalyticsDisclosure.select(
+                  nav.context,
+                  language,
+                  current: true,
+                );
+              }
+            }
+            if (choice != null &&
+                active() &&
                 (!choice ||
                     (analyticsInitial != null &&
                         controller.choice?.revision ==
@@ -1303,7 +1326,9 @@ class _JStudiosAccessGateState extends State<JStudiosAccessGate>
         return;
       }
       if (revision == null || !controller.permits(revision)) return;
-      if (_analyticsSessionRevision == revision && _productAnalytics != null) {
+      if (_sessionDetails == controller.detailsAllowed &&
+          _analyticsSessionRevision == revision &&
+          _productAnalytics != null) {
         if (recovered) unawaited(_productAnalytics!.flush());
         return;
       }
@@ -1320,12 +1345,15 @@ class _JStudiosAccessGateState extends State<JStudiosAccessGate>
           enabled: () => controller.permits(revision),
           consentRevision: revision,
           deviceProvider: () => readProductDevice(platform),
-          diagnostics: const bool.fromEnvironment('SKOLARY_DEVICE_DIAGNOSTICS')
+          diagnostics:
+              controller.detailsAllowed &&
+                  const bool.fromEnvironment('SKOLARY_DEVICE_DIAGNOSTICS')
               ? ProductDiagnosticsReader(platform).read
               : null,
           channel: productChannelForBuild(platform),
           foreground: foreground,
         );
+        _sessionDetails = controller.detailsAllowed;
         _analyticsSessionRevision = revision;
         _productAnalytics = session;
         _revisionOwner?.center.setAnalyticsResult(

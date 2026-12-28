@@ -166,44 +166,77 @@ class AnalyticsSettingsTile extends StatelessWidget {
     builder: (context, _) {
       final choice = controller.choice;
       final enabled = choice?.enabled == true && !controller.pendingWithdrawal;
-      return SwitchListTile(
-        key: const ValueKey('about-analytics-switch'),
-        contentPadding: EdgeInsets.zero,
-        secondary: const Icon(Icons.bar_chart_outlined),
-        title: Text(AnalyticsChoiceDialog.label(language)),
-        subtitle: Text(
-          AnalyticsStrings(language)(
-            controller.pendingWithdrawal
-                ? AnalyticsMessage.withdrawalPending
-                : controller.busy && (choice == null || controller.unavailable)
-                ? AnalyticsMessage.checking
-                : controller.unavailable || choice == null
-                ? AnalyticsMessage.unavailable
-                : enabled
-                ? AnalyticsMessage.enabled
-                : AnalyticsMessage.off,
+      return Column(
+        children: [
+          SwitchListTile(
+            key: const ValueKey('about-analytics-switch'),
+            contentPadding: EdgeInsets.zero,
+            secondary: const Icon(Icons.bar_chart_outlined),
+            title: Text(AnalyticsChoiceDialog.label(language)),
+            subtitle: Text(
+              AnalyticsStrings(language)(
+                controller.pendingWithdrawal
+                    ? AnalyticsMessage.withdrawalPending
+                    : controller.busy &&
+                          (choice == null || controller.unavailable)
+                    ? AnalyticsMessage.checking
+                    : controller.unavailable || choice == null
+                    ? AnalyticsMessage.unavailable
+                    : enabled
+                    ? AnalyticsMessage.enabled
+                    : AnalyticsMessage.off,
+              ),
+            ),
+            value: enabled,
+            onChanged: controller.busy || controller.pendingWithdrawal
+                ? null
+                : (value) async {
+                    if (!value) {
+                      await controller.change(false);
+                      return;
+                    }
+                    if (controller.unavailable || choice?.available != true) {
+                      await controller.refresh();
+                      return;
+                    }
+                    final agreed = await AnalyticsDisclosure.select(
+                      context,
+                      language,
+                    );
+                    if (context.mounted && agreed == true) {
+                      await controller.change(true);
+                    }
+                  },
           ),
-        ),
-        value: enabled,
-        onChanged: controller.busy || controller.pendingWithdrawal
-            ? null
-            : (value) async {
-                if (!value) {
-                  await controller.change(false);
-                  return;
-                }
-                if (controller.unavailable || choice?.available != true) {
-                  await controller.refresh();
-                  return;
-                }
-                final agreed = await AnalyticsDisclosure.select(
-                  context,
-                  language,
-                );
-                if (context.mounted && agreed == true) {
-                  await controller.change(true);
-                }
-              },
+          if (enabled &&
+              !controller.detailsAllowed &&
+              controller.noticeVersion == 2)
+            TextButton(
+              onPressed: controller.busy || controller.unavailable
+                  ? null
+                  : () async {
+                      final revision = choice?.revision;
+                      final agreed = await AnalyticsDisclosure.select(
+                        context,
+                        language,
+                      );
+                      if (context.mounted &&
+                          agreed == true &&
+                          controller.choice?.revision == revision) {
+                        await controller.change(true);
+                      }
+                    },
+              child: Text(switch (language) {
+                'de' => 'Erweiterte Gerätedaten freigeben',
+                'lb' => 'Erweidert Gerätedonnéeë fräiginn',
+                'ru' => 'Разрешить расширенные данные об устройстве',
+                'pl' => 'Zezwól na rozszerzone dane urządzenia',
+                'tr' => 'Ayrıntılı cihaz verilerine izin ver',
+                'uk' => 'Дозволити розширені дані про пристрій',
+                _ => 'Allow extended device data',
+              }),
+            ),
+        ],
       );
     },
   );

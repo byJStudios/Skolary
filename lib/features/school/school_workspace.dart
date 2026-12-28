@@ -222,7 +222,7 @@ class _JStudiosV050SchoolWorkspaceState
       WorkspaceEditScope.run(context, () => _editSubjectImpl(original));
 
   Future<void> _editSubjectImpl([JStudiosSubject? original]) async {
-    final terms = {...?original?.semesters};
+    final terms = {if (original == null) _semester else ...original.semesters};
     var name = original?.name ?? '';
     var category = original?.category ?? 'regular';
     var teacher = original == null

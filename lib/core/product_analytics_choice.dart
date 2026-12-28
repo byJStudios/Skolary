@@ -18,6 +18,9 @@ final class ProductAnalyticsChoice {
   final bool available, enabled;
   final String? revision;
   final int retentionDays;
+
+  bool get uninitialized => available && revision == null;
+  bool? get setupValue => available ? enabled || uninitialized : null;
   factory ProductAnalyticsChoice.fromJson(Object? raw) {
     if (raw is! Map ||
         ![1, 2].contains(raw['v']) ||
@@ -131,6 +134,12 @@ final class ProductAnalyticsChoiceController extends ChangeNotifier {
   final SharedPreferencesAsync _prefs;
   final DateTime Function() _clock;
   String get _pendingKey => 'jstudios.product.analytics.withdraw.$accountScope';
+  String get _detailsKey => 'jstudios.product.details.v105.$accountScope';
+  String? _detailsRevision;
+  bool get detailsAllowed =>
+      choice?.enabled == true &&
+      choice?.revision != null &&
+      choice?.revision == _detailsRevision;
   ProductAnalyticsChoice? choice;
   DateTime? _confirmedAt;
   bool busy = false,
@@ -208,8 +217,10 @@ final class ProductAnalyticsChoiceController extends ChangeNotifier {
       if (!_valid) return;
       var current = await request({'v': noticeVersion, 'action': 'get'});
       if (!_valid) return;
+      _detailsRevision = await _prefs.getString(_detailsKey);
+      if (!_valid) return;
       if (pendingWithdrawal) {
-        if (current.enabled) {
+        if (current.enabled || current.uninitialized) {
           current = await request({
             'v': noticeVersion,
             'action': 'set',
@@ -274,6 +285,10 @@ final class ProductAnalyticsChoiceController extends ChangeNotifier {
         pendingWithdrawal = false;
       }
       _accept(result);
+      if (enabled && noticeVersion == 2 && result.revision != null) {
+        await _prefs.setString(_detailsKey, result.revision!);
+        if (_valid) _detailsRevision = result.revision;
+      }
     } catch (error) {
       debugPrint('SKOLARY_ANALYTICS preference_failed ${error.runtimeType}');
       _confirmedAt = null;
