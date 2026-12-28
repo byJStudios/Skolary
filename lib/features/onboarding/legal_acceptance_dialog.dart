@@ -282,11 +282,7 @@ class _LegalAcceptanceDialogState extends State<LegalAcceptanceDialog> {
                   uiLanguage: widget.language,
                   termsAccepted: true,
                   privacyAcknowledged: true,
-                  analyticsChoice:
-                      widget.previewOnly ||
-                          _analyticsChoice == widget.analyticsInitial
-                      ? null
-                      : _analyticsChoice,
+                  analyticsChoice: widget.previewOnly ? null : _analyticsChoice,
                 ),
               )
             : null,

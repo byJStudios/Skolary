@@ -629,18 +629,19 @@ class _JStudiosAccessGateState extends State<JStudiosAccessGate>
                       : firstRunPalette(_earlyChoice?.preset),
                   step: _earlyChoice == null ? 3 : 4,
                 );
+                // Legal acknowledgement alone is not analytics consent.
                 analyticsIntent =
-                    intent?.analyticsChoice ??
-                    (intent != null && analyticsInitial?.uninitialized == true
-                        ? true
-                        : null);
+                    analyticsInitial?.revision != null &&
+                        intent?.analyticsChoice == analyticsInitial?.enabled
+                    ? null
+                    : intent?.analyticsChoice;
                 return intent;
               },
             );
       if (result == LegalEntryOutcome.accepted && active()) {
         var choice = analyticsIntent;
         if (_analyticsEligible &&
-            (choice != null || analyticsInitial == null)) {
+            (choice != null || analyticsInitial?.revision == null)) {
           final transport = ProductAnalyticsChoiceTransport(
             endpoint: Uri.parse(AccessControl.centralAuthorityEndpoint)
                 .replace(path: '/v1/analytics/preference'),

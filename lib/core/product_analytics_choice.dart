@@ -246,7 +246,7 @@ final class ProductAnalyticsChoiceController extends ChangeNotifier {
     }
   }
 
-  Future<void> change(bool enabled) async {
+  Future<void> change(bool enabled, {bool allowDetails = false}) async {
     if (!_valid || busy) return;
     if (enabled &&
         (choice?.available != true || pendingWithdrawal || unavailable)) {
@@ -285,7 +285,10 @@ final class ProductAnalyticsChoiceController extends ChangeNotifier {
         pendingWithdrawal = false;
       }
       _accept(result);
-      if (enabled && noticeVersion == 2 && result.revision != null) {
+      if (enabled &&
+          allowDetails &&
+          noticeVersion == 2 &&
+          result.revision != null) {
         await _prefs.setString(_detailsKey, result.revision!);
         if (_valid) _detailsRevision = result.revision;
       }

@@ -61,7 +61,7 @@ void main() {
     await c.refresh();
     expect(c.permits(old), true);
     expect(c.detailsAllowed, false);
-    await c.change(true);
+    await c.change(true, allowDetails: true);
     expect(c.detailsAllowed, true);
     await c.change(false);
     c.dispose();

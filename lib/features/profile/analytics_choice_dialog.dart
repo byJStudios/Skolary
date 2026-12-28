@@ -223,7 +223,7 @@ class AnalyticsSettingsTile extends StatelessWidget {
                       if (context.mounted &&
                           agreed == true &&
                           controller.choice?.revision == revision) {
-                        await controller.change(true);
+                        await controller.change(true, allowDetails: true);
                       }
                     },
               child: Text(switch (language) {
