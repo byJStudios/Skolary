@@ -570,6 +570,24 @@ class CentralPilotAdminClient {
     await _execute(key, 'analytics_owner_choice_v2', email, oid),
   );
 
+  Future<void> eraseAnalyticsConfirmed(
+    SimpleKeyPair key,
+    String email,
+    String oid,
+    String revision,
+  ) async {
+    final raw = await _execute(key, 'analytics_erase_confirmed', email, [
+      oid,
+      revision,
+    ]);
+    if (raw.length != 3 ||
+        raw['v'] != 1 ||
+        raw['erased'] != true ||
+        raw['enabled'] != false) {
+      throw StateError('Analytics erasure not verified');
+    }
+  }
+
   Future<({bool recorded, bool enabled})> confirmPriorAnalyticsConsent(
     SimpleKeyPair key,
     String email,

@@ -1,6 +1,6 @@
 // Owner-only archive, separate from 30/90-day live analytics.
 // Per-account/day keys remain at the authority; OneDrive receives ciphertext.
-// A withdrawal removes the active decryption capability even while owner
+// An explicit Owner erasure removes the active decryption capability even while owner
 // devices are offline. Recovery history is subject to provider retention.
 const DAY=86400000;
 const hex=b=>Array.from(new Uint8Array(b),v=>v.toString(16).padStart(2,'0')).join('');
@@ -11,19 +11,16 @@ const domain='skolary-analytics-archive-v1';
 export function createAnalyticsArchive({storage,enabled,clock,requireCurrent,scheduleCleanup,METRICS}) {
  const sql=storage.sql,rows=(q,...v)=>sql.exec(q,...v).toArray(),today=()=>Math.floor(clock()/DAY);
  const exists=()=>rows("SELECT name FROM sqlite_master WHERE type='table' AND name='product_archive_keys_v1'").length===1;
- const active=' JOIN product_archive_grants_v1 g ON g.seat=k.seat AND g.revision=k.revision JOIN product_analytics_choice_v1 c ON c.seat=k.seat AND c.revision=g.revision';
- const eligible=' FROM product_daily_v1 d JOIN product_archive_grants_v1 g ON g.seat=d.seat AND d.day>=g.first_day JOIN product_analytics_choice_v1 c ON c.seat=d.seat AND c.revision=g.revision JOIN account_bindings b ON b.seat=d.seat JOIN recipients r ON r.seat=d.seat JOIN permanent_approvals p ON p.seat=d.seat WHERE d.retention_days=90 AND d.day+d.retention_days>?';
+ const active=' JOIN product_archive_grants_v1 g ON g.seat=k.seat AND g.revision=k.revision JOIN product_analytics_choice_v1 c ON c.seat=k.seat AND coalesce(c.generation,c.revision)=g.revision';
+ const eligible=' FROM product_daily_v1 d JOIN product_archive_grants_v1 g ON g.seat=d.seat AND d.day>=g.first_day JOIN product_analytics_choice_v1 c ON c.seat=d.seat AND coalesce(c.generation,c.revision)=g.revision JOIN account_bindings b ON b.seat=d.seat JOIN recipients r ON r.seat=d.seat JOIN permanent_approvals p ON p.seat=d.seat WHERE d.retention_days=90 AND d.day+d.retention_days>?';
  function initialize(){
   if(!enabled)return;
   sql.exec('CREATE TABLE IF NOT EXISTS product_archive_grants_v1 (seat INTEGER PRIMARY KEY CHECK(seat BETWEEN 1 AND 100), revision TEXT NOT NULL, first_day INTEGER NOT NULL) STRICT');
   sql.exec('CREATE TABLE IF NOT EXISTS product_archive_keys_v1 (seat INTEGER NOT NULL CHECK(seat BETWEEN 1 AND 100), day INTEGER NOT NULL, revision TEXT NOT NULL, id TEXT NOT NULL UNIQUE, secret TEXT NOT NULL, PRIMARY KEY(seat,day,revision)) STRICT');
  }
  function erase(seat){if(exists()){sql.exec('DELETE FROM product_archive_keys_v1 WHERE seat=?',seat);sql.exec('DELETE FROM product_archive_grants_v1 WHERE seat=?',seat);}}
- // A pause rotates upload authority without changing the historical grant.
- function rotate(seat,previous,next){
-   if(!exists()||!previous)return;
-   sql.exec('UPDATE product_archive_keys_v1 SET revision=? WHERE seat=? AND revision=?',next,seat,previous);
-   sql.exec('UPDATE product_archive_grants_v1 SET revision=? WHERE seat=? AND revision=?',next,seat,previous);
+ function hasData(seat){
+  return exists() && ['product_archive_grants_v1','product_archive_keys_v1'].some(table=>rows('SELECT 1 FROM '+table+' WHERE seat=? LIMIT 1',seat).length);
  }
  function prune(){if(exists())sql.exec('DELETE FROM product_archive_keys_v1 WHERE day+365<=?',today());}
  function nextDeadline(){if(!exists())return null;const day=rows('SELECT min(day+365) AS n FROM product_archive_keys_v1')[0].n;return day===null?null:day*DAY;}
@@ -31,7 +28,7 @@ export function createAnalyticsArchive({storage,enabled,clock,requireCurrent,sch
   if(!enabled)throw new Error('analytics_archive_disabled');
   const current=rows('SELECT revision,first_day FROM product_archive_grants_v1 WHERE seat=?',seat)[0];
   if(current?.revision===revision)return false;
-  erase(seat);
+  if(hasData(seat))throw new Error('analytics_choice_changed');
   sql.exec('INSERT INTO product_archive_grants_v1(seat,revision,first_day) VALUES (?,?,?)',seat,revision,today()+1);
   return true;
  }
@@ -43,7 +40,7 @@ export function createAnalyticsArchive({storage,enabled,clock,requireCurrent,sch
   return {v:1,enabled:true,today:day,
    availableDays:rows('SELECT DISTINCT d.day'+eligible+' AND d.day BETWEEN ? AND ? ORDER BY d.day',day,day-89,day-2).map(r=>r.day),
    keyDays:rows('SELECT DISTINCT k.day FROM product_archive_keys_v1 k'+active+' WHERE k.day+365>? ORDER BY k.day',day).map(r=>r.day),
-   grants:rows('SELECT b.oid,g.revision,g.first_day AS firstDay FROM product_archive_grants_v1 g JOIN product_analytics_choice_v1 c ON c.seat=g.seat AND c.revision=g.revision JOIN account_bindings b ON b.seat=g.seat JOIN permanent_approvals p ON p.seat=g.seat ORDER BY b.oid')};
+   grants:rows('SELECT b.oid,c.revision,g.first_day AS firstDay FROM product_archive_grants_v1 g JOIN product_analytics_choice_v1 c ON c.seat=g.seat AND coalesce(c.generation,c.revision)=g.revision JOIN account_bindings b ON b.seat=g.seat JOIN permanent_approvals p ON p.seat=g.seat ORDER BY b.oid')};
  }
  function validDay(day,maximumAge){return Number.isSafeInteger(day)&&day>=today()-maximumAge+1&&day<=today()-2;}
  function keys(day){
@@ -83,5 +80,5 @@ export function createAnalyticsArchive({storage,enabled,clock,requireCurrent,sch
   // Do not return blocks for a withdrawal that raced the export.
   return {v:1,day,blocks:blocks.filter(b=>current.has(b.id)).sort((a,b)=>a.id.localeCompare(b.id))};
  }
- return {initialize,erase,rotate,prune,nextDeadline,grant,status,keys,exportDay,enabled};
+ return {initialize,erase,hasData,prune,nextDeadline,grant,status,keys,exportDay,enabled};
 }

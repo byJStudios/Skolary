@@ -560,7 +560,11 @@ test('synthetic analytics uses actual HTTP, verified token, registry and owner s
   await disabled.pruneAnalytics();
   assert.equal(f.db.prepare('SELECT count(*) AS n FROM product_daily_v1').get().n,23);
   const roster=await admin('approval_list');
-  await disabled.execute(await f.command('revoke','synthetic@example.invalid',roster.revision));
+  const revoke=await f.command('revoke','synthetic@example.invalid',roster.revision);
+  await assert.rejects(disabled.execute(revoke),/analytics_history_present/);
+  assert.equal(f.db.prepare('SELECT count(*) AS n FROM product_daily_v1').get().n,23);
+  await admin('analytics_erase_confirmed','synthetic@example.invalid',[oid,preference.revision]);
+  await disabled.execute(revoke);
   assert.equal(f.db.prepare('SELECT count(*) AS n FROM product_daily_v1').get().n,0);
   await assert.rejects(registry.ingestAnalytics(principal,synthetic),/admission_denied/);
  }finally{f.db.close();}
@@ -633,7 +637,7 @@ test('named device analytics joins current approved identity, rejects disabled a
   assert.equal(withdrawn.enabled,false);
   assert.notEqual(withdrawn.revision,consent);
   await assert.rejects(admin(registry,'analytics_confirm_prior',email,[oid,consent]),/analytics_choice_changed/);
-  assert.equal(f.db.prepare('SELECT source FROM product_analytics_choice_v1 WHERE seat=1').get().source,'account');
+  assert.equal(f.db.prepare('SELECT source FROM product_analytics_choice_v1 WHERE seat=1').get().source,'owner_attested');
   await assert.rejects(registry.ingestAnalytics(principal,{...report,consent}),/analytics_consent_required/);
   await assert.rejects(registry.analyticsPreference(principal,{v:1,action:'set',enabled:true,revision:consent}),/analytics_choice_changed/);
   assert.deepEqual(await admin(registry,'analytics_owner_choice',email,oid),withdrawn);
@@ -644,6 +648,8 @@ test('named device analytics joins current approved identity, rejects disabled a
   assert.equal(f.db.prepare('SELECT source FROM product_analytics_choice_v1 WHERE seat=1').get().source,'owner_attested');
   await assert.rejects(registry.ingestAnalytics(principal,{...report,consent}),/analytics_consent_required/);
   await registry.ingestAnalytics(principal,{...report,consent:renewed.revision});
+  await assert.rejects(admin(registry,'revoke',email,2),/analytics_history_present/);
+  await admin(registry,'analytics_erase_confirmed',email,[oid,renewed.revision]);
   await admin(registry,'revoke',email,2);
   await assert.rejects(admin(registry,'analytics_devices',email,oid),/analytics_account_denied/);
   assert.equal((await admin(registry,'analytics_accounts')).accounts.length,1);
@@ -725,7 +731,7 @@ test('dashboard counts two identical models as separate installations and one ac
   await assert.rejects(admin('analytics_dashboard',null,365),/invalid_analytics_range/);
   await assert.rejects(admin('analytics_dashboard',null,7,{key:f.authority.privateKey}),/unauthorized/);
   await registry.analyticsPreference(principal,{v:2,action:'set',enabled:false,revision:choice.revision});
-  assert.equal((await admin('analytics_dashboard',null,90)).activeAccounts,0);
+  assert.equal((await admin('analytics_dashboard',null,90)).activeAccounts,1);
   assert.equal((await admin('analytics_roster')).accounts[0].enabled,false);
   assert.ok((await admin('analytics_roster')).accounts[0].revision);
  }finally{f.db.close();}
@@ -760,7 +766,7 @@ test('owner OneDrive archive is separately granted, sealed, selectively revocabl
   clock+=86400000;
   const day=utcDay(clock);
   await registry.ingestAnalytics(principal(oid),report(old.revision));
-  await registry.ingestAnalytics(principal(oid),report(old.revision,'b'.repeat(32)));
+  await registry.ingestAnalytics(principal(oid),{...report(old.revision,'b'.repeat(32)),platform:'windows',channel:'windows',build:106,counts:Object.fromEntries(METRICS.map(k=>[k,2]))});
   await registry.ingestAnalytics(principal(oid2),report(old2.revision));
   await assert.rejects(admin('analytics_archive_day',null,day),/analytics_archive_day/);
   clock+=2*86400000;
@@ -783,16 +789,49 @@ test('owner OneDrive archive is separately granted, sealed, selectively revocabl
   assert.deepEqual((await admin('analytics_archive_day',null,day)).blocks.map(v=>v.id),encrypted.blocks.map(v=>v.id));
   const file=process.env.SKOLARY_SYNTHETIC_ARCHIVE_FIXTURE;
   if(file){const {writeFileSync}=await import('node:fs');writeFileSync(file,JSON.stringify({status:await admin('analytics_archive_status'),encrypted,keyset}));}
-  const toggle=(enabled,revision)=>registry.analyticsPreference(principal(oid),{v:2,action:'toggle',enabled,revision});
-  const paused=await toggle(false,old.revision);
-  assert.equal(paused.enabled,false);
-  assert.deepEqual(await admin('analytics_archive_keys',null,day),keyset);
-  await assert.rejects(admin('analytics_confirm_prior_v3',owner,[oid,old.revision]),/analytics_choice_changed/);
-  const resumed=await toggle(true,paused.revision);
-  assert.equal(resumed.enabled,true);
-  assert.equal(resumed.retentionDays,90);
-  assert.deepEqual(await admin('analytics_archive_keys',null,day),keyset);
-  await registry.analyticsPreference(principal(oid),{v:2,action:'set',enabled:false,revision:resumed.revision});
+  const snapshot=()=>['product_daily_v1','product_archive_grants_v1','product_archive_keys_v1'].map(t=>f.db.prepare('SELECT * FROM '+t+' ORDER BY rowid').all());
+  const before=snapshot();
+  const preference=(action,enabled,revision,v)=>registry.analyticsPreference(principal(oid),{v,action,enabled,revision});
+  let revision=old.revision;
+  for(const v of [1,2,3])for(const action of ['toggle','set']){
+    const paused=await preference(action,false,revision,v);
+    assert.equal(paused.enabled,false);
+    assert.deepEqual(snapshot(),before);
+    await assert.rejects(registry.ingestAnalytics(principal(oid),report(revision)),/analytics_consent_required/);
+    await assert.rejects(registry.ingestAnalytics(principal(oid),report(paused.revision)),/analytics_consent_required/);
+    assert.equal((await admin('analytics_devices',owner,oid)).devices.length,2);
+    assert.deepEqual(await admin('analytics_archive_keys',null,day),keyset);
+    assert.deepEqual(await preference('set',false,paused.revision,v),paused);
+    registry=await createRegistry(f.storage,{...env,SKOLARY_ANALYTICS_ARCHIVE_ENABLED:'true'},()=>clock);
+    const remote=await registry.analyticsPreference(principal(oid),{v:3,action:'get'});
+    assert.equal(remote.generation,old.revision);
+    assert.equal(remote.enabled,false);
+    const resumed=await preference(action,true,paused.revision,v);
+    assert.equal(resumed.enabled,true);
+    assert.notEqual(resumed.revision,revision);
+    revision=resumed.revision;
+    assert.deepEqual(snapshot(),before);
+  }
+  const op='analytics_erase_confirmed';
+  await assert.rejects(admin(op,owner,[oid,revision],{key:f.authority.privateKey}),/unauthorized/);
+  await assert.rejects(admin(op,other,[oid,revision]),/analytics_account_denied/);
+  await assert.rejects(admin(op,owner,[oid,old.revision]),/analytics_choice_changed/);
+  await assert.rejects(registry.analyticsPreference(principal(oid),{v:2,action:op,enabled:false,revision}),/invalid_analytics_preference/);
+  assert.deepEqual(snapshot(),before);
+  await registry.ingestAnalytics(principal(oid),report(revision));
+  assert.equal(snapshot()[0].length,before[0].length+1);
+  const sameDay=()=>f.db.prepare('SELECT opens FROM product_daily_v1 WHERE seat=1 AND day=?').get(utcDay(clock)).opens;
+  const off=await preference('set',false,revision,1);
+  revision=(await preference('toggle',true,off.revision,3)).revision;
+  assert.equal(sameDay(),3);
+  await registry.ingestAnalytics(principal(oid),report(revision));
+  await registry.ingestAnalytics(principal(oid),report(revision));
+  assert.equal(sameDay(),6);
+  const command=await f.command(op,owner,[oid,revision],{time:clock});
+  assert.deepEqual(await registry.execute(command),{v:1,erased:true,enabled:false});
+  await assert.rejects(registry.execute(command),/analytics_choice_changed/);
+  assert.deepEqual(snapshot(),before.map(table=>table.filter(row=>row.seat===2)));
+  assert.equal((await registry.analyticsPreference(principal(oid),{v:2,action:'initialize'})).enabled,false);
   const remaining=await admin('analytics_archive_keys',null,day);
   assert.equal(remaining.keys.length,1);
   assert.equal(remaining.keys[0].id,keyset.keys.find(k=>k.id===remaining.keys[0].id).id);

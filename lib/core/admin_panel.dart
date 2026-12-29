@@ -1416,6 +1416,71 @@ class _AdminPanelScreenState extends State<_AdminPanelScreen> {
     });
   }
 
+  Future<void> _eraseAnalytics(IssuedAccess record) => _perform(() async {
+    final status = await widget.access.ownerAnalyticsChoice(
+      widget.admin,
+      record,
+    );
+    if (!mounted || !_ready || !_registryConfirmed) return;
+    final revision = status.revision;
+    if (revision == null) {
+      _message('Keine bestätigte Statistikzuordnung vorhanden.');
+      return;
+    }
+    final confirmed = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (context) => AlertDialog(
+        title: const Text('Nutzungsstatistik endgültig löschen?'),
+        content: SingleChildScrollView(
+          child: Text(
+            '${record.email}\n${record.objectId}\n\n'
+            'Prüfe den E-Mail-Antrag und die Identität. Die Erfassung wird gestoppt. '
+            'Tageswerte, Installations- und Gerätehistorie, Freigaben und Archivschlüssel '
+            'dieses Kontos werden gelöscht. Archivdaten sind danach nicht mehr entschlüsselbar. '
+            'Schuldaten, Zugang und OneDrive-Dateien bleiben unverändert.',
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Abbrechen'),
+          ),
+          TextButton(
+            key: const ValueKey('analytics-erase-confirm'),
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Endgültig löschen'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true ||
+        !mounted ||
+        !_ready ||
+        !_registryConfirmed ||
+        !AccessControl.isAdmin(widget.admin)) {
+      return;
+    }
+    try {
+      await widget.access.eraseAnalyticsConfirmed(
+        widget.admin,
+        record,
+        revision,
+      );
+    } catch (_) {
+      if (mounted) {
+        _message('Löschung nicht bestätigt. Bitte Kontostatus erneut prüfen.');
+      }
+      return;
+    }
+    if (!mounted) return;
+    _message(
+      'Statistik für ${record.email} gelöscht und serverseitig geprüft.',
+    );
+    await _refresh();
+    if (mounted) await _loadAnalytics();
+  });
+
   Future<void> _recordAnalyticsConsent(IssuedAccess record) async {
     await _perform(() async {
       final status = await widget.access.ownerAnalyticsChoice(
@@ -1609,6 +1674,17 @@ class _AdminPanelScreenState extends State<_AdminPanelScreen> {
                           ? null
                           : () => _recordAnalyticsConsent(record),
                       icon: const Icon(Icons.bar_chart_outlined),
+                    ),
+                  if (ProductAnalyticsPolicy.ownerPanelEnabled &&
+                      AccessControl.directoryAdmissionEnabled &&
+                      record.approved &&
+                      record.objectId != null)
+                    IconButton(
+                      tooltip: 'Nutzungsstatistik löschen',
+                      onPressed: _busy || !_ready || !_registryConfirmed
+                          ? null
+                          : () => _eraseAnalytics(record),
+                      icon: const Icon(Icons.delete_forever_outlined),
                     ),
                   if (AccessControl.centralAuthorityEnabled)
                     IconButton(

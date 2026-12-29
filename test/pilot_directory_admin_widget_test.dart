@@ -34,6 +34,19 @@ class FixtureAccess extends AccessControl {
   bool namedAnalytics = false;
   int deviceReads = 0;
   int consentWrites = 0;
+  int deletions = 0;
+  @override
+  Future<void> eraseAnalyticsConfirmed(
+    MicrosoftUser admin,
+    IssuedAccess record,
+    String revision,
+  ) async {
+    expect(record.email, target);
+    expect(record.objectId, objectId);
+    expect(revision, '11111111111111111111111111111111');
+    deletions++;
+  }
+
   @override
   Future<Map<String, ({String oid, ProductAnalyticsChoice choice})>>
   ownerAnalyticsRoster(MicrosoftUser admin) async => bound
@@ -528,7 +541,7 @@ void main() {
     skip: !enabled || !ProductAnalyticsPolicy.ownerPanelEnabled,
   );
   testWidgets(
-    'owner reactivation requires renewed confirmation and current revision',
+    'owner reactivation and analytics deletion require separate confirmations',
     (tester) async {
       final access = FixtureAccess()..bound = true;
       await open(
@@ -562,6 +575,29 @@ void main() {
       await tester.tap(find.text('Reaktivieren'));
       await tester.pumpAndSettle();
       expect(access.consentWrites, 1);
+      final deleteAction = find.byTooltip('Nutzungsstatistik löschen');
+      await tester.scrollUntilVisible(
+        deleteAction,
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.ensureVisible(deleteAction);
+      await tester.pumpAndSettle();
+      await tester.tap(deleteAction);
+      await tester.pumpAndSettle();
+      expect(find.textContaining(objectId), findsOneWidget);
+      expect(find.textContaining('Archivschlüssel'), findsOneWidget);
+      expect(find.textContaining(target), findsWidgets);
+      await tester.tap(find.text('Abbrechen'));
+      await tester.pumpAndSettle();
+      expect(access.deletions, 0);
+      await tester.tap(deleteAction);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('analytics-erase-confirm')));
+      await tester.pumpAndSettle();
+      expect(access.deletions, 1);
+      expect(tester.takeException(), isNull);
+
       expect(tester.takeException(), isNull);
     },
     skip: !enabled || !ProductAnalyticsPolicy.ownerPanelEnabled,

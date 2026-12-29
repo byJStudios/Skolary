@@ -29,7 +29,7 @@ void main() {
       pin,
     );
     expect(docs.terms.version, '2026-12-08-stable-terms');
-    expect(docs.privacy.version, '2026-12-28-v111-privacy-2');
+    expect(docs.privacy.version, '2026-12-29-v111-privacy-3');
     expect(docs.privacy.text, contains('Optionale Nutzungsstatistik'));
     expect(docs.privacy.text, contains('90 Tagen'));
     expect(docs.privacy.text, contains('Zentrale Pilotfreigabe'));

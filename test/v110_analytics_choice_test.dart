@@ -92,7 +92,7 @@ void main() {
                 revision: old,
               );
             }
-            if (r['action'] == 'set') {
+            if (r['action'] == 'set' || r['action'] == 'toggle') {
               expect(r['revision'], server.revision);
               server = ProductAnalyticsChoice(
                 available: true,
@@ -185,7 +185,7 @@ void main() {
             preferences: prefs,
             request: (request) async {
               if (offline) throw StateError('offline');
-              if (request['action'] == 'set') {
+              if (request['action'] == 'toggle') {
                 expect(request['enabled'], false);
                 expect(request['revision'], state.revision);
                 state = const ProductAnalyticsChoice(
@@ -242,6 +242,7 @@ void main() {
       previous = r;
       return true;
     });
+    await ProductAnalyticsJournal.discardAccount('a' * 64);
     final fresh = open(next, 2);
     var sends = 0;
     await fresh.flush((_) async {
@@ -255,7 +256,7 @@ void main() {
       report = r;
       return true;
     });
-    expect(report.installation, isNot(previous.installation));
+    expect(report.installation, previous.installation);
     expect(report.counts[ProductMetric.grades], 0);
     await first.discardLocal(); // stale local cleanup cannot erase a new grant
     final transport = ProductAnalyticsTransport(
@@ -349,7 +350,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(sets, 1);
     expect(c.permits(old), isTrue);
-    expect(find.text('Widerrufen'), findsOneWidget);
+    expect(find.text('Widerrufen'), findsNothing);
     await tester.pumpWidget(const SizedBox.shrink());
     c.dispose();
   });

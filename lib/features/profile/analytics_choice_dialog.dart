@@ -1,3 +1,4 @@
+import 'package:url_launcher/url_launcher.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/product_analytics_choice.dart';
@@ -66,15 +67,6 @@ class AnalyticsChoiceDialog extends StatelessWidget {
                 onPressed: controller.busy ? null : controller.refresh,
                 child: Text(t(AnalyticsMessage.retry)),
               ),
-            if (choice?.enabled == true ||
-                controller.unavailable ||
-                controller.pendingWithdrawal)
-              OutlinedButton(
-                onPressed: controller.busy
-                    ? null
-                    : () => controller.change(false),
-                child: Text(t(AnalyticsMessage.withdraw)),
-              ),
             if (canEnable)
               OutlinedButton(
                 onPressed: () => controller.change(true),
@@ -112,6 +104,7 @@ abstract final class AnalyticsDisclosure {
           Text(t(AnalyticsMessage.identity)),
           const SizedBox(height: 8),
           Text(t(AnalyticsMessage.withdrawalDetails)),
+          _DeletionRequest(language),
         ],
       ),
     ];
@@ -216,24 +209,7 @@ class AnalyticsSettingsTile extends StatelessWidget {
                   padding: const EdgeInsets.only(bottom: 8),
                   child: Text(AnalyticsStrings(language)(message)),
                 ),
-              if (choice?.revision != null)
-                TextButton(
-                  onPressed:
-                      controller.busy ||
-                          controller.pendingWithdrawal ||
-                          controller.unavailable
-                      ? null
-                      : () => controller.change(false),
-                  child: Text(switch (language) {
-                    'de' => 'Freigabe widerrufen und Statistik löschen',
-                    'lb' => 'Zoustëmmung zeréckzéien a Statistik läschen',
-                    'ru' => 'Отозвать согласие и удалить статистику',
-                    'pl' => 'Wycofaj zgodę i usuń statystyki',
-                    'tr' => 'Onayı geri çek ve istatistikleri sil',
-                    'uk' => 'Відкликати згоду й видалити статистику',
-                    _ => 'Withdraw consent and delete analytics',
-                  }),
-                ),
+              _DeletionRequest(language),
             ],
           ),
           if (enabled &&
@@ -267,5 +243,28 @@ class AnalyticsSettingsTile extends StatelessWidget {
         ],
       );
     },
+  );
+}
+
+class _DeletionRequest extends StatelessWidget {
+  const _DeletionRequest(this.language);
+  final String language;
+  @override
+  Widget build(BuildContext context) => TextButton(
+    key: const ValueKey('analytics-email-request'),
+    onPressed: () async {
+      final uri = Uri(scheme: 'mailto', path: 'jstudios.development@gmail.com');
+      try {
+        if (await launchUrl(uri)) return;
+      } catch (_) {}
+      if (context.mounted) {
+        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+          const SnackBar(
+            content: SelectableText('jstudios.development@gmail.com'),
+          ),
+        );
+      }
+    },
+    child: Text(AnalyticsStrings(language)(AnalyticsMessage.deletionRequest)),
   );
 }

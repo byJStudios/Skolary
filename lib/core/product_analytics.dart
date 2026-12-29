@@ -274,8 +274,10 @@ final class ProductAnalyticsJournal {
         (json['reports'] as List).length > 4) {
       throw const FormatException('Analytics journal');
     }
-    if (json['consent'] != consentRevision) return _empty();
     final id = json['installation'] as String;
+    if (json['consent'] != consentRevision) {
+      return (installation: id, reports: <ProductDailyReport>[]);
+    }
     final reports = (json['reports'] as List)
         .map(ProductDailyReport.fromJson)
         .toList();
@@ -414,7 +416,18 @@ final class ProductAnalyticsJournal {
       enabled: () => false,
     );
     await journal._serial(() async {
-      await journal._prefs.remove(journal._key);
+      final raw = await journal._prefs.getString(journal._key);
+      if (raw != null) {
+        final state = await journal._load();
+        await journal._prefs.setString(
+          journal._key,
+          jsonEncode({
+            'v': 1,
+            'installation': state.installation,
+            'reports': <Object>[],
+          }),
+        );
+      }
       await journal._prefs.remove('jstudios.product.diagnostics.$accountScope');
     });
   }

@@ -14,18 +14,33 @@ final class ProductAnalyticsChoice {
     required this.enabled,
     required this.revision,
     this.retentionDays = 30,
+    this.generation,
   });
   final bool available, enabled;
-  final String? revision;
+  final String? revision, generation;
+  String? get grant => generation ?? revision;
   final int retentionDays;
 
   bool get uninitialized => available && revision == null;
   bool? get setupValue => available ? enabled || uninitialized : null;
   factory ProductAnalyticsChoice.fromJson(Object? raw) {
     if (raw is! Map ||
-        ![1, 2].contains(raw['v']) ||
-        raw.length != (raw['v'] == 2 ? 5 : 4) ||
-        (raw['v'] == 2 && ![30, 90].contains(raw['retentionDays'])) ||
+        ![1, 2, 3].contains(raw['v']) ||
+        raw.length !=
+            (raw['v'] == 3
+                ? 6
+                : raw['v'] == 2
+                ? 5
+                : 4) ||
+        (raw['v'] == 3 &&
+            (!raw.containsKey('generation') ||
+                (raw['revision'] == null
+                    ? raw['generation'] != null
+                    : raw['generation'] is! String ||
+                          !validAnalyticsRevision(
+                            raw['generation'] as String,
+                          )))) ||
+        (raw['v'] != 1 && ![30, 90].contains(raw['retentionDays'])) ||
         raw['available'] is! bool ||
         raw['enabled'] is! bool ||
         (raw['revision'] != null &&
@@ -38,7 +53,8 @@ final class ProductAnalyticsChoice {
       available: raw['available'] as bool,
       enabled: raw['enabled'] as bool,
       revision: raw['revision'] as String?,
-      retentionDays: raw['v'] == 2 ? raw['retentionDays'] as int : 30,
+      generation: raw['v'] == 3 ? raw['generation'] as String? : null,
+      retentionDays: raw['v'] != 1 ? raw['retentionDays'] as int : 30,
     );
   }
 }
@@ -82,7 +98,7 @@ final class ProductAnalyticsChoiceTransport {
         ..maxRedirects = 0
         ..headers['Authorization'] = 'Bearer $bearer'
         ..headers['Content-Type'] = 'application/json'
-        ..body = jsonEncode(choice);
+        ..body = jsonEncode(choice['v'] == 2 ? {...choice, 'v': 3} : choice);
       final response = await transport
           .send(req)
           .timeout(const Duration(seconds: 15));
@@ -141,7 +157,7 @@ final class ProductAnalyticsChoiceController extends ChangeNotifier {
   bool get detailsAllowed =>
       choice?.enabled == true &&
       choice?.revision != null &&
-      choice?.revision == _detailsRevision;
+      choice?.grant == _detailsRevision;
   ProductAnalyticsChoice? choice;
   DateTime? _confirmedAt;
   bool busy = false,
@@ -225,11 +241,19 @@ final class ProductAnalyticsChoiceController extends ChangeNotifier {
       if (!_valid) return;
       _detailsRevision = await _prefs.getString(_detailsKey);
       if (!_valid) return;
+      // Migrate only a matching b106 device grant, never a remote opt-in.
+      if (_detailsRevision != null &&
+          _detailsRevision == current.revision &&
+          current.generation != null &&
+          current.generation != _detailsRevision) {
+        await _prefs.setString(_detailsKey, current.generation!);
+        _detailsRevision = current.generation;
+      }
       if (pendingWithdrawal) {
         if (!_pause || current.enabled || current.uninitialized) {
           current = await request({
             'v': noticeVersion,
-            'action': _pause ? 'toggle' : 'set',
+            'action': 'toggle',
             'enabled': false,
             'revision': current.revision,
           });
@@ -284,7 +308,7 @@ final class ProductAnalyticsChoiceController extends ChangeNotifier {
       if (!_valid) return;
       final result = await request({
         'v': noticeVersion,
-        'action': toggle ? 'toggle' : 'set',
+        'action': toggle || !enabled ? 'toggle' : 'set',
         'enabled': enabled,
         'revision': current.revision,
       });
@@ -305,11 +329,12 @@ final class ProductAnalyticsChoiceController extends ChangeNotifier {
       if (((enabled && allowDetails) ||
               (toggle &&
                   current.revision != null &&
-                  current.revision == _detailsRevision)) &&
+                  current.grant == _detailsRevision &&
+                  current.generation == null)) &&
           noticeVersion == 2 &&
           result.revision != null) {
-        await _prefs.setString(_detailsKey, result.revision!);
-        if (_valid) _detailsRevision = result.revision;
+        await _prefs.setString(_detailsKey, result.grant!);
+        if (_valid) _detailsRevision = result.grant;
       }
     } catch (error) {
       debugPrint('SKOLARY_ANALYTICS preference_failed ${error.runtimeType}');

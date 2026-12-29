@@ -169,9 +169,9 @@ test('active synthetic analytics via actual Worker, JWT, SQLite, signed owner an
   assert.equal((await admin('analytics_accounts',null,null,authority.privateKey)).status,403);
   const withdrawn=await preference({v:1,action:'set',enabled:false,revision:report.consent});
   assert.equal(withdrawn.status,200);
-  assert.equal((await admin('analytics_archive_status')).body.result.grants.length,0);
+  assert.equal((await admin('analytics_archive_status')).body.result.grants.length,1);
   assert.equal((await ingest()).status,403);
-  assert.equal((await admin('analytics_summary')).body.result.installations,0);
+  assert.equal((await admin('analytics_summary')).body.result.installations,1);
   assert.equal((await preference({v:1,action:'set',enabled:true,revision:report.consent})).status,409);
   const current=await admin('analytics_owner_choice','synthetic@example.invalid',oid);
   assert.equal(current.status,200);
@@ -187,6 +187,9 @@ test('active synthetic analytics via actual Worker, JWT, SQLite, signed owner an
   report={...report,consent:renewed.body.result.revision};
   assert.equal((await ingest()).status,200);
   const revision=(await admin('approval_list')).body.result.revision;
+  const erase=[oid,renewed.body.result.revision];
+  assert.equal((await admin('analytics_erase_confirmed','synthetic@example.invalid',erase,authority.privateKey)).status,403);
+  assert.equal((await admin('analytics_erase_confirmed','synthetic@example.invalid',erase)).body.result.erased,true);
   assert.equal((await admin('revoke','synthetic@example.invalid',revision)).status,200);
   assert.equal((await ingest()).status,403);
   assert.equal((await admin('analytics_summary')).body.result.installations,0);

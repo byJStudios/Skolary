@@ -395,6 +395,25 @@ class AccessControl {
     );
   }
 
+  Future<void> eraseAnalyticsConfirmed(
+    MicrosoftUser admin,
+    IssuedAccess record,
+    String revision,
+  ) {
+    if (!record.approved || record.objectId == null) {
+      throw StateError('Account not approved');
+    }
+    return _withOwnerAnalyticsKey(
+      admin,
+      (key) => _centralClient().eraseAnalyticsConfirmed(
+        key,
+        record.email,
+        record.objectId!,
+        revision,
+      ),
+    );
+  }
+
   Future<({bool recorded, bool enabled})> confirmPriorAnalyticsConsent(
     MicrosoftUser admin,
     IssuedAccess record,

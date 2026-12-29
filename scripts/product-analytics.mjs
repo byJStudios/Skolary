@@ -38,10 +38,11 @@ export async function createAnalytics(storage,env,clock,requireCurrent,requireAd
  const columns=METRICS.join(',');
  const consentExists=()=>rows("SELECT name FROM sqlite_master WHERE type='table' AND name='product_analytics_choice_v1'").length===1;
  const hasColumn=(table,column)=>rows('PRAGMA table_info('+table+')').some(c=>c.name===column);
- const choiceFor=seat=>rows('SELECT enabled,revision,changed,'+(hasColumn('product_analytics_choice_v1','retention_days')?'retention_days':'30 AS retention_days')+' FROM product_analytics_choice_v1 WHERE seat=?',seat)[0]??{enabled:0,revision:null,retention_days:30};
+ const choiceFor=seat=>rows('SELECT enabled,revision,coalesce(generation,revision) AS generation,changed,'+(hasColumn('product_analytics_choice_v1','retention_days')?'retention_days':'30 AS retention_days')+' FROM product_analytics_choice_v1 WHERE seat=?',seat)[0]??{enabled:0,revision:null,retention_days:30};
  const expiry=()=>hasColumn('product_daily_v1','retention_days')?'day+retention_days':'day+30';
- const preferenceResult=(c,v)=>({v,available:detailEnabled,enabled:c.enabled===1,revision:c.revision,...(v===2?{retentionDays:c.retention_days}:{})});
+ const preferenceResult=(c,v)=>({v,available:detailEnabled,enabled:c.enabled===1,revision:c.revision,...(v>=2?{retentionDays:c.retention_days}:{}),...(v===3?{generation:c.generation??null}:{})});
  const archive=createAnalyticsArchive({storage,enabled:detailEnabled&&env.SKOLARY_ANALYTICS_ARCHIVE_ENABLED==='true',clock,requireCurrent,scheduleCleanup,METRICS});
+ const hasHistory=seat=>rows('SELECT 1 FROM product_daily_v1 WHERE seat=? LIMIT 1',seat).length||archive.hasData(seat);
  const deleteReports=seat=>{sql.exec('DELETE FROM product_daily_v1 WHERE seat=?',seat);archive.erase(seat);};
  const prune=()=>{sql.exec('DELETE FROM product_daily_v1 WHERE '+expiry()+'<=?',utcDay(clock()));archive.prune();};
  if(enabled)storage.transactionSync(()=>{
@@ -50,17 +51,19 @@ export async function createAnalytics(storage,env,clock,requireCurrent,requireAd
    // another account registry. It exists solely for capacity and erasure.
    // No extra secret/key lifecycle is needed for random installation IDs.
    sql.exec('CREATE TABLE IF NOT EXISTS product_daily_v1 (day INTEGER NOT NULL, seat INTEGER NOT NULL CHECK(seat BETWEEN 1 AND 100), installation_tag TEXT NOT NULL, platform TEXT NOT NULL, build INTEGER NOT NULL, '+METRICS.map(k=>k+' INTEGER NOT NULL CHECK('+k+' BETWEEN 0 AND 1000)').join(',')+', PRIMARY KEY(day,seat,installation_tag,platform,build)) STRICT');
-   const hadChoices=consentExists();
+
    // Consent is a separate, minimal account-level record. Neither an
    // admission approval nor the owner analytics flag grants collection.
    sql.exec("CREATE TABLE IF NOT EXISTS product_analytics_choice_v1 (seat INTEGER PRIMARY KEY CHECK(seat BETWEEN 1 AND 100), enabled INTEGER NOT NULL CHECK(enabled IN (0,1)), revision TEXT NOT NULL, notice INTEGER NOT NULL CHECK(notice=1), changed INTEGER NOT NULL CHECK(changed>=0)) STRICT");
-   if(!hadChoices)sql.exec("DELETE FROM product_daily_v1");
+   if(!hasColumn('product_analytics_choice_v1','generation'))sql.exec('ALTER TABLE product_analytics_choice_v1 ADD COLUMN generation TEXT');
    const choiceColumns=new Set(rows('PRAGMA table_info(product_analytics_choice_v1)').map(c=>c.name));
    if(!choiceColumns.has('source'))sql.exec("ALTER TABLE product_analytics_choice_v1 ADD COLUMN source TEXT NOT NULL DEFAULT 'account' CHECK(source IN ('account','owner_attested'))");
    if(!choiceColumns.has('retention_days'))sql.exec('ALTER TABLE product_analytics_choice_v1 ADD COLUMN retention_days INTEGER NOT NULL DEFAULT 30 CHECK(retention_days IN (30,90))');
    if(!hasColumn('product_daily_v1','retention_days'))sql.exec('ALTER TABLE product_daily_v1 ADD COLUMN retention_days INTEGER NOT NULL DEFAULT 30 CHECK(retention_days IN (30,90))');
    if(detailEnabled){
      const columns=new Set(rows('PRAGMA table_info(product_daily_v1)').map(c=>c.name));
+     if(!columns.has('upload_epoch'))sql.exec('ALTER TABLE product_daily_v1 ADD COLUMN upload_epoch TEXT');
+     if(!columns.has('base_counts'))sql.exec('ALTER TABLE product_daily_v1 ADD COLUMN base_counts TEXT');
      if(!columns.has('device'))sql.exec("ALTER TABLE product_daily_v1 ADD COLUMN device TEXT NOT NULL DEFAULT ''");
      if(!columns.has('channel'))sql.exec("ALTER TABLE product_daily_v1 ADD COLUMN channel TEXT NOT NULL DEFAULT ''");
    }
@@ -92,27 +95,17 @@ export async function createAnalytics(storage,env,clock,requireCurrent,requireAd
        }
        if(request.revision!==current.revision)throw new Error('analytics_choice_changed');
        if(request.enabled&&!detailEnabled)throw new Error('analytics_disabled');
-       if(request.action==='toggle'&&current.revision!==null){
-         if(current.enabled!==Number(request.enabled)){
-           const next=hex(crypto.getRandomValues(new Uint8Array(16)));
-           archive.rotate(seat,current.revision,next);
-           sql.exec("UPDATE product_analytics_choice_v1 SET enabled=?,revision=?,source='account' WHERE seat=?",Number(request.enabled),next,seat);
-         }
-         return preferenceResult(choiceFor(seat),request.v);
+       // Both legacy set and toggle control future collection only.
+       if(current.revision===null){
+         const revision=hex(crypto.getRandomValues(new Uint8Array(16)));
+         sql.exec("INSERT INTO product_analytics_choice_v1(seat,enabled,revision,notice,changed,retention_days,source) VALUES (?,?,?,1,?,?,'account')",seat,Number(request.enabled),revision,clock(),request.enabled&&request.v>=2?90:30);
+       }else if(current.enabled!==Number(request.enabled)){
+         const next=hex(crypto.getRandomValues(new Uint8Array(16)));
+         sql.exec("UPDATE product_analytics_choice_v1 SET generation=coalesce(generation,revision),enabled=?,revision=? WHERE seat=?",Number(request.enabled),next,seat);
+       }else if(request.action==='set'&&request.enabled&&request.v>=2&&current.retention_days===30){
+         // Explicit detail upgrade affects future days only.
+         sql.exec("UPDATE product_analytics_choice_v1 SET retention_days=90,changed=?,source='account' WHERE seat=?",clock(),seat);
        }
-       // Idempotent repeated choice. Fresh random revision for a new grant
-       // or withdrawal; stale uploads can never recreate erased counters.
-       if(current.revision!==null&&current.enabled===Number(request.enabled)){
-         if(!request.enabled)deleteReports(seat);
-         if(request.enabled&&request.v===2&&current.retention_days===30){
-           sql.exec("UPDATE product_analytics_choice_v1 SET retention_days=90,changed=?,source='account' WHERE seat=?",clock(),seat);
-         }
-         return preferenceResult(choiceFor(seat),request.v);
-       }
-       const revision=hex(crypto.getRandomValues(new Uint8Array(16)));
-       deleteReports(seat);
-       const retention=request.enabled&&request.v===2?90:30;
-       sql.exec("INSERT INTO product_analytics_choice_v1(seat,enabled,revision,notice,changed,retention_days,source) VALUES (?,?,?,1,?,?,'account') ON CONFLICT(seat) DO UPDATE SET enabled=excluded.enabled,revision=excluded.revision,notice=1,changed=excluded.changed,retention_days=excluded.retention_days,source='account'",seat,Number(request.enabled),revision,clock(),retention);
        return preferenceResult(choiceFor(seat),request.v);
      });
      await storage.sync();
@@ -136,14 +129,14 @@ export async function createAnalytics(storage,env,clock,requireCurrent,requireAd
        if(current.enabled===1){
          const extended=retention>current.retention_days;
          if(extended)sql.exec("UPDATE product_analytics_choice_v1 SET retention_days=?,changed=?,source='owner_attested' WHERE seat=?",retention,clock(),seat);
-         const archived=archiveRequested&&archive.grant(seat,current.revision);
+         const archived=archiveRequested&&archive.grant(seat,current.generation);
          return {v:1,recorded:extended||archived,enabled:true};
        }
        const revision=hex(crypto.getRandomValues(new Uint8Array(16)));
-       archive.rotate(seat,current.revision,revision);
+
        retention=Math.max(current.retention_days,retention);
-       sql.exec("INSERT INTO product_analytics_choice_v1(seat,enabled,revision,notice,changed,source,retention_days) VALUES (?,1,?,1,?,'owner_attested',?) ON CONFLICT(seat) DO UPDATE SET enabled=1,revision=excluded.revision,notice=1,changed=excluded.changed,source='owner_attested',retention_days=excluded.retention_days",seat,revision,clock(),retention);
-       if(archiveRequested)archive.grant(seat,revision);
+       sql.exec("INSERT INTO product_analytics_choice_v1(seat,enabled,revision,notice,changed,source,retention_days) VALUES (?,1,?,1,?,'owner_attested',?) ON CONFLICT(seat) DO UPDATE SET generation=coalesce(generation,revision),enabled=1,revision=excluded.revision,notice=1,changed=excluded.changed,source='owner_attested',retention_days=excluded.retention_days",seat,revision,clock(),retention);
+       if(archiveRequested)archive.grant(seat,current.generation??revision);
        return {v:1,recorded:true,enabled:true};
      });
      await storage.sync();
@@ -163,16 +156,21 @@ export async function createAnalytics(storage,env,clock,requireCurrent,requireAd
        if(choice.enabled!==1||choice.revision!==report.consent)throw new Error('analytics_consent_required');
        prune();
        const args=[report.day,seat,installation,report.platform,report.build];
-       const present=rows('SELECT 1 FROM product_daily_v1 WHERE day=? AND seat=? AND installation_tag=? AND platform=? AND build=?',...args).length;
+       const present=rows('SELECT * FROM product_daily_v1 WHERE day=? AND seat=? AND installation_tag=? AND platform=? AND build=?',...args)[0];
        if(!present&&rows('SELECT count(*) AS n FROM product_daily_v1 WHERE day=? AND seat=?',report.day,seat)[0].n>=24)
          throw new Error('analytics_daily_capacity');
        // Monotonic totals make retransmission and out-of-order arrival idempotent.
        const extra=report.v===2;
        // An older v1 retry cannot erase reported metadata.
-       const fields=columns+',retention_days'+(extra?',device,channel':'');
-       const updates=METRICS.map(k=>k+'=max('+k+',excluded.'+k+')').join(',')+
+       // A fresh revision starts an empty queue. Count only new events on
+       // top of the last accepted totals for this installation/day/build.
+       const baseline=present && (present.upload_epoch??choice.generation)!==choice.revision
+         ? METRICS.map(k=>present[k]) : JSON.parse(present?.base_counts??'null');
+       const totals=METRICS.map((k,i)=>Math.min(1000,(baseline?.[i]??0)+report.counts[k]));
+       const fields=columns+',upload_epoch,base_counts,retention_days'+(extra?',device,channel':'');
+       const updates='upload_epoch=excluded.upload_epoch,base_counts=excluded.base_counts,'+METRICS.map(k=>k+'=max('+k+',excluded.'+k+')').join(',')+
           (extra?',device=excluded.device,channel=excluded.channel':'');
-       sql.exec('INSERT INTO product_daily_v1(day,seat,installation_tag,platform,build,'+fields+') VALUES ('+Array(6+METRICS.length+(extra?2:0)).fill('?').join(',')+') ON CONFLICT(day,seat,installation_tag,platform,build) DO UPDATE SET '+updates,...args,...METRICS.map(k=>report.counts[k]),(choice.retention_days===90&&report.day>utcDay(choice.changed)?90:30),...(extra?[report.device,report.channel]:[]));
+       sql.exec('INSERT INTO product_daily_v1(day,seat,installation_tag,platform,build,'+fields+') VALUES ('+Array(8+METRICS.length+(extra?2:0)).fill('?').join(',')+') ON CONFLICT(day,seat,installation_tag,platform,build) DO UPDATE SET '+updates,...args,...totals,choice.revision,JSON.stringify(baseline),(choice.retention_days===90&&report.day>utcDay(choice.changed)?90:30),...(extra?[report.device,report.channel]:[]));
      });
      await storage.sync();
      return {accepted:true};
@@ -222,8 +220,28 @@ export async function createAnalytics(storage,env,clock,requireCurrent,requireAd
      // No installation hashes in response. Identical models may appear twice.
      return {v:1,days,email,oid,devices:data.map(({platform,lastDay,build,device,channel,...counts})=>({platform,lastDay,build,device:device||null,channel:channel||null,counts}))};
    },
-   // Called inside the same existing revoke/erase/reuse transaction.
-   eraseSeat(seat) {deleteReports(seat);if(consentExists())sql.exec('DELETE FROM product_analytics_choice_v1 WHERE seat=?',seat);},
+   releaseSeat(seat) {
+     // Reusing a seat must neither destroy history nor transfer it.
+     if(hasHistory(seat))throw new Error('analytics_history_present');
+     if(consentExists())sql.exec('DELETE FROM product_analytics_choice_v1 WHERE seat=?',seat);
+   },
+   async eraseConfirmed(seat,expected) {
+     const next=hex(crypto.getRandomValues(new Uint8Array(16)));
+     const verify=()=>{
+       const c=choiceFor(seat);
+       if(c.enabled!==0||c.revision!==next||c.generation!==next||hasHistory(seat))throw new Error('analytics_erasure_unverified');
+     };
+     storage.transactionSync(()=>{
+       requireCurrent();
+       if(!expected||choiceFor(seat).revision!==expected)throw new Error('analytics_choice_changed');
+       deleteReports(seat);
+       sql.exec("UPDATE product_analytics_choice_v1 SET enabled=0,generation=?,revision=?,changed=?,retention_days=30,source='account' WHERE seat=?",next,next,clock(),seat);
+       verify();
+     });
+     await storage.sync();
+     verify();
+     return {v:1,erased:true,enabled:false};
+   },
    nextDeadline() {
      const first=rows('SELECT min('+expiry()+') AS first FROM product_daily_v1')[0].first;
      const deadlines=[first===null?null:first*DAY,archive.nextDeadline()].filter(d=>d!==null);
@@ -234,8 +252,8 @@ export async function createAnalytics(storage,env,clock,requireCurrent,requireAd
 }
 // HTTP boundary is deliberately separate from the admin and admission paths.
 export function validatePreference(request){
- if(!request||typeof request!=='object'||Array.isArray(request)||![1,2].includes(request.v))throw new Error('invalid_analytics_preference');
- if((request.action==='get'||(request.v===2&&request.action==='initialize'))&&Object.keys(request).length===2)return request;
+ if(!request||typeof request!=='object'||Array.isArray(request)||![1,2,3].includes(request.v))throw new Error('invalid_analytics_preference');
+ if((request.action==='get'||(request.v>=2&&request.action==='initialize'))&&Object.keys(request).length===2)return request;
  if((request.action==='set'||request.action==='toggle')&&Object.keys(request).length===4&&typeof request.enabled==='boolean'&&
     Object.hasOwn(request,'revision')&&(request.revision===null||(typeof request.revision==='string'&&/^[a-f0-9]{32}$/.test(request.revision))))return request;
  throw new Error('invalid_analytics_preference');
