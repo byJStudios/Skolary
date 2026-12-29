@@ -1,13 +1,13 @@
 {
-  "version": "1.1.0",
-  "build": 96,
-  "tag": "stable-b96",
-  "published_at": "2026-12-17T22:59:54Z",
+  "version": "1.1.1",
+  "build": 107,
+  "tag": "stable-b107",
+  "published_at": "2026-12-29T00:44:28Z",
   "channel": "stable",
   "downloads": {
-    "android": "https://github.com/byJStudios/Skolary/releases/download/stable-b96/Skolary-android-arm64-20c54600c5eca30120c17b62041c5f155047ef410b6d63968905e76faec203ae.apk",
-    "windows": "https://github.com/byJStudios/Skolary/releases/download/stable-b96/Skolary-windows-x64-b35a2cdff7775a13502d84e1b5640e1a14350890a57059f3317c1f5a13a2d13e.exe",
+    "android": "https://github.com/byJStudios/Skolary/releases/download/stable-b107/Skolary-v1.1.1-Android-arm64.apk",
+    "windows": "https://github.com/byJStudios/Skolary/releases/download/stable-b107/Skolary-v1.1.1-Windows-x64.exe",
     "web": "https://skolary-jstudios.pages.dev/private-preview/"
   },
-  "checksums": "https://github.com/byJStudios/Skolary/releases/download/stable-b96/SHA256SUMS.txt"
+  "checksums": "https://github.com/byJStudios/Skolary/releases/download/stable-b107/SHA256SUMS.txt"
 }

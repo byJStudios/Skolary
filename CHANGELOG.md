@@ -4,6 +4,17 @@
 
 [Zurück zur Produktseite](README.md)
 
+## v1.1.1 Stable b107 · 29.12.2026
+
+- In der Übersicht kannst du Fachnoten mit Tendenzen oder als Dezimalzahlen anzeigen. Die Balken verwenden immer den genauen Durchschnitt und beginnen an derselben Stelle.
+- Füge mehrere Karten auf einmal hinzu. Über das Zahnrad stellst du die Ausrichtung, Notendarstellung und automatische Kartenhöhe ein.
+- Persönliche Angaben für Entschuldigungen lassen sich direkt in den Einstellungen bearbeiten. Die PDF unterscheidet einzelne Tage und Zeiträume. Unter Windows kannst du die Datei speichern und mit deiner PDF-App öffnen.
+- Auf großen Bildschirmen führt Zurück nach einem Kategorienwechsel wieder zur Einstellungsübersicht. Die Modulvorschau zeigt Änderungen an der Reihenfolge direkt an.
+- Eine laufende Hintergrundsynchronisation hält Update-Hinweise nicht mehr zurück. Android kann weiterhin eine Sicherheitsprüfung oder Bestätigung verlangen.
+- Das ausgewählte Halbjahr bleibt beim Neustart gespeichert. Beim Wechsel zwischen schmaler und breiter Seitenleiste bleibt der Arbeitsbereich geöffnet.
+
+[Release Notes und Downloads](docs/releases/b107.md)
+
 ## v1.1.0 Stable b96 — Android, Windows, PWA (17./18.12.2026)
 
 [Ausführliche Release Notes und Downloads](docs/releases/b96.md).

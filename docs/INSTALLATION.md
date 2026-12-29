@@ -6,7 +6,7 @@
 
 ## Android
 
-Lade die Android-APK aus der [aktuellen stabilen Version](https://github.com/byJStudios/Skolary/releases/tag/stable-b96) herunter und öffne sie. Erlaube bei Bedarf die Installation aus der verwendeten Quelle. Der Installer ist für ARM64-Geräte vorgesehen.
+Lade die Android-APK aus der [aktuellen stabilen Version](https://github.com/byJStudios/Skolary/releases/tag/stable-b107) herunter und öffne sie. Erlaube bei Bedarf die Installation aus der verwendeten Quelle. Der Installer ist für ARM64-Geräte vorgesehen.
 
 ## Windows
 
@@ -14,9 +14,9 @@ Lade den x64-Installer herunter und führe das Setup aus. Windows kann beim Star
 
 ## Browser
 
-[Skolary öffnen](https://skolary-jstudios.pages.dev/private-preview/). Die Web-App lässt sich über das Browsermenü installieren. Die installierte PWA unterstützt in v1.1.0 b96 weiterhin automatische und manuelle bidirektionale OneDrive-Synchronisation. Bei Problemen zuerst die Web-Version prüfen und vorhandene Browserdaten nicht vorschnell löschen.
+[Skolary öffnen](https://skolary-jstudios.pages.dev/private-preview/). Die Web-App lässt sich über das Browsermenü installieren. Die installierte PWA unterstützt in v1.1.1 b107 weiterhin automatische und manuelle bidirektionale OneDrive-Synchronisation. Bei Problemen zuerst die Web-Version prüfen und vorhandene Browserdaten nicht vorschnell löschen.
 
-[Korrespondierender Quellcode b96](https://github.com/byJStudios/Skolary/tree/bcaa19fdde9a0bccb9b971706d6439bb61d5db48) · [ZIP herunterladen](https://github.com/byJStudios/Skolary/archive/bcaa19fdde9a0bccb9b971706d6439bb61d5db48.zip).
+[Korrespondierender Quellcode b107](https://github.com/byJStudios/Skolary/tree/e23a7112fc7e57b09d47f3230ed21b815d3cd472) · [ZIP herunterladen](https://github.com/byJStudios/Skolary/archive/e23a7112fc7e57b09d47f3230ed21b815d3cd472.zip).
 
 ## Anmeldung
 

@@ -6,22 +6,24 @@
 
 ## Aktuelle PWA
 
-[Skolary v1.1.0 Stable b96](https://skolary-jstudios.pages.dev/private-preview/) · 18.12.2026 · [Versionsabfrage](https://skolary-jstudios.pages.dev/private-preview/version.json) · [PWA-Quellstand](https://github.com/byJStudios/Skolary/tree/bcaa19fdde9a0bccb9b971706d6439bb61d5db48) · [Korrespondierender Quellcode als ZIP](https://github.com/byJStudios/Skolary/archive/bcaa19fdde9a0bccb9b971706d6439bb61d5db48.zip).
+[Skolary v1.1.1 Stable b107](https://skolary-jstudios.pages.dev/private-preview/) · 29.12.2026 · [Versionsabfrage](https://skolary-jstudios.pages.dev/private-preview/version.json) · [PWA-Quellstand](https://github.com/byJStudios/Skolary/tree/e23a7112fc7e57b09d47f3230ed21b815d3cd472) · [Korrespondierender Quellcode als ZIP](https://github.com/byJStudios/Skolary/archive/e23a7112fc7e57b09d47f3230ed21b815d3cd472.zip).
 
-Android, Windows und PWA verwenden v1.1.0 b96. Die historischen b83-/b84-Quellstände bleiben erhalten.
+Android, Windows und PWA verwenden v1.1.1 b107. Die historischen b83-/b84-Quellstände bleiben erhalten.
 
 <!-- release-index:start -->
 ## Aktuelle stabile native Version
 
-[Skolary v1.1.0 b96 – Stable OTA](https://github.com/byJStudios/Skolary/releases/tag/stable-b96) · 17.12.2026
+[Skolary v1.1.1 Stable](https://github.com/byJStudios/Skolary/releases/tag/stable-b107) · 29.12.2026
 
-[Android APK herunterladen](https://github.com/byJStudios/Skolary/releases/download/stable-b96/Skolary-android-arm64-20c54600c5eca30120c17b62041c5f155047ef410b6d63968905e76faec203ae.apk) · [Windows Setup herunterladen](https://github.com/byJStudios/Skolary/releases/download/stable-b96/Skolary-windows-x64-b35a2cdff7775a13502d84e1b5640e1a14350890a57059f3317c1f5a13a2d13e.exe) · [Skolary im Browser öffnen](https://skolary-jstudios.pages.dev/private-preview/) · [SHA256SUMS.txt](https://github.com/byJStudios/Skolary/releases/download/stable-b96/SHA256SUMS.txt)
+[Android APK herunterladen](https://github.com/byJStudios/Skolary/releases/download/stable-b107/Skolary-v1.1.1-Android-arm64.apk) · [Windows Setup herunterladen](https://github.com/byJStudios/Skolary/releases/download/stable-b107/Skolary-v1.1.1-Windows-x64.exe) · [Skolary im Browser öffnen](https://skolary-jstudios.pages.dev/private-preview/) · [SHA256SUMS.txt](https://github.com/byJStudios/Skolary/releases/download/stable-b107/SHA256SUMS.txt)
 
 ## Pilot-Migrationsrelease
 
-[Skolary v1.1.0 b96 – Public OTA](https://github.com/byJStudios/Skolary/releases/tag/pilot-b96) · 17.12.2026 · für bestehende Pilot-Clients; neue Installationen verwenden Stable.
+[Skolary v1.1.1 Pilot (b107)](https://github.com/byJStudios/Skolary/releases/tag/pilot-b107) · 29.12.2026 · für bestehende Pilot-Clients; neue Installationen verwenden Stable.
 
 ## Frühere stabile Versionen
+
+[Skolary v1.1.0 b96 – Stable OTA](https://github.com/byJStudios/Skolary/releases/tag/stable-b96)
 
 | Version | Build | Veröffentlicht (UTC) |
 |---|---:|---|

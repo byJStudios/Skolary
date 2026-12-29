@@ -1,16 +1,16 @@
 {
-  "version": "1.1.0",
-  "build": 96,
+  "version": "1.1.1",
+  "build": 107,
   "channel": "stable",
-  "published_date": "2026-12-18",
+  "published_date": "2026-12-29",
   "url": "https://skolary-jstudios.pages.dev/private-preview/",
   "version_url": "https://skolary-jstudios.pages.dev/private-preview/version.json",
-  "source_ref": "stable-b96",
+  "source_ref": "stable-b107",
   "native_release_unchanged": false,
-  "source_commit": "bcaa19fdde9a0bccb9b971706d6439bb61d5db48",
+  "source_commit": "e23a7112fc7e57b09d47f3230ed21b815d3cd472",
   "source_status": "published",
-  "source_published_date": "2026-12-18",
-  "source_url": "https://github.com/byJStudios/Skolary/tree/bcaa19fdde9a0bccb9b971706d6439bb61d5db48",
-  "source_archive": "https://github.com/byJStudios/Skolary/archive/bcaa19fdde9a0bccb9b971706d6439bb61d5db48.zip",
-  "deployment_id": "d2edb8bd-1bb6-4113-b984-a97b6c147f77"
+  "source_published_date": "2026-12-29",
+  "source_url": "https://github.com/byJStudios/Skolary/tree/e23a7112fc7e57b09d47f3230ed21b815d3cd472",
+  "source_archive": "https://github.com/byJStudios/Skolary/archive/e23a7112fc7e57b09d47f3230ed21b815d3cd472.zip",
+  "deployment_id": "1e0c6f8a-1b97-4b90-85b0-1619221f710c"
 }
